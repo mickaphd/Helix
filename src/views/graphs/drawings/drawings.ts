@@ -1,0 +1,276 @@
+// What was drawn by hand on a graph (`options.drawings`), as Plotly draws it: lines,
+// arrows, rectangles and ellipses are its shapes (an arrow's head an annotation), texts its
+// annotations. The one place that turns a drawing into Plotly's objects, and that says
+// where a drawing lies, how a drag moves it and how its handles resize it; adding a kind
+// is a case here.
+import type { Drawing, GraphOptions } from "../../../store/types";
+import { addToLayout, type GraphFigure } from "..";
+import { withOpacity } from "../../../lib/palettes";
+import { placed } from "../../../lib/format";
+import { FONT } from "../plot/texts";
+import { INK } from "../plot/paint";
+
+/** Which of the plot's axes, as drawn, are on a log scale. */
+export type LogAxes = { x: boolean; y: boolean };
+
+/** A drawing's name on the plot, by its place in the graph's list (its shape's and its
+ *  annotations'); its place from a name (none: not a drawing's). */
+export const drawingName = (index: number) => `drawing:${index}`;
+export const isDrawingName = (name: string) => name.startsWith("drawing:");
+export const drawingIndex = (name: string | undefined) => {
+  const [, i] = name?.match(/^drawing:(\d+)$/) ?? [];
+  return i === undefined ? undefined : Number(i);
+};
+
+/** Plotly's shapes and annotations for `drawings` (the first one `first` in the graph's
+ *  list), at their values: a shape takes them as they are, an annotation the log10 of them
+ *  on a log axis (as Plotly places texts). An arrow is Plotly's own, an annotation's, its
+ *  shaft and head of one piece (solid: Plotly dashes none), its shape kept for its text; a
+ *  line's or a shape's text is its label (along it, or inside). */
+export function drawingParts(
+  drawings: Drawing[],
+  log: LogAxes,
+  fontSize: number,
+  first = 0,
+): { shapes: unknown[]; annotations: unknown[] } {
+  const ax = (v: number) => (log.x ? Math.log10(v) : v);
+  const ay = (v: number) => (log.y ? Math.log10(v) : v);
+  const font = (d: Drawing) => ({ family: FONT, size: d.fontSize ?? fontSize, color: d.textColor ?? d.color ?? INK });
+  const line = (d: Drawing) => ({ color: d.color ?? INK, width: d.width, dash: d.dash });
+  const label = (d: Drawing) => (d.text ? { label: { text: d.text, font: font(d) } } : {});
+  const shapes: unknown[] = [];
+  const annotations: unknown[] = [];
+  drawings.forEach((d, i) => {
+    const name = drawingName(first + i);
+    const at = { xref: "x", yref: "y", name, layer: "above" };
+    const corners = { x0: d.x0, y0: d.y0, x1: d.x1, y1: d.y1 };
+    switch (d.kind) {
+      case "line":
+      case "arrow":
+        // An arrow's shape draws its text alone (an invisible line), its annotation the arrow.
+        shapes.push({
+          type: "line",
+          ...at,
+          ...corners,
+          line: d.kind === "arrow" ? { width: 0 } : line(d),
+          ...label(d),
+        });
+        if (d.kind === "arrow")
+          annotations.push({
+            name,
+            xref: "x",
+            yref: "y",
+            axref: "x",
+            ayref: "y",
+            x: ax(d.x1!),
+            y: ay(d.y1!),
+            ax: ax(d.x0),
+            ay: ay(d.y0),
+            showarrow: true,
+            arrowhead: 2,
+            arrowsize: 1,
+            arrowwidth: d.width,
+            arrowcolor: d.color ?? INK,
+            // No text, the smallest box: the arrow starts where its tail is.
+            text: "",
+            font: { size: 1 },
+            borderpad: 0,
+          });
+        break;
+      case "rect":
+      case "ellipse":
+        shapes.push({
+          type: d.kind === "rect" ? "rect" : "circle",
+          ...at,
+          ...corners,
+          line: line(d),
+          fillcolor: d.fill ? withOpacity(d.fill, d.opacity ?? 1) : "rgba(0,0,0,0)",
+          ...label(d),
+        });
+        break;
+      case "text":
+        annotations.push({
+          name,
+          xref: "x",
+          yref: "y",
+          x: ax(d.x0),
+          y: ay(d.y0),
+          showarrow: false,
+          text: d.text ?? "",
+          font: font(d),
+        });
+        break;
+    }
+  });
+  return { shapes, annotations };
+}
+
+/** Adds the graph's drawings to its figure, over everything else it draws, hidden: Plotly
+ *  widens an axis's automatic range to show every shape and text placed on it, and a drawing
+ *  must never change the axes. Once drawn, `drawingsShown` shows them, the axes kept. */
+export function addDrawings(fig: GraphFigure, options: GraphOptions, log: LogAxes) {
+  if (!options.drawings?.length) return;
+  const { shapes, annotations } = drawingParts(options.drawings, log, options.fontSize);
+  const hidden = (parts: unknown[]) => parts.map((p) => ({ ...(p as object), visible: false }));
+  addToLayout(fig, { shapes: hidden(shapes), annotations: hidden(annotations) });
+}
+
+/** What shows the drawings of a plot drawn with them hidden (`layout`, as given), its axes
+ *  kept at the ranges Plotly gave them (`ranges`, as drawn): none without drawings. */
+export function drawingsShown(
+  layout: { shapes?: { name?: string }[]; annotations?: { name?: string }[] },
+  ranges: { x?: number[]; y?: number[] },
+): Record<string, unknown> {
+  const update: Record<string, unknown> = {};
+  for (const list of ["shapes", "annotations"] as const)
+    layout[list]?.forEach((p, i) => {
+      if (drawingIndex(p.name) !== undefined) update[`${list}[${i}].visible`] = true;
+    });
+  if (!Object.keys(update).length) return update;
+  for (const axis of ["x", "y"] as const)
+    if (ranges[axis])
+      Object.assign(update, { [`${axis}axis.range`]: [...ranges[axis]!], [`${axis}axis.autorange`]: false });
+  return update;
+}
+
+/** Where a drag puts drawing `k`, now `d`, on a plot already drawn (its `layout`): only its
+ *  shape's and its annotation's places, which Plotly redraws alone, the rest of the plot
+ *  untouched (a drag's live preview, as `relayout` takes it). */
+export function previewUpdate(
+  layout: { shapes?: { name?: string }[]; annotations?: { name?: string }[] },
+  k: number,
+  d: Drawing,
+  log: LogAxes,
+  fontSize: number,
+): Record<string, unknown> {
+  const { shapes, annotations } = drawingParts([d], log, fontSize, k);
+  const name = drawingName(k);
+  const update: Record<string, unknown> = {};
+  const places = (list: "shapes" | "annotations", part: unknown, keys: string[]) => {
+    const i = layout[list]?.findIndex((p) => p.name === name) ?? -1;
+    const at = part as Record<string, unknown> | undefined;
+    if (at && i >= 0) for (const key of keys) if (key in at) update[`${list}[${i}].${key}`] = at[key];
+  };
+  places("shapes", shapes[0], ["x0", "y0", "x1", "y1"]);
+  places("annotations", annotations[0], ["x", "y", "ax", "ay"]);
+  return update;
+}
+
+// ── Picking, moving and resizing by hand ─────────────────────────────────
+
+/** A place on the plot area, in its px; and the conversions from values of the axes to px
+ *  and back, which the view gives (Plotly knows them once it has drawn). */
+export type Px = { x: number; y: number };
+export type ToPx = (x: number, y: number) => Px;
+export type FromPx = (p: Px) => { x: number; y: number };
+
+/** How near a line a press picks it, in px. */
+const NEAR = 6;
+
+/** The drawing a press at `at` picks, the last drawn first: inside a rectangle or an
+ *  ellipse, near a line or an arrow, inside a text's box (`textBox`: its corners in px, as
+ *  Plotly drew it). */
+export function drawingAt(
+  drawings: Drawing[],
+  at: Px,
+  toPx: ToPx,
+  textBox: (k: number) => [number, number, number, number] | undefined,
+): number | undefined {
+  for (let i = drawings.length - 1; i >= 0; i--) {
+    const d = drawings[i];
+    if (d.kind === "text") {
+      const box = textBox(i);
+      if (box && at.x >= box[0] && at.x <= box[2] && at.y >= box[1] && at.y <= box[3]) return i;
+      continue;
+    }
+    const a = toPx(d.x0, d.y0);
+    const b = toPx(d.x1!, d.y1!);
+    if (d.kind === "line" || d.kind === "arrow") {
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const t = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(at.x - (a.x + t * dx), at.y - (a.y + t * dy)) <= NEAR) return i;
+      continue;
+    }
+    const [cx, cy] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    const [rx, ry] = [Math.abs(b.x - a.x) / 2 + NEAR, Math.abs(b.y - a.y) / 2 + NEAR];
+    const hit =
+      d.kind === "rect"
+        ? Math.abs(at.x - cx) <= rx && Math.abs(at.y - cy) <= ry
+        : ((at.x - cx) / rx) ** 2 + ((at.y - cy) / ry) ** 2 <= 1;
+    if (hit) return i;
+  }
+  return undefined;
+}
+
+/** A drawing dragged by `dx`, `dy` px: each of its places moved as much on screen. */
+export function moved(d: Drawing, dx: number, dy: number, toPx: ToPx, fromPx: FromPx): Drawing {
+  const shift = (x: number, y: number) => {
+    const p = toPx(x, y);
+    return fromPx({ x: p.x + dx, y: p.y + dy });
+  };
+  const start = shift(d.x0, d.y0);
+  const end = d.x1 === undefined || d.y1 === undefined ? undefined : shift(d.x1, d.y1);
+  return { ...d, x0: placed(start.x), y0: placed(start.y), ...(end && { x1: placed(end.x), y1: placed(end.y) }) };
+}
+
+/** A handle of a drawing: a line's or an arrow's end, a rectangle's or an ellipse's corner,
+ *  as the two places it sets. A text has none. */
+export type Handle = readonly ["x0" | "x1", "y0" | "y1"];
+export function handlesOf(d: Drawing): Handle[] {
+  if (d.kind === "text") return [];
+  if (d.kind === "line" || d.kind === "arrow")
+    return [
+      ["x0", "y0"],
+      ["x1", "y1"],
+    ];
+  return [
+    ["x0", "y0"],
+    ["x1", "y0"],
+    ["x0", "y1"],
+    ["x1", "y1"],
+  ];
+}
+
+/** A drawing whose handle was dragged to (x, y), at values of the axes. */
+export const resized = (d: Drawing, [hx, hy]: Handle, to: { x: number; y: number }): Drawing => ({
+  ...d,
+  [hx]: placed(to.x),
+  [hy]: placed(to.y),
+});
+
+// ── Drawing by hand ──────────────────────────────────────────────────────
+
+/** What the drawing bar holds: the pointer (picking points and drawings), or a kind to draw. */
+export type DrawTool = "select" | Drawing["kind"];
+
+/** The drag mode Plotly draws a tool's shape with (an arrow is drawn as a line, then given
+ *  its head); a text is placed by a click instead, nothing dragged. */
+export function drawMode(tool: DrawTool): string | false | undefined {
+  if (tool === "select") return undefined;
+  if (tool === "text") return false;
+  return { line: "drawline", arrow: "drawline", rect: "drawrect", ellipse: "drawcircle" }[tool];
+}
+
+/** How Plotly draws a shape while it is being drawn: as a new drawing is (`NEW_DRAWING`). */
+export const NEW_SHAPE = { line: { color: INK, width: 1.5, dash: "solid" }, fillcolor: "rgba(0,0,0,0)", opacity: 1 };
+const NEW_DRAWING = { width: 1.5, dash: "solid" } as const;
+
+/** A shape as Plotly reports it once drawn, at values of the axes. */
+export type PlotShape = { type?: string; x0?: number; y0?: number; x1?: number; y1?: number };
+
+/** The drawing a shape just drawn with `tool` makes; none when it has no place. */
+export function drawingOf(tool: DrawTool, shape: PlotShape): Drawing | undefined {
+  if (tool === "select" || tool === "text") return undefined;
+  const { x0, y0, x1, y1 } = shape;
+  if (![x0, y0, x1, y1].every((v) => typeof v === "number" && Number.isFinite(v))) return undefined;
+  return { kind: tool, x0: placed(x0!), y0: placed(y0!), x1: placed(x1!), y1: placed(y1!), ...NEW_DRAWING };
+}
+
+/** A text placed at (x, y), in the axes' values, its words then typed in its style bar. */
+export const newText = (x: number, y: number): Drawing => ({
+  kind: "text",
+  x0: placed(x),
+  y0: placed(y),
+  text: "Text",
+  ...NEW_DRAWING,
+});

@@ -4,9 +4,7 @@
 // or of each group with a control (Dunnett). Dunnett's and T3's P values are exact: the
 // distribution of the largest of the t statistics compared, integrated in R.
 import { PAIR_CORRECTIONS, type AnovaParams } from "../types";
-
-/** Whether `v` is one of `list`. */
-const isIn = <T extends string>(list: readonly T[], v: unknown): v is T => list.includes(v as T);
+import { isOneOf } from "../../store/types";
 import {
   dataGroups,
   groupsSetup,
@@ -68,7 +66,7 @@ function comparisons(groups: Group[], p: AnovaParams): { setup: string; values: 
       values: [ph.assign, ...pairs.map(([i, j]) => ciAt(`${i}_${j}`, diff(i, j), pooled(i, j), "cv"))].join(","),
     };
   }
-  if (isIn(PAIR_CORRECTIONS, p.posthoc)) {
+  if (isOneOf(PAIR_CORRECTIONS, p.posthoc)) {
     // The pairs compared (all, or those chosen), each t on the pooled SD, its P corrected
     // for them alone (`adj`), its CI from the same correction (`pa`).
     const chosen = comparedPairs(groups, p.compared);
@@ -138,7 +136,7 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
     for (const g of groups) {
       if (g.values.length < 2)
         return `“${g.name}” holds ${g.values.length} value; this test needs at least 2 in each group.`;
-      if (g.values.every((v) => v === g.values[0]))
+      if (identical(g.values))
         return `“${g.name}”'s values are all identical: this test needs some scatter in each group.`;
     }
   },
@@ -195,7 +193,7 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
   ratios: lognormal,
   posthoc: posthocOf,
   pairs: (groups, params) => {
-    if (isIn(PAIR_CORRECTIONS, params?.posthoc)) return comparedPairs(groups, params?.compared);
+    if (isOneOf(PAIR_CORRECTIONS, params?.posthoc)) return comparedPairs(groups, params?.compared);
     if (params?.posthoc !== "dunnett") return pairIndices(groups.length);
     const c = controlOf(groups, params);
     return groups.flatMap((_, i): [number, number][] => (i === c ? [] : [[i, c]]));

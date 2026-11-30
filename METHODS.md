@@ -52,7 +52,8 @@ it doesn't.
   departures with many: the report says so.
 - **P values** are two-tailed unless a one-tailed test was chosen, and shown to 4
   significant figures (`<0.0001` below that). A one-tailed test's 95% CI is open on one
-  side (∞).
+  side (∞). Every other number is shown to 4 significant figures too, in e notation under
+  0.0001 (`1.559e-7`).
 - **Multiple comparisons' 95% CIs** (Tukey, Bonferroni, Šidák, Fisher's LSD, Dunnett, Games-Howell, Dunnett's T3;
   one-way, repeated measures and two-way ANOVA) are adjusted as their P values are: each
   pair's difference ± the statistic at which its method's adjusted P is 0.05 (found by
@@ -135,7 +136,7 @@ replicate, or each X's mean or median with its SD, SEM or 95% CI.
 | — Scheirer-Ray-Hare | the two-way ANOVA's sums of squares, on ranks | Each effect's Type III sum of squares of the ranks over their total mean square, against chi-square: on an unbalanced design, the same whatever the factors' order (Helix 1.1.0; before, Type I, which depended on it). Checked against a Wald test on the ranks. |
 | — Tukey, Bonferroni, Šidák, Holm-Šidák, Fisher's LSD | written in R (`ptukey`, `pt`) | On the ANOVA's residual mean square (repeated measures without sphericity: see above). Each row is a family when groups are compared within a row, each group when rows are compared within a group: the correction is over one family. With repeated measures, each effect's own error term. |
 | — Dunnett, Games-Howell (ordinary design) | written in R | Dunnett: each member of a family against its control (a group within each row, or a row within each group), on the ANOVA's residual mean square, the distribution of the largest t (as the one-way ANOVA's) with the family's own weights. Games-Howell: every pair on the two cells' own variances, Welch's t and df against the studentized range, each cell needing 2 values or more. Checked: Dunnett's P between the uncorrected and Bonferroni's; Games-Howell within a row the one-way ANOVA's of its cells. |
-| Multiple t tests | `t.test`, `wilcox.test`, `p.adjust` | One test per row, Welch's unless one SD is pooled across rows. Holm, Benjamini-Hochberg or none across the rows. |
+| Multiple t tests | `t.test`, `wilcox.test`, `p.adjust` | One test per row: Welch's t test, or the paired t test when replicates are paired by their place; not Gaussian, Mann-Whitney, or Wilcoxon's signed-rank test on the differences as typed. One SD can be pooled across rows (t tests only): each row's t on it, with the rows' df together. Holm, Benjamini-Hochberg or none across the rows. |
 
 ## Multiple Variables tables
 
@@ -143,7 +144,7 @@ replicate, or each X's mean or median with its SD, SEM or 95% CI.
 | --- | --- | --- |
 | Correlation matrix | `cor.test` | Each pair on the rows where both hold a number. |
 | Multiple regression | `lm` | Complete rows only. The predictors are centered before the fit (the same model, more precise), the intercept taken back to 0 with its exact standard error. A predictor that is constant, or a combination of the others, is named and refused. |
-| Descriptive statistics, ROUT | as on Column tables | One variable per column. |
+| Descriptive statistics, normality and lognormality test, identify outliers (ROUT, Grubbs) | as on Column tables | One variable per column. |
 
 ## Contingency tables
 

@@ -1,7 +1,8 @@
 // The results of an analysis, laid out like a short report (no title: the toolbar names
 // it): the data analyzed, what it means in plain words (with a Significant / Not
 // significant pill when it has one P value), its checks, its key statistics, then one
-// compact table per part of the result, the descriptive statistics, and the notes. Numbers keep same-width digits so columns line up; everything is selectable.
+// compact table per part of the result, the descriptive statistics, and the notes. Numbers
+// keep same-width digits so columns line up; everything is selectable.
 import type * as React from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { AnalysisResult, Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
@@ -18,8 +19,13 @@ function P({ p }: { p: number | null | undefined }) {
   );
 }
 
-/** Whether a normality test's P is consistent with the distribution: here a small P is a No. */
-const verdict = (p: number | null) => (p == null ? "—" : p > 0.05 ? "Yes" : <span className="text-secondary">No</span>);
+/** Whether a normality test's P is consistent with the distribution: here a significant P is a No. */
+const verdict = (p: number | null) =>
+  p == null ? "—" : !isSignificant(p) ? "Yes" : <span className="text-secondary">No</span>;
+
+/** An interval as results write it, "—" when it has neither end. */
+const interval = (low: number | null | undefined, high: number | null | undefined) =>
+  low == null && high == null ? "—" : `${num(low)} to ${num(high)}`;
 
 type Column = { label: string; numeric?: boolean };
 
@@ -148,7 +154,7 @@ const DESCRIPTIVE_ROWS: [string, (g: GroupDescriptives) => React.ReactNode][] = 
   ["Mean", (g) => num(g.mean)],
   ["SD", (g) => num(g.sd)],
   ["SEM", (g) => num(g.sem)],
-  ["95% CI of mean", (g) => (g.ciLow == null && g.ciHigh == null ? "—" : `${num(g.ciLow)} to ${num(g.ciHigh)}`)],
+  ["95% CI of mean", (g) => interval(g.ciLow, g.ciHigh)],
   ["Coefficient of variation", (g) => (g.cv == null ? "—" : `${num(g.cv)}%`)],
   ["Geometric mean", (g) => num(g.geoMean)],
   ["Minimum", (g) => num(g.min)],
@@ -223,7 +229,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
           columns={[{ label: "" }, ...result.fit.sets.map((s) => ({ label: s, numeric: true }))]}
           rows={result.fit.rows.map((row) => [
             <span className="text-secondary">{row.label}</span>,
-            ...(row.ranges?.map(([low, high]) => (low == null && high == null ? "—" : `${num(low)} to ${num(high)}`)) ??
+            ...(row.ranges?.map(([low, high]) => interval(low, high)) ??
               row.values!.map((v) => (row.p ? <P p={v} /> : num(v)))),
           ])}
         />
@@ -294,7 +300,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
           rows={result.comparisons.map((c) => [
             c.group2 ? `${c.group1} vs. ${c.group2}` : c.group1,
             num(c.diff),
-            ...(withCi ? [c.low == null && c.high == null ? "—" : `${num(c.low)} to ${num(c.high)}`] : []),
+            ...(withCi ? [interval(c.low, c.high)] : []),
             <P p={c.p} />,
           ])}
         />
@@ -341,12 +347,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
             { label: "95% CI", numeric: true },
             { label: "P value", numeric: true },
           ]}
-          rows={result.correlations.map((c) => [
-            c.variable,
-            num(c.r),
-            c.low == null && c.high == null ? "—" : `${num(c.low)} to ${num(c.high)}`,
-            <P p={c.p} />,
-          ])}
+          rows={result.correlations.map((c) => [c.variable, num(c.r), interval(c.low, c.high), <P p={c.p} />])}
         />
       )}
 
@@ -407,7 +408,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
             g.subjects,
             g.events,
             g.median == null ? "Undefined" : num(g.median),
-            `${g.low == null ? "—" : num(g.low)} to ${g.high == null ? "—" : num(g.high)}`,
+            interval(g.low, g.high),
           ])}
         />
       )}
@@ -421,12 +422,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
             { label: "95% CI", numeric: true },
             { label: "P value", numeric: true },
           ]}
-          rows={result.hazardRatios.map((h) => [
-            h.comparison,
-            num(h.ratio),
-            `${num(h.low)} to ${num(h.high)}`,
-            <P p={h.p} />,
-          ])}
+          rows={result.hazardRatios.map((h) => [h.comparison, num(h.ratio), interval(h.low, h.high), <P p={h.p} />])}
         />
       )}
 
@@ -447,7 +443,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
             num(c.stdError),
             num(c.t),
             <P p={c.p} />,
-            c.low == null && c.high == null ? "—" : `${num(c.low)} to ${num(c.high)}`,
+            interval(c.low, c.high),
           ])}
         />
       )}

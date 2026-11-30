@@ -3,18 +3,13 @@
 // Column-table tests (one column = one independent group), these need every
 // observation tagged by BOTH its group and its row.
 import type { Column } from "../types";
-import { groupsOf } from "../../lib/dataset";
+import { groupsOf, valuesAt } from "../../lib/dataset";
 import { seriesKeyOf } from "../../lib/columns";
 
 const rowCount = (columns: Column[]) => columns[0]?.byRow.length ?? 0;
 
 /** A row's name in results: its title, as in Prism, or "Row n" when it has none. */
 export const rowName = (titles: (string | null)[], r: number) => titles[r]?.trim() || `Row ${r + 1}`;
-
-/** A group's numbers at one row (its replicate columns' values there). */
-function rowValues(block: Column[], row: number): number[] {
-  return block.flatMap((c) => (c.byRow[row] == null ? [] : [c.byRow[row]!]));
-}
 
 /** Every replicate observation, tagged by column-group and row position — the
  *  (Group × Row) shape a two-way ANOVA needs. */
@@ -24,7 +19,7 @@ export function flattenGrouped(columns: Column[]): { values: number[]; group: st
   const row: string[] = [];
   for (const g of groupsOf(columns)) {
     for (let r = 0; r < rowCount(columns); r++) {
-      for (const v of rowValues(g.columns, r)) {
+      for (const v of valuesAt(g.columns, r)) {
         values.push(v);
         group.push(g.name);
         row.push(`R${r + 1}`);
@@ -38,10 +33,7 @@ export function flattenGrouped(columns: Column[]): { values: number[]; group: st
  *  per-row comparisons (Multiple t tests) run against. */
 export function groupRows(columns: Column[]): Map<string, number[][]> {
   return new Map(
-    groupsOf(columns).map((g) => [
-      g.name,
-      Array.from({ length: rowCount(columns) }, (_, r) => rowValues(g.columns, r)),
-    ]),
+    groupsOf(columns).map((g) => [g.name, Array.from({ length: rowCount(columns) }, (_, r) => valuesAt(g.columns, r))]),
   );
 }
 

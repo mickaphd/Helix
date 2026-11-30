@@ -1,7 +1,17 @@
 // Whether a newer Helix is out, and installing it: checked quietly at launch (at most
 // once a day) and from Helix ▸ Check for Updates…. The shell does the work (`check_update`,
 // `install_update`): Helix asks, then relaunches with the new version.
-import { alert, appVersion, askToInstall, checkUpdate, installUpdate, isNative, openLink } from "./native";
+import { readStored, writeStored } from "./lib/stored";
+import {
+  alert,
+  appVersion,
+  askToInstall,
+  checkUpdate,
+  firstLaunchCheck,
+  installUpdate,
+  isNative,
+  openLink,
+} from "./native";
 
 const CHECKED_KEY = "helix.updatesCheckedAt";
 const DAY = 24 * 60 * 60 * 1000;
@@ -33,17 +43,15 @@ export async function checkForUpdates(quiet = false) {
   try {
     await installUpdate();
   } catch {
-    await alert("Couldn't Install the Update", "Check your internet connection and try again.");
+    await alert("Couldn't Install the Update", "Try again later.");
   }
 }
 
-/** The launch check, at most once a day. */
-export function checkForUpdatesDaily() {
-  try {
-    if (Date.now() - Number(localStorage.getItem(CHECKED_KEY)) < DAY) return;
-    localStorage.setItem(CHECKED_KEY, String(Date.now()));
-  } catch {
-    // no storage: check anyway
-  }
+/** The launch check, at most once a day, by the first window alone. */
+export async function checkForUpdatesDaily() {
+  if (!(await firstLaunchCheck())) return;
+  const last = readStored(CHECKED_KEY, (at) => (typeof at === "number" ? at : undefined)) ?? 0;
+  if (Date.now() - last < DAY) return;
+  writeStored(CHECKED_KEY, Date.now());
   void checkForUpdates(true);
 }

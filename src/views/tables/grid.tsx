@@ -11,11 +11,12 @@ import { clamp, type TableData, type TableType } from "../../store/types";
 import type { TableMove } from "../../store/references";
 import type { EditCommand } from "../../app-menu";
 import { parseCell } from "../../lib/numeric";
-import { seriesKeyOf } from "../../lib/columns";
+import { excludedKey, seriesKeyOf } from "../../lib/columns";
 import { isGrouped, leadOf } from "../../lib/dataset";
 import { alert, clipboardText, popupMenu } from "../../native";
 import { XIcon } from "@phosphor-icons/react";
 import { cn, IconButton } from "../../ui/controls";
+import { trackPointer } from "../../ui/pointer";
 import { gridMenu, type MenuZone } from "./grid-menu";
 import {
   columnsBeyond,
@@ -358,7 +359,10 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
       if (beyond)
         void alert(
           "Some Values Weren't Pasted",
-          `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. Add groups or sub-columns in the Groups panel, then paste again.`,
+          `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. ` +
+            (type === "xy"
+              ? "Add data sets or replicates in the Replicates panel, then paste again."
+              : "Add groups or sub-columns in the Groups panel, then paste again."),
         );
       setSel({
         anchor: { r: range.r0, c: range.c0 },
@@ -456,14 +460,7 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
       if (ev.clientX < box.left) el.scrollLeft -= box.left - ev.clientX;
       setSel({ anchor: start, focus: at(ev) });
     };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    trackPointer(onMove);
   };
 
   const lastRow = nRows - 1;
@@ -518,20 +515,16 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
           const startX = e.clientX;
           const startW = widths[c];
           let width = startW;
-          const onMove = (ev: PointerEvent) => {
-            width = Math.max(DRAG_MIN_W, startW + ev.clientX - startX);
-            setResizing({ c, width });
-          };
-          const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-            window.removeEventListener("pointercancel", onUp);
-            setResizing(null);
-            if (width !== startW) update(setColumnWidth(data, c, width), "Column Width");
-          };
-          window.addEventListener("pointermove", onMove);
-          window.addEventListener("pointerup", onUp);
-          window.addEventListener("pointercancel", onUp);
+          trackPointer(
+            (ev) => {
+              width = Math.max(DRAG_MIN_W, startW + ev.clientX - startX);
+              setResizing({ c, width });
+            },
+            () => {
+              setResizing(null);
+              if (width !== startW) update(setColumnWidth(data, c, width), "Column Width");
+            },
+          );
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();
@@ -542,7 +535,7 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
 
   // ── Rendering ────────────────────────────────────────────────────────
 
-  const EDITOR = "absolute z-20 bg-surface px-1.5 text-regular outline-2 -outline-offset-1 outline-accent";
+  const EDITOR = "absolute z-20 bg-surface px-1.5 text-regular outline-2 -outline-offset-2 outline-accent";
 
   /** Header editor (renaming a column or group), opened with the name selected. */
   const headerEditor = (value: string, style: React.CSSProperties) => (
@@ -648,13 +641,13 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
       <>
         {lo <= hi && (
           <div
-            className="pointer-events-none absolute bg-accent/10 outline outline-accent/60"
+            className="pointer-events-none absolute bg-accent/10 outline -outline-offset-1 outline-accent/60"
             style={{ ...box(lo, range.r0 * ROW_H, (range.r1 - range.r0 + 1) * ROW_H), width: xs[hi + 1] - xs[lo] }}
           />
         )}
         {inFrozen(active.c) === frozenPane && (
           <div
-            className="pointer-events-none absolute outline-2 -outline-offset-1 outline-accent"
+            className="pointer-events-none absolute outline-2 -outline-offset-2 outline-accent"
             style={box(active.c, active.r * ROW_H, ROW_H)}
           />
         )}
@@ -816,7 +809,7 @@ function Cells({
           className={cn(
             "absolute truncate border-r border-b border-separator px-1.5 leading-[24px]",
             value && parseCell(value) !== null && "text-right tabular-nums",
-            excluded.has(`${r},${c}`) && "text-excluded italic after:content-['*']",
+            excluded.has(excludedKey(r, c)) && "text-excluded italic after:content-['*']",
             found && value?.toLowerCase().includes(found) && "bg-yellow-300/50",
           )}
           style={{ left: xs[c] - xs[origin], top: r * ROW_H, width: xs[c + 1] - xs[c], height: ROW_H }}

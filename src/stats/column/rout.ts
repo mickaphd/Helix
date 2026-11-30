@@ -3,14 +3,14 @@
 // ROUT (`R_ROUT_CURVE`) with a constant for curve, the column's robust mean (K = 1),
 // which finds up to 30 % of a column's values, from 3 values. Grubbs' test is at the end.
 import type { AnalysisOutcome, Column, OutliersParams } from "../types";
-import { describe, rVec } from "./base";
+import { dataGroups, describe, rVec } from "./base";
 import { evalNamedVector } from "../webr";
 import { R_ROUT_CURVE } from "../xy/nonlinear-regression";
 
 const DEFAULTS: OutliersParams = { q: 1 };
 
 export async function runRout(columns: Column[], params?: OutliersParams): Promise<AnalysisOutcome> {
-  const groups = columns.filter((c) => c.values.length > 0);
+  const groups = dataGroups(columns);
   if (groups.length < 1) return { error: "This needs at least 1 column containing numeric data." };
   const { q: qPercent } = params ?? DEFAULTS;
 
@@ -76,7 +76,7 @@ const ALPHA = 0.05;
 
 /** Grubbs' test: in each column, whether the value farthest from the mean is an outlier. */
 export async function runGrubbs(columns: Column[]): Promise<AnalysisOutcome> {
-  const groups = columns.filter((c) => c.values.length > 0);
+  const groups = dataGroups(columns);
   if (groups.length < 1) return { error: "This needs at least 1 column containing numeric data." };
   const v = await evalNamedVector(
     `${R_GRUBBS}\nR<-lapply(list(${groups.map((g) => rVec(g.values)).join(",")}),grubbs)\n` +

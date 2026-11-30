@@ -2,6 +2,7 @@
 // automatic bins are R's, Sturges' number of classes made "pretty" (R's own pretty(),
 // ported below); a bin holds the values above its left edge up to its right one, the
 // first one its left edge too.
+import { maxOf, minOf } from "./summary";
 
 /** The most bins a typed width may make: beyond, the graph draws its automatic bins. */
 export const MAX_BINS = 500;
@@ -64,8 +65,7 @@ export function pretty(lo: number, hi: number, n: number, minN: number): number[
   );
 }
 
-const extentOf = (values: number[]) =>
-  values.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]);
+const extentOf = (values: number[]) => [minOf(values), maxOf(values)];
 
 /** The bins of a typed width: the first one's left edge (in widths) and how many. */
 function typedBins(values: number[], width: number): { first: number; bins: number } {

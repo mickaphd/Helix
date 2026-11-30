@@ -2,7 +2,7 @@
 // where the test assumes it, the equality of SDs where it does, the residuals of a model, the
 // expected counts of a chi-square, a Cox model's proportional hazards. A check never stops a
 // test: it says whether a condition holds and, when it doesn't, what to consider instead.
-import { pText } from "../../lib/format";
+import { andList, num, pText } from "../../lib/format";
 import { dataGroups, pairedGroups, rVec, type Group } from "../column/base";
 import { flattenGrouped } from "../grouped/base";
 import { pickXY } from "../xy/linear-regression";
@@ -38,8 +38,7 @@ function normalityCheck(n: Normality, v: Record<string, number | null>): Check |
       ok: true,
       text: `Normality ${n.what} (Shapiro-Wilk): consistent with a normal distribution (${each(tested)}).`,
     };
-  const names = failing.map((t) => t.name);
-  const which = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  const which = andList(failing.map((t) => t.name));
   return {
     ok: false,
     text:
@@ -162,7 +161,7 @@ export async function checksOf(
       if (eps != null)
         checks.push({
           ok: true,
-          text: `Sphericity: not assumed. The Geisser-Greenhouse epsilon (${Number(eps.toPrecision(3))}) corrects the degrees of freedom${eps < 0.75 ? ": the groups' differences vary in scatter from pair to pair" : ""}.`,
+          text: `Sphericity: not assumed. The Geisser-Greenhouse epsilon (${num(eps)}) corrects the degrees of freedom${eps < 0.75 ? ": the groups' differences vary in scatter from pair to pair" : ""}.`,
         });
       break;
     }

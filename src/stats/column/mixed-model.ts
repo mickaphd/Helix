@@ -22,6 +22,7 @@ import {
   rVec,
 } from "./base";
 import { evalNamedVector } from "../webr";
+import { posthocIn } from "./rm-anova";
 
 /** R: `mx(y, g, s)`, the model of values `y` in groups `g` (1…k) of subjects `s`: its REML
  *  fit (`beta`, the groups' means; `s2`, `sb2`, the residual and subjects' variances), the
@@ -55,8 +56,6 @@ E<-1/(1-A2/l);V<-2/l*(1+c1*B)/((1-c2*B)^2*(1-c3*B));rho<-V/(2*E^2);m<-4+(l+2)/(l
 c(F=lam*Fv,df=m,lam=lam)}
 list(beta=beta,s2=s2,sb2=sb2,Phi=Phi,PhiA=PhiA,kr=kr,k=k)}`;
 
-type Method = "tukey" | "bonferroni" | "sidak" | "holm-sidak" | "fisher";
-
 export async function runMixedModel(columns: Column[], params: RmAnovaParams | undefined): Promise<AnalysisOutcome> {
   const groups = dataGroups(columns);
   if (groups.length < 3) return { error: "This test needs at least 3 columns containing numeric data." };
@@ -84,7 +83,7 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
   if (groups.every((c) => identical(c.values)))
     return { error: "Each group's values are identical: there is no scatter within the groups to compare them on." };
 
-  const method: Method | "none" = params?.posthoc && params.posthoc !== "none" ? (params.posthoc as Method) : "none";
+  const method = posthocIn(params);
   const pairs: [number, number][] =
     method === "none" ? [] : method === "tukey" ? pairIndices(k) : comparedPairs(groups, params?.compared);
   // Each comparison: its difference of the model's means, its KR t and df, its P (Tukey's, or
@@ -122,13 +121,14 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
     };
   const { groups: described } = await describe(groups);
   const subjects = rows.length;
+  const missing = subjects * k - y.length;
   const stats: StatRow[] = [
     { label: "F", value: v.F ?? null },
     { label: "DFn", value: v.dfn ?? null },
     { label: "DFd (Kenward-Roger)", value: v.dfd ?? null },
     pRow("P value", v.p ?? null),
-    { label: "Subjects", value: rows.length },
-    { label: "Missing values", value: rows.length * k - y.length },
+    { label: "Subjects", value: subjects },
+    { label: "Missing values", value: missing },
     { label: "SD between subjects", value: v.sb ?? null },
     { label: "SD within subjects (residual)", value: v.se ?? null },
     ...groups.map((c, i) => ({ label: `Model mean (${c.name})`, value: v[`mean_${i}`] ?? null })),
@@ -140,7 +140,6 @@ export async function runMixedModel(columns: Column[], params: RmAnovaParams | u
     p: v[`p_${q}`] ?? null,
     ...(method === "holm-sidak" ? {} : { low: v[`lo_${q}`] ?? null, high: v[`hi_${q}`] ?? null }),
   }));
-  const missing = subjects * k - y.length;
   return {
     testType: "rm-anova",
     subtitle: "Mixed-effects model (REML)",

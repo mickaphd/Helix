@@ -66,8 +66,8 @@ cindex=unname(m$concordance[1]),ph=z["GLOBAL","p"],warned=w)`,
       "times; Wald 95% intervals). A ratio above 1: that group's events come sooner. A small proportional " +
       "hazards P (cox.zph, scaled Schoenfeld residuals) warns that a ratio changes over time." +
       (r.warned
-        ? " Warning: the model did not converge (a group without an event, or with only events, has no " +
-          "finite hazard ratio): its ratios, intervals and Wald test can't be relied on."
+        ? " Warning: the model did not converge (a group with only events, or its events all before " +
+          "another's, has no finite hazard ratio): its ratios, intervals and Wald test can't be relied on."
         : ""),
   };
 }

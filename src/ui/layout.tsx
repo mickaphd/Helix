@@ -163,7 +163,8 @@ export function SidebarItem({
           </span>
         )}
         {tags && tags.length > 0 && (
-          <span className="flex shrink-0 gap-0.5">
+          // A little more room between them while ringed, so the rings don't touch.
+          <span className={cn("flex shrink-0 gap-0.5", selected && "group-focus:gap-1")}>
             {tags.map((color) => (
               <span
                 key={color}

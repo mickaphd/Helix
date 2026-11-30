@@ -82,7 +82,7 @@ And a spreadsheet that feels like one:
   equation, r (with its 95% CI), R² and P; a logistic regression for a yes/no outcome, with its odds ratio
 - **Survival:** Kaplan-Meier with median survival, log-rank, trend and Gehan-Breslow-Wilcoxon
   tests, hazard ratios, and Cox regression
-- **Transform or normalize:** logarithms, normalized 0 to 100 %, percent of a control,
+- **Transform or normalize:** logarithms, normalized 0 to 100%, percent of a control,
   z-scores, as a new table that follows its own and can be analyzed and graphed
 - **Clear results:** the exact test that ran and whether it is significant, the data it
   compared, what it means in plain words, its conditions checked (normality, equal SDs…),
@@ -92,8 +92,9 @@ And a spreadsheet that feels like one:
 ### Graphs
 
 - **Ready for a paper by default**
-- **Statistics on the graph:** significance stars, P values or group letters from your analyses, between
-  groups or, on grouped bars, points and boxes, between a two-way ANOVA's cells; regression
+- **Statistics on the graph:** significance stars, P values or group letters from your analyses,
+  between groups or, on grouped bars, points and boxes, between a two-way ANOVA's cells (brackets
+  with or without their ends); regression
   lines with their confidence or prediction band and equation, any fitted curve with its best-fit values,
   Kaplan-Meier curves with their confidence band and the number at risk
 - **Notes and tags on everything:** a note on each table, analysis and graph, and the Finder's
@@ -110,9 +111,12 @@ And a spreadsheet that feels like one:
   fill opacity, outlines, error bars (thickness, caps, color, direction)
 - **Style single points:** click or drag over them to change their color, shape or size, or
   show their name; on a volcano plot, find genes by name
+- **Draw on it:** lines, arrows, rectangles, ellipses and texts, placed at the axes' values
+  so they stay put when the graph is resized; move, resize and style them by hand
 - **Match:** give a graph the look of another one, choosing what it takes
-- **Lay it out:** move the legend and notes, resize by dragging an axis or typing a size, set
-  each axis's range and step (labels never overlap; a time course's rows on a true time
+- **Lay it out:** move the legend, notes and significance brackets, click a title to type it
+  in place, drag an axis title closer or further, resize by dragging an axis or typing a size,
+  set each axis's range and step (labels never overlap; a time course's rows on a true time
   axis), draw reference lines (a control's level, a threshold) with
   their text, white or transparent background
 - **Export** as PNG or JPG at 150, 300 or 600 DPI, at their true printed size, or as SVG; or

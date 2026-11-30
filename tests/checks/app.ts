@@ -1,0 +1,267 @@
+/// <reference types="node" />
+// Checks of Undo and names, notes and tags, and of the app: its menus and recent projects.
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { readPalette, serializeProjectFile } from "../../src/lib/project-file";
+import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type TableData } from "../../src/store/types";
+import { isHelixPalette, paletteColor } from "../../src/lib/palettes";
+import { deletePalette, keepPalette, loadMyPalettes } from "../../src/store/my-palettes";
+import { fitWidths } from "../../src/store/use-layout";
+import { makeInitialState, reducer } from "../../src/store/use-project-store";
+import { num, titleCase } from "../../src/lib/format";
+import { loadRecents } from "../../src/store/recents";
+import { check, analysis, graph, read, fileOf } from "./shared";
+
+// ── Undo and names ───────────────────────────────────────────────────────
+
+check("Undo and Redo take back and replay every kind of change", () => {
+  let s = makeInitialState();
+  const tableId = s.rootOrder[0];
+  const empty = s.nodes[tableId].data!;
+  const filled: TableData = { ...empty, rows: [[null, "1", "2"]] };
+  s = reducer(s, { type: "updateTable", id: tableId, data: filled, label: "Typing" });
+  s = reducer(s, { type: "rename", id: tableId, name: "Doses" });
+  deepStrictEqual(
+    s.past.map((step) => step.label),
+    ["Typing", "Rename"],
+  ); // "Undo Rename" in the Edit menu
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.future.at(-1)?.label, "Rename"); // "Redo Rename"
+  strictEqual(s.nodes[tableId].name, "Table 1");
+  strictEqual(s.nodes[tableId].data, filled);
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes[tableId].data, empty);
+  s = reducer(s, { type: "redo" });
+  s = reducer(s, { type: "redo" });
+  strictEqual(s.nodes[tableId].name, "Doses");
+  strictEqual(s.future.length, 0);
+});
+
+check("new items are named among the names taken, and only ever in a table", () => {
+  let s = makeInitialState(); // "Table 1"
+  const table = (id: string): ProjectNode => ({
+    id,
+    type: "table",
+    name: "Table",
+    parentId: null,
+    tableType: "column",
+  });
+  s = reducer(s, { type: "create", node: table("t2") });
+  s = reducer(s, { type: "create", node: table("t3") });
+  s = reducer(s, { type: "remove", id: "t2" });
+  s = reducer(s, { type: "create", node: table("t4") });
+  deepStrictEqual(
+    s.rootOrder.map((id) => s.nodes[id].name),
+    ["Table 1", "Table 3", "Table 2"],
+  );
+  s = reducer(s, { type: "create", node: { ...graph, id: "g2", parentId: "t3" } });
+  s = reducer(s, { type: "create", node: { ...graph, id: "g3", parentId: "t3" } });
+  deepStrictEqual(
+    s.childOrder.t3.map((id) => s.nodes[id].name),
+    ["Plot", "Plot 2"],
+  );
+  strictEqual(reducer(s, { type: "create", node: { ...graph, id: "g4", parentId: "g2" } }), s);
+});
+
+check("a deleted table comes back with its analyses and graphs", () => {
+  let s = makeInitialState();
+  const tableId = s.rootOrder[0];
+  s = reducer(s, { type: "create", node: { ...analysis, parentId: tableId } });
+  s = reducer(s, { type: "remove", id: tableId });
+  strictEqual(Object.keys(s.nodes).length, 0);
+  s = reducer(s, { type: "undo" });
+  deepStrictEqual(Object.keys(s.nodes).sort(), [analysis.id, tableId].sort());
+  deepStrictEqual(s.childOrder[tableId], [analysis.id]);
+});
+
+check("quick edits to one graph undo together; a pause starts a new step", () => {
+  const start = makeInitialState();
+  let s = reducer(start, { type: "create", node: { ...graph, parentId: start.rootOrder[0] } });
+  const set = (title: string, at: number) =>
+    (s = reducer(s, { type: "updateGraph", id: graph.id, options: { ...DEFAULT_GRAPH_OPTIONS, title }, at }));
+  set("T", 1000);
+  set("Ti", 1200);
+  set("Title", 1400);
+  set("Title 2", 5000);
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes[graph.id].graphOptions!.title, "Title");
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes[graph.id].graphOptions, graph.graphOptions);
+});
+
+check("changes that change nothing, and opening a file, leave no Undo step", () => {
+  let s = makeInitialState();
+  s = reducer(s, { type: "reorderRoot", order: [...s.rootOrder] });
+  strictEqual(s.past.length, 0);
+  s = reducer(s, { type: "rename", id: s.rootOrder[0], name: "Table 1" });
+  strictEqual(s.past.length, 0);
+  s = reducer(s, { type: "rename", id: s.rootOrder[0], name: "Other" });
+  s = reducer(s, { type: "load", nodes: {}, rootOrder: [], childOrder: {}, activeNodeId: null, filePath: "/x.hlx" });
+  strictEqual(s.past.length, 0);
+});
+
+// ── The app ──────────────────────────────────────────────────────────────
+
+check("numbers show 4 significant figures, those under 0.0001 always in e notation", () => {
+  deepStrictEqual([1.559e-7, 3.551e-6, 1.5e-7, -2e-5, 0.0003551, 0.0001, 123.456, 42, 0, null, Infinity].map(num), [
+    "1.559e-7",
+    "3.551e-6",
+    "1.5e-7",
+    "-2e-5",
+    "0.0003551",
+    "0.0001",
+    "123.5",
+    "42",
+    "0",
+    "—",
+    "∞",
+  ]);
+});
+
+check("menus and pickers name things in title case, as macOS does", () => {
+  deepStrictEqual(
+    [
+      "Compare one group to a value",
+      "Multiple t tests",
+      "Identify outliers",
+      "Chi-square or Fisher's exact test",
+      "Two-way ANOVA",
+      "Area under the curve",
+      "Multiple Variables",
+      "XY",
+    ].map(titleCase),
+    [
+      "Compare One Group to a Value",
+      "Multiple t Tests",
+      "Identify Outliers",
+      "Chi-Square or Fisher's Exact Test",
+      "Two-Way ANOVA",
+      "Area Under the Curve",
+      "Multiple Variables",
+      "XY",
+    ],
+  );
+});
+
+check("Open Recent reads only a list of paths", () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  try {
+    for (const bad of ['{"a":1}', "[1, null]", "not json"]) {
+      stored["helix.recent"] = bad;
+      deepStrictEqual(loadRecents(), []);
+    }
+    stored["helix.recent"] = '["/a.hlx", 3, "/b.hlx"]';
+    deepStrictEqual(loadRecents(), ["/a.hlx", "/b.hlx"]);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+check("My Palettes keep, replace and delete palettes; a gradient of few colors blends evenly", async () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  const lab = { name: "Lab", kind: "categorical" as const, colors: ["#111111", "#222222"] };
+  const heat = { name: "Heat", kind: "sequential" as const, colors: ["#FFFFFF", "#FF0000"] };
+  Object.assign(globalThis, { localStorage: storage });
+  try {
+    ok((await keepPalette({ ...lab, reversed: true })) && (await keepPalette(heat)));
+    deepStrictEqual(await loadMyPalettes(), [lab, heat]); // kept as shown: no `reversed`
+    ok(await keepPalette({ ...lab, name: "Lab 2" }, "Lab"));
+    deepStrictEqual(
+      (await loadMyPalettes()).map((p) => p.name),
+      ["Lab 2", "Heat"],
+    );
+    ok(await deletePalette("Lab 2"));
+    deepStrictEqual(await loadMyPalettes(), [heat]);
+    // A broken entry is left out, the others kept.
+    stored["helix.palettes"] = JSON.stringify([heat, { name: "No colors", colors: [] }, 7]);
+    deepStrictEqual(await loadMyPalettes(), [heat]);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  deepStrictEqual(
+    [0, 1, 2, 3, 4].map((i) => paletteColor(heat, i, 5)),
+    ["#FFFFFF", "#FFBFBF", "#FF8080", "#FF4040", "#FF0000"],
+  );
+  ok(isHelixPalette("viridis") && isHelixPalette("Okabe-Ito") && !isHelixPalette("Lab"));
+  // A gradient of one color, from a broken file, runs from it to itself.
+  deepStrictEqual(readPalette({ name: "Red", kind: "sequential", colors: ["#FF0000"] })!.colors, [
+    "#FF0000",
+    "#FF0000",
+  ]);
+});
+
+check("a narrow window narrows the sidebar for the inspector only where there is one", () => {
+  const layout = { sidebar: true, sidebarWidth: 224, inspector: true, inspectorWidth: 256 };
+  deepStrictEqual(fitWidths(layout, 700, true), { sidebarWidth: 180, inspectorWidth: 220 });
+  strictEqual(fitWidths(layout, 700, false).sidebarWidth, 224);
+});
+
+check("a note is kept in the file as text, undone in one step, and gone once emptied", () => {
+  const file = fileOf();
+  file.project.nodes.t1.notes = "Mouse 7 left out: it died on day 3.";
+  file.project.nodes.g1.notes = 42; // not text: no note
+  const { project } = read(JSON.stringify(file));
+  strictEqual(project.nodes.t1.notes, "Mouse 7 left out: it died on day 3.");
+  strictEqual(project.nodes.g1.notes, undefined);
+  strictEqual(read(serializeProjectFile(project)).project.nodes.t1.notes, "Mouse 7 left out: it died on day 3.");
+  let s = makeInitialState();
+  const id = s.rootOrder[0];
+  for (const [k, text] of ["M", "Mo", "Mou"].entries())
+    s = reducer(s, { type: "setNotes", id, notes: text, at: 1000 + k * 100 });
+  strictEqual(s.nodes[id].notes, "Mou");
+  strictEqual(s.past.length, 1, "a burst of typing is one Undo step");
+  s = reducer(s, { type: "setNotes", id, notes: "", at: 9000 });
+  ok(!("notes" in s.nodes[id]), "an emptied note is none");
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes[id].notes, "Mou");
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes[id].notes, undefined);
+});
+
+check("tags are the Finder's colors, kept in their order, undone, and none once all are taken away", () => {
+  const file = fileOf();
+  file.project.nodes.t1.tags = ["Blue", "red", "pink", "blue"]; // any case, unknown and repeated left out
+  file.project.nodes.g1.tags = "red"; // not a list: no tag
+  const { project } = read(JSON.stringify(file));
+  deepStrictEqual(project.nodes.t1.tags, ["red", "blue"]);
+  strictEqual(project.nodes.g1.tags, undefined);
+  deepStrictEqual(read(serializeProjectFile(project)).project.nodes.t1.tags, ["red", "blue"]);
+  let s = makeInitialState();
+  const id = s.rootOrder[0];
+  s = reducer(s, { type: "setTags", id, tags: ["green"] });
+  deepStrictEqual(s.nodes[id].tags, ["green"]);
+  s = reducer(s, { type: "setTags", id, tags: [] });
+  ok(!("tags" in s.nodes[id]));
+  s = reducer(s, { type: "undo" });
+  deepStrictEqual(s.nodes[id].tags, ["green"]);
+});
+
+check("THIRD-PARTY-NOTICES names the versions Helix ships", () => {
+  const notices = readFileSync("THIRD-PARTY-NOTICES.md", "utf8");
+  const listed = (name: string) => notices.match(new RegExp(`\\[${name}\\][^|]*\\| ([^ |]+) \\|`))?.[1];
+  const npm = (pkg: string) => JSON.parse(readFileSync(`node_modules/${pkg}/package.json`, "utf8")).version;
+  const lock = readFileSync("src-tauri/Cargo.lock", "utf8");
+  const crate = (name: string) => lock.match(new RegExp(`name = "${name}"\\nversion = "([^"]+)"`))?.[1];
+  const rPackage = (name: string) =>
+    (JSON.parse(readFileSync("src/stats/r-packages.json", "utf8")) as { name: string; version: string }[]).find(
+      (p) => p.name === name,
+    )?.version;
+  // prettier-ignore
+  const shipped: [string, string | undefined][] = [
+    ["webR", npm("webr")], ["Plotly.js", npm("plotly.js-dist-min")], ["React", npm("react")],
+    ["Phosphor Icons", npm("@phosphor-icons/react")], ["Tailwind CSS", npm("tailwindcss")],
+    ["survival", rPackage("survival")], ["Matrix", rPackage("Matrix")], ["lattice", rPackage("lattice")],
+    ["objc2", crate("objc2")], ["percent-encoding", crate("percent-encoding")], ["serde", crate("serde")],
+    ["Tauri", crate("tauri")?.split(".").slice(0, 2).join(".")],
+  ];
+  for (const [name, version] of shipped) strictEqual(listed(name), version, name);
+});

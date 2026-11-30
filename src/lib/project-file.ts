@@ -14,6 +14,8 @@ import {
   GRAPH_CHOICES,
   GRAPH_LIMITS,
   MAX_REF_LINES,
+  DRAWING_KINDS,
+  MAX_DRAWINGS,
   REF_LABEL_PLACES,
   clamp,
   type Limits,
@@ -27,6 +29,7 @@ import {
   type PointStyle,
   type ProjectNode,
   type RefLine,
+  type Drawing,
   SAME_AS_FILL,
   type SeriesStyle,
   type TableData,
@@ -54,7 +57,7 @@ import {
   TAILS,
   TWO_WAY_DESIGNS,
 } from "../stats/types";
-import { NAMED_COLORS, paletteNamed, savedPalette } from "./palettes";
+import { NAMED_COLORS, mix, paletteNamed, savedPalette } from "./palettes";
 import { TABLES } from "../views/tables";
 import { GRAPHS, GRAPH_OPTIONS_BY_TABLE } from "../views/graphs";
 import { ANALYSES } from "../stats";
@@ -97,8 +100,8 @@ function format(value: unknown, indent: string): string {
 
 // ── Reading ──────────────────────────────────────────────────────────────
 
+/** What the user should know of a file opened: something in it that couldn't be read as is. */
 interface ProjectIssue {
-  severity: "error" | "warning";
   message: string;
 }
 
@@ -139,8 +142,9 @@ const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", binWidth: "number",
   sigAnalysisId: "text", sigPairs: "texts", regAnalysisId: "text", xVariable: "text", yVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text",
-  palette: "palette", series: "styles", points: "pointStyles", outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
-  legend: "place", note: "place", refLines: "refLines", sets: "texts",
+  palette: "palette", series: "styles", points: "pointStyles",
+  outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
+  legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // Options whose text is the user's (titles, column names), not a choice from a list.
 const FREE_TEXT_OPTIONS = new Set(["title", "xLabel", "yLabel"]);
@@ -160,11 +164,15 @@ type ParamKey = AnalysisParams extends infer P ? (P extends unknown ? keyof P : 
 type ParamKind = "yes/no" | "number" | "name" | "names" | readonly string[] | Limits;
 // prettier-ignore
 const PARAMS = {
-  paired: "yes/no", gaussian: "yes/no", equalVariance: "yes/no", ratio: "yes/no", forceOrigin: "yes/no", pooledSd: "yes/no",
-  equalSd: "yes/no", sphericity: "yes/no", interpolate: "yes/no", rout: "yes/no", grubbs: "yes/no", lognormal: "yes/no", mixed: "yes/no", tails: TAILS, posthoc: [...ANOVA_POSTHOCS, ...RANK_POSTHOCS], model: NONLINEAR_MODELS, method: CORRELATION_METHODS,
-  mode: CORRELATION_MODES, design: TWO_WAY_DESIGNS, posthocTarget: POSTHOC_TARGETS, correction: CORRECTIONS, curveTest: CURVE_TESTS, compare: CURVE_COMPARISONS, test: CONTINGENCY_TESTS,
+  paired: "yes/no", gaussian: "yes/no", equalVariance: "yes/no", ratio: "yes/no", forceOrigin: "yes/no",
+  pooledSd: "yes/no", equalSd: "yes/no", sphericity: "yes/no", interpolate: "yes/no", rout: "yes/no",
+  grubbs: "yes/no", lognormal: "yes/no", mixed: "yes/no",
+  tails: TAILS, posthoc: [...ANOVA_POSTHOCS, ...RANK_POSTHOCS], model: NONLINEAR_MODELS, method: CORRELATION_METHODS,
+  mode: CORRELATION_MODES, design: TWO_WAY_DESIGNS, posthocTarget: POSTHOC_TARGETS, correction: CORRECTIONS,
+  curveTest: CURVE_TESTS, compare: CURVE_COMPARISONS, test: CONTINGENCY_TESTS,
   hypotheticalValue: "number", baseline: "number", q: ROUT_Q, ecx: EC_ANYTHING,
-  x: "name", y: "name", dependent: "name", reference: "name", control: "name", compareWith: "name", ys: "names", datasets: "names", predictors: "names", sets: "names", compared: "names",
+  x: "name", y: "name", dependent: "name", reference: "name", control: "name", compareWith: "name",
+  ys: "names", datasets: "names", predictors: "names", sets: "names", compared: "names",
 } satisfies Record<ParamKey, ParamKind>;
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -254,6 +262,43 @@ function readRefLines(v: unknown): RefLine[] | undefined {
   return out.length ? out : undefined;
 }
 
+/** The drawings of a graph: each of a known kind, at finite places (a text's text, the ends
+ *  or corners of the others), its style within the limits every line, fill and text takes;
+ *  one that isn't is left out alone. What this version doesn't know of one is kept. */
+function readDrawings(v: unknown): Drawing[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out = v
+    .filter(isObj)
+    .map((raw) => {
+      // prettier-ignore
+      const d = canonical(raw, [
+        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor",
+      ]);
+      const kind = oneOf(DRAWING_KINDS, d.kind);
+      const text = typeof d.text === "string" && d.text ? d.text : undefined;
+      const placed =
+        isFiniteNumber(d.x0) &&
+        isFiniteNumber(d.y0) &&
+        (kind === "text" ? text !== undefined : isFiniteNumber(d.x1) && isFiniteNumber(d.y1));
+      if (!kind || !placed) return undefined;
+      return defined({
+        ...d,
+        kind,
+        color: isHex(d.color) ? d.color : undefined,
+        width: within(d.width, GRAPH_LIMITS.lineWidth) ?? 1.5,
+        dash: oneOf(GRAPH_CHOICES.lineDash, d.dash) ?? "solid",
+        fill: isHex(d.fill) ? d.fill : undefined,
+        opacity: within(d.opacity, GRAPH_LIMITS.fill),
+        text,
+        fontSize: within(d.fontSize, GRAPH_LIMITS.fontSize),
+        textColor: isHex(d.textColor) ? d.textColor : undefined,
+      }) as Drawing;
+    })
+    .filter((d): d is Drawing => d !== undefined)
+    .slice(0, MAX_DRAWINGS);
+  return out.length ? out : undefined;
+}
+
 /** Each point's style, keeping what this version doesn't know of it. */
 function readPointStyles(v: unknown): Record<string, PointStyle> | undefined {
   if (!isObj(v)) return undefined;
@@ -287,7 +332,11 @@ const READ_OPTION = {
   styles: readStyles,
   pointStyles: readPointStyles,
   place: readPlace,
+  // Numbers by name, the others left out.
+  shifts: (v: unknown) =>
+    isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => isFiniteNumber(n))) : undefined,
   refLines: readRefLines,
+  drawings: readDrawings,
   color: (v: unknown) => (isHex(v) ? v : undefined),
 };
 
@@ -426,10 +475,7 @@ function readNode(
     tableColors[id] = read.colors;
     if (read.beyond) {
       const values = read.beyond === 1 ? "1 value" : `${read.beyond} values`;
-      issues.push({
-        severity: "warning",
-        message: `Table “${node.name}” had ${values} beyond its last column; they were left out.`,
-      });
+      issues.push({ message: `Table “${node.name}” had ${values} beyond its last column; they were left out.` });
     }
     node.parentId = null;
     node.transform = readTransform(n.transform);
@@ -437,7 +483,6 @@ function readNode(
     node.tableType = lower(n.tableType) as ProjectNode["tableType"];
     if (!isIn(TABLES, node.tableType)) {
       issues.push({
-        severity: "warning",
         message: `Table “${node.name}” has a type this version doesn't know; it opens as a Column table.`,
       });
       node.tableType = "column";
@@ -447,14 +492,14 @@ function readNode(
     node.analysisType = lower(n.analysisType) as ProjectNode["analysisType"];
     node.analysisParams = readParams(n.analysisParams);
     if (!isIn(ANALYSES, node.analysisType)) {
-      issues.push({ severity: "error", message: `Analysis “${node.name}” uses a test this version doesn't know.` });
+      issues.push({ message: `Analysis “${node.name}” uses a test this version doesn't know.` });
     }
   } else {
     delete node.transform;
     node.graphType = lower(n.graphType) as ProjectNode["graphType"];
     node.graphOptions = readOptions(n.graphOptions);
     if (!isIn(GRAPHS, node.graphType) && (node.graphType as string) !== DOSE_GRAPH) {
-      issues.push({ severity: "error", message: `Graph “${node.name}” uses a chart this version doesn't know.` });
+      issues.push({ message: `Graph “${node.name}” uses a chart this version doesn't know.` });
     }
   }
   return node;
@@ -505,10 +550,7 @@ export function parseProjectFile(
     }
   }
   if (skipped) {
-    issues.push({
-      severity: "warning",
-      message: `${skipped} unreadable item${skipped === 1 ? " was" : "s were"} left out.`,
-    });
+    issues.push({ message: `${skipped} unreadable item${skipped === 1 ? " was" : "s were"} left out.` });
   }
 
   // A table computed from another of the file is computed again from it, never from itself
@@ -557,16 +599,12 @@ export function parseProjectFile(
     if (node.type !== "graph" || !node.graphType || !tableType) continue;
     if (isIn(GRAPHS, node.graphType) && !GRAPH_OPTIONS_BY_TABLE[tableType].some((o) => o.value === node.graphType)) {
       issues.push({
-        severity: "warning",
         message: `Graph “${node.name}” isn't a chart Helix offers for a ${TABLES[tableType].label} table.`,
       });
     }
     const o = node.graphOptions!;
     if ((o.sigAnalysisId && !nodeOf(o.sigAnalysisId)) || (o.regAnalysisId && !nodeOf(o.regAnalysisId))) {
-      issues.push({
-        severity: "warning",
-        message: `Graph “${node.name}” refers to an analysis that no longer exists.`,
-      });
+      issues.push({ message: `Graph “${node.name}” refers to an analysis that no longer exists.` });
     }
   }
 
@@ -659,7 +697,6 @@ const HEATMAP_SCALES: Record<string, { name: string; kind: PaletteKind; stops: [
 
 /** A scale's stops as 256 evenly spaced colors, blended as Plotly blends them. */
 function resample(stops: [number, string][]): string[] {
-  const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return Array.from({ length: 256 }, (_, i) => {
     const t = i / 255;
     const j = Math.max(
@@ -667,19 +704,7 @@ function resample(stops: [number, string][]): string[] {
       stops.findIndex(([at]) => at >= t),
     );
     const [[a, from], [b, to]] = [stops[j - 1], stops[j]];
-    const f = (t - a) / (b - a);
-    const [c0, c1] = [channels(from), channels(to)];
-    return (
-      "#" +
-      c0
-        .map((c, k) =>
-          Math.round(c + (c1[k] - c) * f)
-            .toString(16)
-            .padStart(2, "0"),
-        )
-        .join("")
-        .toUpperCase()
-    );
+    return mix(from, to, (t - a) / (b - a));
   });
 }
 

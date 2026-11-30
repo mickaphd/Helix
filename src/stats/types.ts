@@ -41,8 +41,8 @@ export const PAIR_CORRECTIONS = ["bonferroni", "sidak", "holm-sidak", "fisher"] 
  *  Dunnett's T3), or each group against a control (Dunnett). */
 export const ANOVA_POSTHOCS = [...POSTHOCS, "dunnett", "games-howell", "t3"] as const;
 export const RANK_POSTHOCS = ["none", "dunn"] as const;
-/** The dose-response (sigmoidal) models: what the Dose-response graph draws, and what can
- *  compare two data sets' curves. */
+/** The dose-response (sigmoidal) models: those that can report an ECF and compare two data
+ *  sets' curves. */
 export const DOSE_MODELS = [
   "sigmoidal-4pl-logx",
   "sigmoidal-4pl-x",
@@ -88,8 +88,8 @@ export const CONTINGENCY_TESTS = ["fisher", "yates", "chi-square", "trend"] as c
 /** ROUT's Q, in percent. */
 export const ROUT_Q = { min: 0.01, max: 50 };
 
-/** Params for "compare-two-groups": resolves to Student/Welch t-test, paired
- *  t-test, ratio or lognormal t-test, Mann-Whitney, or Wilcoxon signed-rank, Prism-wizard style. */
+/** Params for "compare-two-groups": resolves to Student/Welch t-test, paired t-test, ratio or
+ *  lognormal t-test, Mann-Whitney, or Wilcoxon signed-rank, Prism-wizard style. */
 export interface CompareTwoGroupsParams {
   paired: boolean;
   gaussian: boolean;
@@ -228,8 +228,9 @@ export interface MultipleRegressionParams {
  *  "ordinary" (parametric, independent samples), "repeated-measures" (parametric,
  *  matched by row — each replicate column is the same subject across every row;
  *  incomplete replicate columns are dropped), or "nonparametric" (Scheirer-Ray-Hare).
- *  `posthoc` (parametric designs only) pairwise-compares either groups within each
- *  row or rows within each group ("row means"), Tukey- or Bonferroni-corrected. */
+ *  `posthoc` (parametric designs only) compares either groups within each row or rows within
+ *  each group, each a family: Tukey, Bonferroni, Šidák, Holm-Šidák, Fisher's LSD, and on the
+ *  ordinary design Dunnett (`control`) or Games-Howell. */
 export interface TwoWayAnovaParams {
   design: (typeof TWO_WAY_DESIGNS)[number];
   posthoc: (typeof TWO_WAY_POSTHOCS)[number];
@@ -255,10 +256,9 @@ export interface MultipleTTestsParams {
   correction: (typeof CORRECTIONS)[number];
 }
 
-/** Params for "outliers" (Column table): ROUT-style outlier detection — each
- *  column is fit independently to a robust mean, and residuals are flagged
- *  outliers when their FDR-adjusted P falls below Q (Prism's "Q%", the
- *  maximum desired false discovery rate — smaller Q is more conservative). */
+/** Params for "outliers" (Column and Multiple Variables tables): ROUT on each column (a
+ *  robust fit of a constant, `R_ROUT_CURVE`), `q` its false discovery rate in percent
+ *  (smaller is stricter); or Grubbs' test. */
 export interface OutliersParams {
   q: number;
   /** Grubbs' test instead of ROUT: one outlier at most per column, at alpha = 0.05. */
@@ -295,15 +295,15 @@ export type AnalysisParams = DataSetsParam &
     | ChiSquareParams
   );
 
-/** Params for "survival" (Survival table): the test comparing the curves — log-rank,
- *  log-rank for trend (groups in a meaningful order, 3 or more), or Gehan-Breslow-Wilcoxon
- *  (more weight on early events) — and, with 3 groups or more, how the pairwise
- *  comparisons are corrected. */
 /** Params for "chi-square": the test (absent: Fisher's on a 2 × 2, else the chi-square). */
 export interface ChiSquareParams {
   test?: (typeof CONTINGENCY_TESTS)[number];
 }
 
+/** Params for "survival" (Survival table): the test comparing the curves — log-rank,
+ *  log-rank for trend (groups in a meaningful order, 3 or more), or Gehan-Breslow-Wilcoxon
+ *  (more weight on early events) — and, with 3 groups or more, how the pairwise
+ *  comparisons are corrected. */
 export interface SurvivalParams {
   curveTest: (typeof CURVE_TESTS)[number];
   correction: (typeof CORRECTIONS)[number];

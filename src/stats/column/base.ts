@@ -5,7 +5,16 @@
 
 import { maxOf } from "../../lib/summary";
 import { pairKey } from "../../lib/columns";
-import type { TAILS, AnalysisType, AnalysisOutcome, Column, ComparisonRow, GroupDescriptives, StatRow } from "../types";
+import type {
+  CORRECTIONS,
+  TAILS,
+  AnalysisType,
+  AnalysisOutcome,
+  Column,
+  ComparisonRow,
+  GroupDescriptives,
+  StatRow,
+} from "../types";
 import { evalNamedVector } from "../webr";
 
 /** A group as a test sees it: a name and its numbers. */
@@ -13,6 +22,12 @@ export interface Group {
   name: string;
   values: number[];
 }
+
+/** A data set as one group: all its replicates' numbers. */
+export const asGroup = (set: { name: string; columns: Column[] }): Group => ({
+  name: set.name,
+  values: set.columns.flatMap((c) => c.values),
+});
 
 /** The columns holding at least one number, each an independent group. */
 export function dataGroups(columns: Column[]): Column[] {
@@ -94,6 +109,14 @@ export const missingColumn = (name: string) =>
 
 /** A P-value stat row (rendered with significance colour + stars). */
 export const pRow = (label: string, value: number | null): StatRow => ({ label, value, p: true });
+
+/** A correction across rows or pairs, as a result names it, and as R's `p.adjust` does. */
+export const CORRECTION_NAMES: Record<(typeof CORRECTIONS)[number], string> = {
+  holm: "Holm-corrected",
+  fdr: "FDR-corrected (Benjamini-Hochberg)",
+  none: "uncorrected",
+};
+export const rCorrection = (c: (typeof CORRECTIONS)[number]) => (c === "fdr" ? "BH" : c);
 
 /** R only understands `TRUE`/`FALSE` (uppercase) — JS's `${bool}` interpolates
  *  lowercase "true"/"false", which R reads as undefined variable names. */

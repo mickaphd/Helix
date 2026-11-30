@@ -1,8 +1,9 @@
 // Host for a graph node: reads the parent table (lib/dataset.ts), draws the chart
-// with Plotly on a sheet (exactly the exported image), and shows the Format panel.
-// The graph is resized by grabbing an axis (X = width, Y = height) or by typing its
-// size under Export: during a drag only a light axis outline follows, and the plot
-// redraws once on release. Ctrl+scroll or a pinch zooms the view only, round the pointer.
+// with Plotly on a sheet (exactly the exported image), and shows the Format panel. It
+// assembles; each concern lives apart: what the user does on the plot (plot/plot-events.ts),
+// the sheet's zoom and its size dragged by an axis (plot/sheet.ts), Plotly itself
+// (plot/plotly.ts), what the table's analyses draw on it (overlays/), what is drawn by hand
+// (drawings/).
 import * as React from "react";
 import { cn } from "../../ui/controls";
 import { WithInspector } from "../../components/inspector";
@@ -13,6 +14,7 @@ import {
   hasXColumn,
   SAME_AS_FILL,
   type GraphOptions,
+  type Drawing,
   type PointStyle,
   type ProjectNode,
   type SeriesStyle,
@@ -23,46 +25,51 @@ import { groupsOf, isGrouped, readTable, splitXY, xyProblem, type Column } from 
 import { paletteOf } from "../../lib/palettes";
 import { computeGroupedDEG } from "../../lib/deg";
 import { useAnalysis } from "../analyses/use-analysis";
-import { axisKind, choosableSets, GRAPHS, graphSeries, hasValueAxis, plotColumns } from ".";
-import { addFittedCurves, addLogisticCurve } from "./fitted-curve";
-import { FormatPanel } from "./format-panel";
-import { copyGraphImage, saveGraphImage } from "./graph-export";
-import {
-  fitLabels,
-  INK,
-  MOVABLE,
-  marginsFor,
-  movedText,
-  onAxis,
-  paintOf,
-  refLineParts,
-  rowValues,
-  withCaps,
-} from "./plot-helpers";
+import { addToLayout, axisKind, choosableSets, GRAPHS, graphSeries, hasValueAxis, plotColumns, settingsAxis } from ".";
+import { addFittedCurves, addLogisticCurve } from "./overlays/fitted-curve";
+import { FormatPanel } from "./panel/format-panel";
+import { copyGraphImage, saveGraphImage } from "./plot/graph-export";
+import { fitLabels, marginsFor, onAxis, refLineParts } from "./plot/layouts";
+import { INK, paintOf } from "./plot/paint";
+import { MOVABLE } from "./plot/texts";
+import { rowValues } from "./plot/rows";
+import { withCaps } from "./plot/traces";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
-import { loadPlotly } from "./plotly";
-import { addRegression } from "./regression-overlay";
-import { addSignificance, deriveComparisons, GROUPED_STARS, starsFit } from "./significance-overlay";
 import {
-  drawnKeys,
-  drawnStyle,
-  keysOf,
-  picked,
-  pointLabels,
-  resizePoints,
-  selectionRing,
-  stylePoints,
-} from "./selection";
-import { chooseSelectionStyle } from "./style-menus";
-import { genesNamed, volcanoAxes, volcanoPair } from "./volcano";
-import { titleCase } from "../../lib/format";
+  aroundAxes,
+  drawnLayout,
+  loadPlotly,
+  titleUnder,
+  valuesAt,
+  type DrawnAxis,
+  type PlotElement,
+} from "./plot/plotly";
+import { usePlotEvents } from "./plot/plot-events";
+import {
+  addDrawings,
+  drawingIndex,
+  drawingOf,
+  drawingsShown,
+  drawMode,
+  newText,
+  NEW_SHAPE,
+  type DrawTool,
+} from "./drawings/drawings";
+import { DrawingBar, DrawingStyle } from "./drawings/drawing-bar";
+import { textSizes, useDrawingEdit } from "./drawings/drawing-edit";
+import { dragTitleGap, useAxisResize, useSheetZoom, type Size } from "./plot/sheet";
+import { TitleField, type TitleTyping } from "./plot/title-field";
+import { addRegression } from "./overlays/regression-overlay";
+import { addSignificance, deriveComparisons, GROUPED_STARS, starsFit } from "./overlays/significance-overlay";
+import { bracketAt, dragBracket } from "./overlays/bracket-drag";
+import { drawnKeys, drawnStyle, picked, pointLabels, resizePoints, selectionRing, stylePoints } from "./plot/selection";
+import { chooseSelectionStyle } from "./panel/style-menus";
+import { genesNamed, volcanoAxes, volcanoPair } from "./types/volcano";
+import { placed, titleCase } from "../../lib/format";
 import { tooManyBins } from "../../lib/histogram";
 
-// The view's zoom, 25 % to 400 %, as in Pages; WebGL's resolution, which Plotly takes up to 4.
-const ZOOM = { min: 0.25, max: 4 };
+// WebGL's resolution, which Plotly takes up to 4.
 const GL_RATIO = { min: 1, max: 4 };
-
-type Size = { width: number; height: number };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
@@ -88,6 +95,27 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // removes one, a click elsewhere or Escape clears them. Never saved, never undone;
   // another graph starts with none (the view is rebuilt per graph).
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
+  // The drawing bar's tool in hand: the pointer, or a kind to draw; the drawing chosen, by
+  // its place in the list (never saved, as the points picked).
+  const [tool, setTool] = React.useState<DrawTool>("select");
+  const [chosen, setChosen] = React.useState<number | null>(null);
+  // Asks the style bar for the picked drawing's words (a text just placed, a double-click).
+  const [typing, setTyping] = React.useState(0);
+  // The title being typed in place, if one is.
+  const [titleTyping, setTitleTyping] = React.useState<TitleTyping | null>(null);
+  // The element Plotly last drew the graph into, once it has.
+  const [plotEl, setPlotEl] = React.useState<PlotElement | null>(null);
+  // The drawings' texts as Plotly last drew them: their outline's size.
+  const [sizes, setSizes] = React.useState<ReturnType<typeof textSizes>>({});
+  const drawings = options.drawings ?? [];
+  const chosenDrawing = chosen === null ? undefined : drawings[chosen];
+  const changeDrawing = (k: number, patch: Partial<Drawing>) =>
+    set({ drawings: drawings.map((d, i) => (i === k ? { ...d, ...patch } : d)) });
+  const deleteChosen = () => {
+    if (chosen === null || !drawings[chosen]) return;
+    set({ drawings: drawings.filter((_, i) => i !== chosen) });
+    setChosen(null);
+  };
   const clearSelection = () => setSelected((s) => (s.size ? new Set() : s));
   const styleSelected = (keys: ReadonlySet<string>, style: PointStyle | null) =>
     set({ points: stylePoints(options.points, keys, style) });
@@ -96,12 +124,13 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const plottedRef = React.useRef<HTMLDivElement | null>(null);
   const canvasRef = React.useRef<HTMLDivElement>(null);
   const startAnalysis = useStartAnalysis();
-  // The saved size, and a live preview while dragging an axis.
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+  // The view's zoom; the saved size, and a live preview while dragging an axis (sheet.ts).
+  const { zoom, setZoom, settled: settledZoom } = useSheetZoom(canvasRef, sheetRef);
   const size: Size = { width: options.width, height: options.height };
-  const [drag, setDrag] = React.useState<Size | null>(null);
-  const [zoom, setZoom] = React.useState(1);
-  // The margins Plotly drew, which grow for long labels and place the resize grab
-  // zones on the real axes.
+  const { drag, onResize } = useAxisResize(size, zoom, set);
+  // The space around the axes as Plotly drew them, which grows for long labels (and
+  // holds survival's number at risk) and places the resize grab zones on the real axes.
   const [margins, setMargins] = React.useState<Margins | null>(null);
   const [newLineAt, setNewLineAt] = React.useState(0);
 
@@ -173,26 +202,34 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const rowsAt = GRAPHS[type].placesRows ? rowValues(columns, dataset?.titles) : undefined;
   const atValues = !!rowsAt;
   const { horizontal } = GRAPHS[type];
+  const axes = GRAPHS[type].axes(options, atValues);
   const scaled = {
     x: axisKind(type, options, "x", atValues) === "scale",
     y: axisKind(type, options, "y", atValues) === "scale",
   };
+  // Which axes, as drawn, are on a log scale (horizontal bars draw their y keys across).
+  const logKeys = { x: scaled.x && options.xScale !== "linear", y: scaled.y && options.yScale !== "linear" };
+  const logDrawn = horizontal ? { x: logKeys.y, y: logKeys.x } : logKeys;
+  // Drawings picked, moved and resized with the pointer in hand.
+  const edit = useDrawingEdit({
+    el: plotEl,
+    drawings,
+    chosen,
+    setChosen,
+    commit: (moved) => set({ drawings: moved }),
+    editText: () => setTyping((n) => n + 1),
+    log: logDrawn,
+    fontSize: options.fontSize,
+    sizes,
+  });
   // What a graph can't draw, said in its Format panel: values at or under 0 on a log axis
   // (X: only a numeric one, an XY table's first column or the rows' values), a volcano's P
   // values under 0.
   const atOrUnder0 = (cols: Column[]) => cols.reduce((n, c) => n + c.values.filter((v) => v <= 0).length, 0);
   const logLeftOut = {
-    x:
-      scaled.x && options.xScale !== "linear"
-        ? rowsAt
-          ? rowsAt.filter((v) => v != null && v <= 0).length
-          : atOrUnder0(columns.slice(0, 1))
-        : 0,
+    x: logKeys.x ? (rowsAt ? rowsAt.filter((v) => v != null && v <= 0).length : atOrUnder0(columns.slice(0, 1))) : 0,
     // A histogram's Y counts values: an empty bin is simply not drawn.
-    y:
-      scaled.y && options.yScale !== "linear" && family !== "histogram"
-        ? atOrUnder0(family === "xy" ? columns.slice(1) : columns)
-        : 0,
+    y: logKeys.y && family !== "histogram" ? atOrUnder0(family === "xy" ? columns.slice(1) : columns) : 0,
   };
   const binsTooMany =
     family === "histogram" &&
@@ -261,53 +298,90 @@ export function GraphView({ node }: { node: ProjectNode }) {
     });
   };
 
-  // Plotly reports clicks, hovers and dragged-over points on the plot; the handlers it
-  // calls read the latest state through these refs (they are set once, when the plot is
-  // first drawn). A drag over the plot picks the points in its rectangle; ⌘ or ⇧, held
-  // as it starts, adds them to the selection.
-  const hovered = React.useRef<string | null>(null);
-  const pointClicked = React.useRef(false);
-  const dragAdds = React.useRef(false);
-  // Pressed on the plot and not yet a click: only then is Plotly's report of dragged-over
-  // points the user's. It reports an empty one too when a redraw clears its rectangle.
-  const pressed = React.useRef(false);
-  const onPlotClick = React.useRef((_key: string, _add: boolean) => {});
-  const onPlotSelect = React.useRef((_keys: string[]) => {});
-  const onPlotMove = React.useRef((_moved: PlotMove, _names: (string | undefined)[]) => {});
-  React.useEffect(() => {
-    // A text dropped where it now stays: the legend (or color legend), the note, or a
-    // point's name, kept with its style.
-    onPlotMove.current = (moved, names) => {
-      const text = movedText(moved, names);
-      if (text) pressed.current = false; // the press moved a text: no points were dragged over
-      if (text?.name === "legend") set({ legend: text.at });
-      else if (text?.name === "note") set({ note: text.at });
-      else if (text) set({ points: stylePoints(options.points, [text.name], { labelOffset: text.at }) });
-    };
-    onPlotClick.current = (key, add) => {
-      pointClicked.current = true;
+  // What the user does on the plot: points picked by click or drag, texts moved and shapes
+  // drawn by hand, a click on nothing, Escape, a right-click (plot-events.ts says how
+  // Plotly reports them).
+  const plot = usePlotEvents({
+    // A point is picked with the pointer in hand only.
+    click: (key, add) => {
+      if (tool !== "select") return false;
       setSelected((s) => {
         if (!add) return new Set([key]);
         const next = new Set(s);
         if (!next.delete(key)) next.add(key);
         return next;
       });
-    };
-    onPlotSelect.current = (keys) => {
-      if (!pressed.current) return;
-      pressed.current = false;
-      setSelected((s) => picked(s, keys, dragAdds.current));
-    };
-  });
-  // Escape clears the selection, unless it's for a field being typed in.
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement))
+      return true;
+    },
+    drag: (keys, add) => setSelected((s) => picked(s, keys, add)),
+    moved: (text) => {
+      if (text.name === "legend") set({ legend: text.at });
+      else if (text.name === "note") set({ note: text.at });
+      else if (drawingIndex(text.name) === undefined)
+        set({ points: stylePoints(options.points, [text.name], { labelOffset: text.at }) });
+    },
+    // With the pointer in hand, a press on a drawing is its own (drawing-edit.tsx); a drag
+    // of a significance bracket moves it up or down; a click on a title types it in place,
+    // a drag of an axis title moves it from its axis or to it.
+    press: (e) => {
+      if (tool !== "select") return false;
+      if (edit.press(e)) return true;
+      const bracket = plotEl && bracketAt(plotEl, e.clientX, e.clientY);
+      if (bracket) {
+        const shifts = options.sigShifts ?? {};
+        dragBracket(plotEl, e, bracket, (d) =>
+          set({ sigShifts: { ...shifts, [bracket]: placed((shifts[bracket] ?? 0) + d) } }),
+        );
+        return true;
+      }
+      const title = plotEl && titleUnder(e.target);
+      if (!title) return false;
+      const typeIn = () => {
+        const r = title.el.getBoundingClientRect();
+        const c = plotEl.getBoundingClientRect();
+        setTitleTyping({
+          of: title.of,
+          x: (r.left + r.width / 2 - c.left) / zoom,
+          y: (r.top + r.height / 2 - c.top) / zoom,
+          width: Math.max(Math.max(r.width, r.height) / zoom + 40, 240), // room to type more
+          text: title.el.textContent ?? "",
+        });
+      };
+      if (title.of === "plot") typeIn();
+      else {
+        const gap = settingsAxis(type, title.of) === "x" ? "xTitleGap" : "yTitleGap";
+        dragTitleGap(plotEl, e, title.of, options[gap], GRAPH_LIMITS[gap], zoom, (g) => set({ [gap]: g }), typeIn);
+      }
+      return true;
+    },
+    erase: deleteChosen,
+    // A shape drawn by hand becomes a drawing, and the pointer is in hand again.
+    drawn: (shape) => {
+      const drawing = drawingOf(tool, shape);
+      if (drawing) set({ drawings: [...drawings, drawing] });
+      setTool("select");
+    },
+    // With the text tool, a click places a text there, picked, its words to be typed; with
+    // the pointer, a click on nothing clears the points and the drawing picked.
+    missed: (e) => {
+      const at = tool === "text" && plotEl && valuesAt(plotEl, e.clientX, e.clientY);
+      if (at) {
+        set({ drawings: [...drawings, newText(at.x, at.y)] });
+        setChosen(drawings.length);
+        setTyping((n) => n + 1);
+        setTool("select");
+      } else if (tool === "select") {
         clearSelection();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+        setChosen(null);
+      }
+    },
+    escape: () => {
+      setTool("select");
+      setChosen(null);
+      clearSelection();
+    },
+    menu: openSelectionMenu,
+  });
 
   // ── Overlays from the table's analyses ───────────────────────────────
 
@@ -341,63 +415,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
 
   // ── Drawing ──────────────────────────────────────────────────────────
 
-  // Ctrl+scroll or a pinch zooms the view round the pointer: the spot of the sheet under
-  // it (`anchor`, a fraction of the sheet) stays there, the view scrolling once the sheet
-  // has its new size. A non-passive listener, so the page itself doesn't zoom.
-  const sheetRef = React.useRef<HTMLDivElement>(null);
-  const anchor = React.useRef<{ x: number; y: number; fx: number; fy: number } | null>(null);
-  React.useEffect(() => {
-    const el = canvasRef.current!;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      const r = sheetRef.current?.getBoundingClientRect();
-      if (r)
-        anchor.current = {
-          x: e.clientX,
-          y: e.clientY,
-          fx: (e.clientX - r.left) / r.width,
-          fy: (e.clientY - r.top) / r.height,
-        };
-      setZoom((z) => clamp(z * (1 - e.deltaY * 0.01), ZOOM));
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
-  React.useLayoutEffect(() => {
-    const a = anchor.current;
-    const r = sheetRef.current?.getBoundingClientRect();
-    const view = canvasRef.current;
-    anchor.current = null;
-    if (!a || !r || !view) return;
-    view.scrollLeft += r.left + a.fx * r.width - a.x;
-    view.scrollTop += r.top + a.fy * r.height - a.y;
-  }, [zoom]);
-
   // The volcano's points are WebGL pixels, not shapes: once a zoom gesture ends, they are
   // redrawn at the screen's resolution times the zoom (Plotly allows up to 4), so they stay sharp.
-  const [settledZoom, setSettledZoom] = React.useState(1);
-  React.useEffect(() => {
-    const t = setTimeout(() => setSettledZoom(zoom), 200);
-    return () => clearTimeout(t);
-  }, [zoom]);
   const glRatio = family === "volcano" ? clamp(Math.ceil(devicePixelRatio * settledZoom * 2) / 2, GL_RATIO) : 2;
-
-  /** Follows the plot's clicks, hovers and dragged-over points (once per drawn element). */
-  const listen = (el: PlotElement) => {
-    el.on("plotly_click", (e) => {
-      const [key] = keysOf(e.points);
-      if (key) onPlotClick.current(key, e.event.metaKey || e.event.shiftKey);
-    });
-    el.on("plotly_hover", (e) => (hovered.current = keysOf(e.points)[0] ?? null));
-    el.on("plotly_unhover", () => (hovered.current = null));
-    // Without an event: the drag was undone (Plotly's own double-click), nothing picked.
-    el.on("plotly_selected", (e) => e && onPlotSelect.current(keysOf(e.points)));
-    // A text moved by hand; a color legend's move comes as a restyle of its trace.
-    const names = () => (el.layout.annotations ?? []).map((a) => a.name);
-    el.on("plotly_relayout", (moved) => onPlotMove.current(moved, names()));
-    el.on("plotly_restyle", ([moved]) => onPlotMove.current(moved, names()));
-  };
 
   // Draws at the committed size. `Plotly.react` updates the chart in place, and an
   // explicit width and height make every draw a full, deterministic layout.
@@ -434,35 +454,47 @@ export function GraphView({ node }: { node: ProjectNode }) {
               x: scaled.x ? onAxis(label.x, options.xScale) : label.x,
               y: scaled.y ? onAxis(label.y, options.yScale) : label.y,
             }));
-      if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
-      if (hasValueAxis(family) && options.refLines?.length) {
-        const { shapes, annotations } = refLineParts(options, !!horizontal);
-        fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
-        fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
-      }
+      addToLayout(fig, { annotations: labels });
+      if (hasValueAxis(family) && options.refLines?.length) addToLayout(fig, refLineParts(options, !!horizontal));
+      // What was drawn by hand, over everything else, on a graph with axes.
+      if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
       const ring = selectionRing(fig.data, selected, accent);
-      // A graph of individual points picks them by dragging; the others stay still.
+      // A graph of individual points picks them by dragging a rectangle, always: Plotly's
+      // default turns a nearly vertical or horizontal drag into a band across the plot.
+      // The others stay still.
       const keys = drawnKeys(fig.data);
-      if (keys.size) fig.layout.dragmode = "select";
+      if (keys.size) Object.assign(fig.layout, { dragmode: "select", selectdirection: "d" });
+      // A drawing tool in hand: Plotly draws its shape (a text is placed by a click).
+      const mode = drawMode(tool);
+      if (mode !== undefined) Object.assign(fig.layout, { dragmode: mode, newshape: NEW_SHAPE });
       await Plotly.react(
         el,
         ring ? [...fig.data, ring] : fig.data,
         { ...fig.layout, ...size },
         { displayModeBar: false, scrollZoom: false, doubleClick: false, plotGlPixelRatio: glRatio, edits: MOVABLE },
       );
-      // Labels that would overlap, on any axis, are spaced.
-      const thinned = fitLabels(fig.layout, (el as { _fullLayout?: never })._fullLayout ?? {}, options.fontSize);
-      if (thinned) await Plotly.relayout(el, thinned);
-      if (plottedRef.current !== el) listen(el as PlotElement);
+      // Labels that would overlap, on any axis, are spaced; the drawings, drawn hidden so
+      // they never widen an axis, are shown, the axes kept as Plotly ranged them. One more
+      // relayout, before the screen is painted.
+      const drawnNow = drawnLayout(el) ?? {};
+      const after = {
+        ...fitLabels(fig.layout, drawnNow, options.fontSize),
+        ...drawingsShown((el as PlotElement).layout, { x: drawnNow.xaxis?.range, y: drawnNow.yaxis?.range }),
+      };
+      if (Object.keys(after).length) await Plotly.relayout(el, after);
+      if (plottedRef.current !== el) plot.listen(el as PlotElement);
       plottedRef.current = el;
       if (!current) return;
       setDrawn(fig.data);
+      setPlotEl(el as PlotElement);
+      setSizes(textSizes(el as PlotElement, drawings));
       // A selected point that's no longer drawn (its row deleted…) leaves the selection.
       if ([...selected].some((key) => !keys.has(key)))
         setSelected(new Set([...selected].filter((key) => keys.has(key))));
-      const resolved = (el as { _fullLayout?: PlotlyLayout })._fullLayout;
-      if (resolved?._size) setMargins(resolved._size);
+      const resolved = drawnLayout(el);
+      const around = aroundAxes(el);
+      if (around) setMargins(around);
       setNewLineAt(middleOf(horizontal ? resolved?.xaxis : resolved?.yaxis) ?? 0);
     });
     return () => {
@@ -480,6 +512,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     allSeries.join("\n"),
     selected,
     glRatio,
+    tool,
   ]);
 
   // Frees Plotly's resources when the chart disappears (no data, or leaving the view).
@@ -496,38 +529,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
     },
     [],
   );
-
-  // Dragging an axis: X changes the width, Y the height. Only the outline follows
-  // the pointer; the size is committed (and saved) on release.
-  const onResize = (e: React.PointerEvent, axis: "x" | "y") => {
-    e.preventDefault();
-    const start = { x: e.clientX, y: e.clientY, ...size };
-    let next = size;
-    const onMove = (ev: PointerEvent) => {
-      // Screen pixels are divided by the view zoom.
-      next = {
-        width:
-          axis === "x"
-            ? clamp(Math.round(start.width + (ev.clientX - start.x) / zoom), GRAPH_LIMITS.width)
-            : start.width,
-        height:
-          axis === "y"
-            ? clamp(Math.round(start.height + (start.y - ev.clientY) / zoom), GRAPH_LIMITS.height)
-            : start.height,
-      };
-      setDrag(next);
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      set(next);
-      setDrag(null);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-  };
 
   const box = drag ?? size;
   const m = margins ?? marginsFor(options); // until Plotly reports the real ones
@@ -608,26 +609,33 @@ export function GraphView({ node }: { node: ProjectNode }) {
                   {/* The plot, at the committed size; hidden while an axis is dragged. A click
                       that hit no point clears the selection; a right-click opens its menu. A
                       right press (or Control-click) never reaches Plotly: it would start a drag
-                      and cover the window, a cover macOS never lifts after a context menu. */}
+                      and cover the window, a cover macOS never lifts after a context menu.
+                      No className: Plotly keeps its own on this element (js-plotly-plot), which
+                      React would wipe; hidden by its style. */}
                   <div
                     ref={containerRef}
-                    className={cn(drag && "invisible")}
-                    style={size}
-                    onMouseDownCapture={(e) => {
-                      if (e.button === 2 || e.ctrlKey) return e.stopPropagation();
-                      pressed.current = true;
-                      dragAdds.current = e.metaKey || e.shiftKey;
-                    }}
-                    onClick={() => {
-                      if (!pointClicked.current) clearSelection();
-                      pointClicked.current = false;
-                      pressed.current = false;
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      openSelectionMenu(hovered.current);
-                    }}
+                    style={{ ...size, visibility: drag ? "hidden" : undefined }}
+                    {...plot.props}
                   />
+                  {/* The title clicked, typed in place. */}
+                  {titleTyping && (
+                    <TitleField
+                      typing={titleTyping}
+                      fontSize={options.fontSize + (titleTyping.of === "plot" ? 3 : 0)}
+                      done={(text) => {
+                        setTitleTyping(null);
+                        if (text === null || text === titleTyping.text) return;
+                        const of = titleTyping.of === "plot" ? "plot" : settingsAxis(type, titleTyping.of);
+                        set(of === "plot" ? { title: text } : of === "x" ? { xLabel: text } : { yLabel: text });
+                      }}
+                    />
+                  )}
+                  {/* The drawing picked: its outline and handles, over the plot area. */}
+                  {!drag && edit.overlay && (
+                    <svg className="pointer-events-none absolute overflow-visible" style={{ left: m.l, top: m.t }}>
+                      {edit.overlay}
+                    </svg>
+                  )}
                   {drag && (
                     <svg className="pointer-events-none absolute inset-0" width={drag.width} height={drag.height}>
                       <path
@@ -673,6 +681,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
             </div>
           )}
         </div>
+        {/* The drawing bar, over the desk above the graph, on a graph with axes. */}
+        {hasData && (axes.x || axes.y) && (
+          <div className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
+            <DrawingBar tool={tool} onTool={setTool} />
+            {chosenDrawing && (
+              <DrawingStyle
+                drawing={chosenDrawing}
+                palette={paletteOf(options)}
+                fontSize={options.fontSize}
+                onChange={(patch) => changeDrawing(chosen!, patch)}
+                typing={typing}
+                onDelete={deleteChosen}
+              />
+            )}
+          </div>
+        )}
         {zoom !== 1 && (
           <button
             type="button"
@@ -688,30 +712,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
   );
 }
 
-/** A drawn plot, which reports what happens on its points and texts. */
-interface PlotEvent {
-  points: { customdata?: unknown }[];
-  event: MouseEvent;
-}
-/** What Plotly reports of a text moved: its new place, by attribute ("legend.x"…). */
-type PlotMove = Record<string, number | undefined>;
-type PlotElement = HTMLDivElement & {
-  layout: { annotations?: { name?: string }[] };
-  on(name: "plotly_relayout", handler: (moved: PlotMove) => void): void;
-  on(name: "plotly_restyle", handler: (update: [PlotMove, number[]]) => void): void;
-  on(name: string, handler: (e: PlotEvent) => void): void;
-};
-
-/** The part of Plotly's resolved layout read back after drawing. */
-interface PlotlyLayout {
-  _size?: Margins;
-  xaxis?: { range?: number[]; type?: string };
-  yaxis?: { range?: number[]; type?: string };
-}
-
 /** The middle of an axis as drawn, rounded to 2 significant digits (its range is in log10
  *  on a log axis): where a new reference line goes. */
-function middleOf(axis: PlotlyLayout["xaxis"]): number | undefined {
+function middleOf(axis: DrawnAxis | undefined): number | undefined {
   const [a, b] = axis?.range ?? [];
   if (!Number.isFinite(a) || !Number.isFinite(b)) return undefined;
   const mid = axis!.type === "log" ? 10 ** ((a + b) / 2) : (a + b) / 2;

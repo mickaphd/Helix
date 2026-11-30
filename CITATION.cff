@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use Helix in your research, please cite it as below."
+title: "Helix"
+type: software
+authors:
+  - alias: "mickaphd"
+abstract: >-
+  Helix is a free, open-source and private alternative to GraphPad Prism for macOS,
+  to organize, analyze and visualize scientific data, with statistics computed by R.
+  This archive holds the source code of one version. To install the app, download
+  the DMG from https://www.helix-desktop.com or https://github.com/mickaphd/Helix/releases/latest
+doi: 10.5281/zenodo.24156418
+url: "https://www.helix-desktop.com"
+repository-code: "https://github.com/mickaphd/Helix"
+license: GPL-3.0-or-later
+keywords:
+  - statistics
+  - data analysis
+  - scientific graphs
+  - biostatistics
+  - macOS
+  - R

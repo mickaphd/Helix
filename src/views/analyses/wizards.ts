@@ -8,7 +8,6 @@ import { pairKey } from "../../lib/columns";
 import { rowName } from "../../stats/grouped/base";
 import { MODEL_LABEL } from "../../stats/xy/nonlinear-regression";
 
-const isDoseModel = (m: string) => (DOSE_MODELS as readonly string[]).includes(m);
 import type {
   AnalysisParams,
   AnalysisPickerValue,
@@ -25,7 +24,7 @@ import type {
   XYCorrelationParams,
 } from "../../stats/types";
 import { splitXY, type Dataset } from "../../lib/dataset";
-import { hasXColumn, type TableType, type Transform } from "../../store/types";
+import { hasXColumn, isOneOf, type TableType, type Transform } from "../../store/types";
 
 export type Answer = string | number | string[];
 export type Answers = Record<string, Answer | undefined>;
@@ -108,7 +107,7 @@ const pairLabels = (sets: string[]) =>
   pairIndices(sets.length).map(([i, j]) => ({ label: `${sets[i]} vs. ${sets[j]}`, key: pairKey(sets[i], sets[j]) }));
 
 /** Whether a post-hoc compares chosen pairs (Bonferroni, Šidák, Holm-Šidák, Fisher's LSD). */
-const isPairCorrection = (posthoc: unknown) => (PAIR_CORRECTIONS as readonly unknown[]).includes(posthoc);
+const isPairCorrection = (posthoc: unknown) => isOneOf(PAIR_CORRECTIONS, posthoc);
 
 /** The names ticked once `name` is ticked (`on`) or not: always in `options`' order,
  *  the table's, whatever order they were clicked in. */
@@ -137,6 +136,14 @@ const withSets = <P extends object>(a: Answers, params?: P) => {
   return sets ? { ...params, sets } : params;
 };
 
+/** How many tests at once (rows, pairs) are corrected: Holm's, the FDR's, or not at all. */
+const correctionChoice = (ask: string, each: string) =>
+  choice("correction", ask, [
+    ["holm", "Holm correction (recommended)"],
+    ["fdr", "False discovery rate (Benjamini-Hochberg)"],
+    ["none", `None — treat each ${each} independently`],
+  ]);
+
 const GAUSSIAN = "Assume the data are sampled from Gaussian (normal) distributions?";
 const PAIRED = "How were the data collected?";
 
@@ -148,7 +155,7 @@ export const TRANSFORM_WIZARD = {
       ["log10", "Logarithm, base 10"],
       ["log2", "Logarithm, base 2"],
       ["ln", "Natural logarithm (ln)"],
-      ["normalize", "Normalize each data set: its smallest value 0 %, its largest 100 %"],
+      ["normalize", "Normalize each data set: its smallest value 0%, its largest 100%"],
       ["percent-of-control", "Percent of a control data set's mean"],
       ["z-score", "Z-scores: how many SDs each value lies from the mean"],
     ]),
@@ -526,7 +533,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
   "nonlinear-regression": {
     questions: (a, table) => {
       const dose = a.kind !== "other";
-      const models = (dose ? DOSE_MODELS : NONLINEAR_MODELS.filter((m) => !isDoseModel(m))).map(
+      const models = (dose ? DOSE_MODELS : NONLINEAR_MODELS.filter((m) => !isOneOf(DOSE_MODELS, m))).map(
         (m): [string, string] => [m, MODEL_LABEL[m]],
       );
       // One data set fitted can be compared with another's curve; several are each fitted.
@@ -597,7 +604,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       choice(
         "model",
         "Which standard curve should be fitted?",
-        NONLINEAR_MODELS.filter((m) => !m.includes("3pl") && !(KINETIC_MODELS as readonly string[]).includes(m))
+        NONLINEAR_MODELS.filter((m) => !m.includes("3pl") && !isOneOf(KINETIC_MODELS, m))
           .sort((m, n) => Number(m.endsWith("-logx")) - Number(n.endsWith("-logx")))
           .map((m): [string, string] => [m, MODEL_LABEL[m]]),
       ),
@@ -688,11 +695,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["no", "No — fit each row's SD independently (recommended)"],
           ["yes", "Yes — pool one shared SD across all rows"],
         ]),
-      choice("correction", "Correct for running many comparisons at once?", [
-        ["holm", "Holm correction (recommended)"],
-        ["fdr", "False discovery rate (Benjamini-Hochberg)"],
-        ["none", "None — treat each row independently"],
-      ]),
+      correctionChoice("Correct for running many comparisons at once?", "row"),
     ],
     finish: (a) => ({
       type: "multiple-t-tests",
@@ -737,7 +740,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
 
   survival: {
     questions: (_, table) => {
-      const groups = splitXY(table.columns).ys.length;
+      const groups = yNames(table).length;
       return [
         choice("curveTest", "Which test should compare the survival curves?", [
           ["logrank", "Log-rank (Mantel-Cox) test (recommended)"],
@@ -746,12 +749,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             : []),
           ["gehan", "Gehan-Breslow-Wilcoxon test — more weight on early events"],
         ]),
-        groups > 2 &&
-          choice("correction", "Correct the comparisons of each pair of groups for multiple testing?", [
-            ["holm", "Holm correction (recommended)"],
-            ["fdr", "False discovery rate (Benjamini-Hochberg)"],
-            ["none", "None — treat each pair independently"],
-          ]),
+        groups > 2 && correctionChoice("Correct the comparisons of each pair of groups for multiple testing?", "pair"),
       ];
     },
     finish: (a) => ({
@@ -765,11 +763,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
 
   cox: {
     questions: (_, table) => [
-      choice(
-        "reference",
-        "Which group's hazard should the others be compared to?",
-        names(splitXY(table.columns).ys.map((s) => s.name)),
-      ),
+      choice("reference", "Which group's hazard should the others be compared to?", names(yNames(table))),
     ],
     finish: (a) => ({ type: "cox", params: { reference: a.reference as CoxParams["reference"] } }),
   },

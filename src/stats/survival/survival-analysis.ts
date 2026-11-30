@@ -7,22 +7,13 @@
 // more, every pair is also compared, corrected for multiplicity.
 import type { AnalysisOutcome, Column, ComparisonRow, StatRow, SurvivalGroupRow, SurvivalParams } from "../types";
 import { evalNamedVector } from "../webr";
-import { pairIndices, rVec } from "../column/base";
+import { CORRECTION_NAMES, pairIndices, rCorrection, rVec } from "../column/base";
 import { survivalGroups } from "./base";
 
 const TEST_NAMES: Record<SurvivalParams["curveTest"], string> = {
   logrank: "Log-rank (Mantel-Cox) test",
   trend: "Log-rank test for trend",
   gehan: "Gehan-Breslow-Wilcoxon test",
-};
-
-/** R's `p.adjust` method for each correction. */
-const CORRECTION_METHOD: Record<SurvivalParams["correction"], string> = { holm: "holm", fdr: "BH", none: "none" };
-
-const CORRECTION_NAMES: Record<SurvivalParams["correction"], string> = {
-  holm: "Holm-corrected",
-  fdr: "FDR-corrected (Benjamini-Hochberg)",
-  none: "uncorrected",
 };
 
 /** R: `chi`, the chi-square comparing groups 1…k of subjects `t`, `s`, `g` by `test`
@@ -60,16 +51,13 @@ d<-survdiff(Surv(t,s)~factor(g,levels=1:k));v<-d$var[1,1];L<-(d$obs[1]-d$exp[1])
 c(chi=x,df=df,p=pchisq(x,df,lower.tail=FALSE),
 ${groups.map((_, i) => `m_${i}=unname(q$quantile[${i + 1}]),lo_${i}=unname(q$lower[${i + 1}]),hi_${i}=unname(q$upper[${i + 1}])`).join(",")},
 mh=exp(L),mhlo=exp(L-qnorm(0.975)/sqrt(v)),mhhi=exp(L+qnorm(0.975)/sqrt(v)),
-lr=d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2]),
-lrlo=d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2])*exp(-qnorm(0.975)*sqrt(1/d$exp[1]+1/d$exp[2])),
-lrhi=d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2])*exp(qnorm(0.975)*sqrt(1/d$exp[1]+1/d$exp[2])),
+lr=hr(t,s,g),lrlo=hr(t,s,g)*exp(-qnorm(0.975)*sqrt(1/d$exp[1]+1/d$exp[2])),
+lrhi=hr(t,s,g)*exp(qnorm(0.975)*sqrt(1/d$exp[1]+1/d$exp[2])),
 ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).join(",")}${
       pairs.length
         ? `,setNames(p.adjust(c(${pairs
             .map(([i, j]) => `${pair(i, j)};pchisq(chi(t[w],s[w],pg,2,"${pairTest}"),1,lower.tail=FALSE)}`)
-            .join(
-              ",",
-            )}),"${CORRECTION_METHOD[params.correction]}"),c(${pairs.map(([i, j]) => `"p_${i}_${j}"`).join(",")}))` +
+            .join(",")}),"${rCorrection(params.correction)}"),c(${pairs.map(([i, j]) => `"p_${i}_${j}"`).join(",")}))` +
           pairs.map(([i, j]) => `,hr_${i}_${j}=${pair(i, j)};hr(t[w],s[w],pg)}`).join("")
         : ""
     })`,

@@ -4,7 +4,7 @@
 // the test couldn't run.
 import { alert } from "../../native";
 import { runAnalysis } from "../../stats";
-import { pText } from "../../lib/format";
+import { isSignificant, pText } from "../../lib/format";
 import type { TableData } from "../../store/types";
 
 /** `sets`: the data sets the test will run on (all by default). */
@@ -24,7 +24,8 @@ export async function checkNormality(data: TableData, sets?: string[]): Promise<
     await alert("Couldn't Run the Shapiro-Wilk Test", summary, "error");
     return null;
   }
-  const gaussian = tested.every((p) => p > 0.05);
+  // A departure is a significant P (under 0.05), as everywhere.
+  const gaussian = tested.every((p) => !isSignificant(p));
   await alert(
     gaussian ? "Consistent with a Normal Distribution" : "Not Consistent with a Normal Distribution",
     `Shapiro-Wilk test\n${summary}`,

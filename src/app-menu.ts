@@ -5,6 +5,7 @@
 import { WIZARDS } from "./views/analyses/wizards";
 import * as React from "react";
 import { isNative, onFocusChange, setTheme, type Theme } from "./native";
+import { readStored, writeStored } from "./lib/stored";
 import { projectItems, separator as sep, setMenuBar } from "./menus";
 import { useProjectStore } from "./store/use-project-store";
 import { useLayout } from "./store/use-layout";
@@ -14,19 +15,13 @@ import { TABLE_TYPE_OPTIONS } from "./views/tables";
 import { ANALYSIS_OPTIONS_BY_TABLE } from "./views/analyses";
 import { GRAPH_OPTIONS_BY_TABLE } from "./views/graphs";
 import { useStartAnalysis } from "./views/analyses/use-analysis-launcher";
-import { SECTIONS } from "./views/graphs/format-panel";
+import { SECTIONS } from "./views/graphs/panel/format-panel";
 
 const THEME_KEY = "helix.theme";
 
 /** The appearance chosen in View ▸ Appearance, which every window shares. */
-function savedTheme(): Theme {
-  try {
-    const theme = localStorage.getItem(THEME_KEY);
-    return theme === "light" || theme === "dark" ? theme : "system";
-  } catch {
-    return "system";
-  }
-}
+const savedTheme = (): Theme =>
+  readStored(THEME_KEY, (theme) => (theme === "light" || theme === "dark" ? theme : undefined)) ?? "system";
 
 /** Text-editing commands go to a focused text field natively, everything else to the
  *  table grid (whose idle input, marked `data-grid-idle`, doesn't count as a text field).
@@ -54,8 +49,9 @@ export function useAppMenu(doc: DocumentActions) {
   const startAnalysis = useStartAnalysis();
   const { sidebar, inspector, panel, inspectorHere, settingsHere, setLayout, setOpenSections, setFoldedTables } =
     useLayout();
-  // What the right panel shows, if shown: the note, or the settings where there are some.
-  const shown = !inspector ? null : panel === "settings" && settingsHere ? "settings" : "notes";
+  // What the right panel shows, if shown: the note, or the settings (none shown where there
+  // are none: a note opens only when asked for).
+  const shown = !inspector ? null : panel === "notes" ? "notes" : settingsHere ? "settings" : null;
   const panelItem = (view: "notes" | "settings", label: string, accelerator: string, enabled: boolean) => ({
     text: `${shown === view ? "Hide" : "Show"} ${label}`,
     accelerator,
@@ -72,11 +68,7 @@ export function useAppMenu(doc: DocumentActions) {
 
   React.useEffect(() => {
     setTheme(theme);
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // Not kept: the next launch follows the system.
-    }
+    writeStored(THEME_KEY, theme);
   }, [theme]);
 
   // Only the window in front sets the menu; it reads the theme again, which another window may have changed.
@@ -90,7 +82,7 @@ export function useAppMenu(doc: DocumentActions) {
     [],
   );
 
-  const { activeTableId, activeNodeId, activeNode, isDirty, nodes, undoName, redoName } = store;
+  const { activeTableId, activeNode, isDirty, nodes, undoName, redoName } = store;
 
   // A text field being typed in has its own Undo, so the menu follows the focus.
   const [typing, setTyping] = React.useState(false);
@@ -289,7 +281,6 @@ export function useAppMenu(doc: DocumentActions) {
     focused,
     tableType,
     hasTable,
-    activeNodeId !== null,
     activeNode?.type,
     tableCount,
     formatShown,
@@ -300,7 +291,6 @@ export function useAppMenu(doc: DocumentActions) {
     doc.recents,
     theme,
     sidebar,
-    inspector,
     typing,
     undoName,
     redoName,

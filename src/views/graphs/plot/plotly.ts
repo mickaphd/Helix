@@ -1,0 +1,134 @@
+// Plotly, loaded on the first graph shown rather than at startup. The full
+// `dist-min` build includes WebGL traces (`scattergl`) for large scatter plots (volcano).
+// The only file that knows Plotly's own shapes: its functions, the element it draws into
+// and its events, and what it resolved once drawn (fields it doesn't document, read here alone).
+type Plotly = {
+  react: (el: HTMLElement, data: unknown[], layout: object, config: object) => Promise<unknown>;
+  purge: (el: HTMLElement) => void;
+  relayout: (el: HTMLElement, update: object) => Promise<unknown>;
+  toImage: (
+    figure: HTMLElement | { data: unknown[]; layout: object },
+    opts: { format: "png" | "jpeg" | "svg"; width: number; height: number; scale: number },
+  ) => Promise<string>;
+};
+
+let plotly: Promise<Plotly> | null = null;
+
+export const loadPlotly = () => (plotly ??= import("plotly.js-dist-min").then((m) => m.default as Plotly));
+
+/** What Plotly reports of something moved or drawn by hand: its new place, by attribute
+ *  ("legend.x"…), or every shape once one is drawn (`shapes`). */
+export type PlotMove = Record<string, unknown>;
+/** A point event: the points under the pointer, and the mouse event. */
+export interface PlotEvent {
+  points: { customdata?: unknown }[];
+  event: MouseEvent;
+}
+/** The element Plotly draws into: its layout as given, and its events. */
+export type PlotElement = HTMLDivElement & {
+  layout: { annotations?: { name?: string }[]; shapes?: { name?: string }[] };
+  on(name: "plotly_relayout", handler: (moved: PlotMove) => void): void;
+  on(name: "plotly_restyle", handler: (update: [PlotMove, number[]]) => void): void;
+  on(name: string, handler: (e: PlotEvent) => void): void;
+};
+
+/** An axis as Plotly drew it: its length in px, its range (log10 of the values on a log
+ *  axis, places on an axis of categories), and its ticks, each at such a place. */
+export type DrawnAxis = {
+  _length?: number;
+  _offset?: number;
+  range?: number[];
+  type?: string;
+  _vals?: { x: number; text: string }[];
+  p2l?: (px: number) => number;
+  l2p?: (l: number) => number;
+};
+/** A plot as Plotly drew it: its size, margins and axes. */
+export interface DrawnLayout {
+  width?: number;
+  height?: number;
+  _size?: { l: number; r: number; t: number; b: number };
+  xaxis?: DrawnAxis;
+  yaxis?: DrawnAxis;
+}
+/** What Plotly resolved when it last drew in `el` (none before). */
+export const drawnLayout = (el: HTMLElement): DrawnLayout | undefined =>
+  (el as { _fullLayout?: DrawnLayout })._fullLayout;
+
+/** The space around the plot area of `el`'s X and Y axes as Plotly drew them, in px: its
+ *  margins, and on a graph with a second plot under it (survival's number at risk) that
+ *  plot too. None before it has drawn. */
+export function aroundAxes(el: HTMLElement): { l: number; r: number; t: number; b: number } | undefined {
+  const { width, height, xaxis: xa, yaxis: ya } = drawnLayout(el) ?? {};
+  if (!width || !height || xa?._offset == null || ya?._offset == null) return undefined;
+  const [l, t] = [xa._offset, ya._offset];
+  return { l, t, r: width - l - (xa._length ?? 0), b: height - t - (ya._length ?? 0) };
+}
+
+/** A place on the plot area, in its px (the graph's own, unzoomed). */
+type Px = { x: number; y: number };
+
+/** Where a point of the screen falls on the plot area `el` drew, in its px (a zoomed view's
+ *  scale taken out); with `inside`, none outside the plot area. */
+export function plotPixel(el: HTMLElement, clientX: number, clientY: number, inside = true): Px | undefined {
+  const drawn = drawnLayout(el);
+  const { xaxis: xa, yaxis: ya } = drawn ?? {};
+  if (!drawn?.width || xa?._offset == null || ya?._offset == null) return undefined;
+  const box = el.getBoundingClientRect();
+  const scale = box.width / drawn.width;
+  const p = { x: (clientX - box.left) / scale - xa._offset, y: (clientY - box.top) / scale - ya._offset };
+  const out = p.x < 0 || p.y < 0 || p.x > (xa._length ?? 0) || p.y > (ya._length ?? 0);
+  return inside && out ? undefined : p;
+}
+
+const lin = (axis: DrawnAxis, v: number) => (axis.type === "log" ? Math.log10(v) : v);
+const value = (axis: DrawnAxis, l: number) => (axis.type === "log" ? 10 ** l : l);
+
+/** Where values (x, y) of its axes stand on the plot area `el` drew, in its px. */
+export function pixelOf(el: HTMLElement, x: number, y: number): Px {
+  const { xaxis: xa, yaxis: ya } = drawnLayout(el) ?? {};
+  return xa?.l2p && ya?.l2p ? { x: xa.l2p(lin(xa, x)), y: ya.l2p(lin(ya, y)) } : { x: NaN, y: NaN };
+}
+
+/** The values of its axes at a place of the plot area `el` drew, in its px. */
+export function valuesOf(el: HTMLElement, p: Px): { x: number; y: number } {
+  const { xaxis: xa, yaxis: ya } = drawnLayout(el) ?? {};
+  return xa?.p2l && ya?.p2l ? { x: value(xa, xa.p2l(p.x)), y: value(ya, ya.p2l(p.y)) } : { x: NaN, y: NaN };
+}
+
+/** The place under a point of the screen, at values of the axes `el` drew; none outside its
+ *  plot area. */
+export function valuesAt(el: HTMLElement, clientX: number, clientY: number): { x: number; y: number } | undefined {
+  const p = plotPixel(el, clientX, clientY);
+  return p && valuesOf(el, p);
+}
+
+/** The name of the text under `target` that Plotly moves itself: "legend" for the legend or
+ *  a color legend, an annotation's name ("" when it has none); none elsewhere. */
+export function textUnder(el: PlotElement, target: EventTarget): string | undefined {
+  if (!(target instanceof Element)) return undefined;
+  if (target.closest(".legend, .colorbar")) return "legend";
+  const a = target.closest(".annotation");
+  return a ? (el.layout.annotations?.[Number(a.getAttribute("data-index"))]?.name ?? "") : undefined;
+}
+
+/** The title under `target`: the graph's ("plot") or an axis's (as drawn), and its element. */
+export function titleUnder(target: EventTarget): { of: "plot" | "x" | "y"; el: Element } | undefined {
+  const el = target instanceof Element ? target.closest(".g-gtitle, .g-xtitle, .g-ytitle") : null;
+  if (!el) return undefined;
+  return { of: el.classList.contains("g-gtitle") ? "plot" : el.classList.contains("g-xtitle") ? "x" : "y", el };
+}
+
+/** Redraws the title of `axis` (as drawn) `gap` px from its tick labels. */
+export const setTitleGap = (el: HTMLElement, axis: "x" | "y", gap: number) =>
+  loadPlotly().then((Plotly) => Plotly.relayout(el, { [`${axis}axis.title.standoff`]: gap }));
+
+/** The box of the text named `name` as Plotly drew it in `el`, its corners in px of the plot
+ *  area (none if it isn't drawn). */
+export function textBox(el: PlotElement, name: string): [number, number, number, number] | undefined {
+  const i = el.layout.annotations?.findIndex((a) => a.name === name) ?? -1;
+  const box = i < 0 ? undefined : el.querySelector(`.annotation[data-index="${i}"]`)?.getBoundingClientRect();
+  const a = box && plotPixel(el, box.left, box.top, false);
+  const b = box && plotPixel(el, box.right, box.bottom, false);
+  return a && b ? [a.x, a.y, b.x, b.y] : undefined;
+}

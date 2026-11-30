@@ -21,7 +21,7 @@ if (isNative) connectR(evalR);
 if (isNative) setSpinner(null);
 
 // Whether a newer Helix is out, at most once a day.
-checkForUpdatesDaily();
+void checkForUpdatesDaily();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

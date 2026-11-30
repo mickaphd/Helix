@@ -1,0 +1,43 @@
+// "XY area": each Y data set drawn as a line with the area beneath it filled,
+// against the shared X (replicates as each X's center, `xyDrawn`).
+import type { GraphOptions } from "../../../store/types";
+import type { GraphModule, GraphFigure } from "..";
+import { splitXY, type Column } from "../../../lib/dataset";
+import { emptyXY, XY_AXES, xyLayout } from "../plot/layouts";
+import { xyDrawn } from "../plot/traces";
+import type { Paint } from "../plot/paint";
+
+function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
+  const { x: xCol, ys } = splitXY(columns);
+  if (!xCol || ys.length === 0) return emptyXY(columns, options);
+
+  const data = ys.map((set, i) => {
+    // An area joins one value per X: replicates as their center, whatever `xyReplicates`.
+    const drawn = xyDrawn(xCol, set, { ...options, xyReplicates: "mean" });
+    const over = paint.pattern(set.name, i);
+    return {
+      type: "scatter",
+      mode: "lines",
+      name: set.name,
+      x: drawn.x,
+      y: drawn.y,
+      line: paint.edge(set.name, i),
+      fill: "tozeroy",
+      fillcolor: paint.fill(set.name, i),
+      ...(over && { fillpattern: over }),
+      ...(drawn.errors ? { error_y: paint.errorBars(set.name, i, drawn.errors) } : {}),
+      hoverinfo: "x+y",
+    };
+  });
+
+  return { data, layout: xyLayout(options, xCol.name, ys.length, { zeroBase: true }) };
+}
+
+export const xyArea: GraphModule = {
+  label: "Area",
+  family: "xy",
+  axes: XY_AXES,
+  defaults: { fill: 0.5, outline: 2 },
+  patterns: () => true,
+  build,
+};

@@ -10,6 +10,7 @@ import {
   openProjects,
   openSample,
   type MenuItems,
+  type OpenFailure,
 } from "./native";
 import { fileName } from "./lib/paths";
 import { checkForUpdates } from "./updates";
@@ -32,9 +33,10 @@ export const sayGone = (path: string) =>
 
 /** Opens projects (native.openProjects); one that is gone is said, and `forget` drops it. */
 export function openProjectsOrSay(paths: string[], forget: (path: string) => void = () => {}) {
-  openProjects(paths).catch((gone: unknown) => {
-    void sayGone(String(gone));
-    forget(String(gone));
+  openProjects(paths).catch((failure: OpenFailure) => {
+    if (failure.kind === "failed") return void alert("Couldn't Open Project", failure.message, "error");
+    void sayGone(failure.path);
+    forget(failure.path);
   });
 }
 

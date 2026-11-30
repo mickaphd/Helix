@@ -10,8 +10,7 @@
 const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 /** Parse one raw cell into a number, or null if blank/non-numeric (or too large to be
- *  one, as "1e999"). Coerces defensively: the spreadsheet engine may hand us numbers,
- *  not just strings. */
+ *  one, as "1e999"). Coerces defensively: a file may hold a number, not its text. */
 export function parseCell(cell: string | null): number | null {
   const s = cell == null ? "" : String(cell).trim();
   const n = s && NUMERIC.test(s) ? Number(s) : NaN;

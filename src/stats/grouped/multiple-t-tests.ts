@@ -9,15 +9,19 @@
 // instead of each row estimating its own. Everything, the correction across rows too,
 // is computed by R.
 import type { AnalysisOutcome, Column, ComparedCell, MultipleTTestsParams } from "../types";
-import { describe, identical, noDifference, R_DIFF, rBool, rVec, sameDifferences } from "../column/base";
+import {
+  CORRECTION_NAMES,
+  describe,
+  identical,
+  noDifference,
+  R_DIFF,
+  rBool,
+  rCorrection,
+  rVec,
+  sameDifferences,
+} from "../column/base";
 import { evalNamedVector } from "../webr";
 import { groupRows, pairedGroupRows, rowName } from "./base";
-
-const CORRECTION_LABEL: Record<MultipleTTestsParams["correction"], string> = {
-  holm: "Holm-corrected",
-  fdr: "FDR-corrected (Benjamini-Hochberg)",
-  none: "uncorrected",
-};
 
 export async function runMultipleTTests(
   columns: Column[],
@@ -82,7 +86,7 @@ pr<-2*pt(-abs(mapply(function(x,y)mean(x)-mean(y),A,B)/sqrt(ss/dfp*se2)),dfp)`
     : `${R_DIFF};pr<-c(${testable.map(test).join(",")})`;
   const v = await evalNamedVector(
     `${raw}
-pa<-p.adjust(pr,"${params.correction === "fdr" ? "BH" : params.correction}")
+pa<-p.adjust(pr,"${rCorrection(params.correction)}")
 ` +
       `c(${testable.map((r, i) => `p_${i}=pa[${i + 1}],d_${i}=mean(${a(r)})-mean(${b(r)})`).join(",")},sig=sum(pa<0.05,na.rm=TRUE))`,
   );
@@ -123,7 +127,7 @@ pa<-p.adjust(pr,"${params.correction === "fdr" ? "BH" : params.correction}")
       ])
     ).groups,
     notes:
-      `${testLabel} at each row, ${CORRECTION_LABEL[params.correction]} across rows.` +
+      `${testLabel} at each row, ${CORRECTION_NAMES[params.correction]} across rows.` +
       (untested.length
         ? ` Not tested: ${untested.map((r) => `“${rowName(titles, r)}”`).join(", ")} (fewer than 2 values in a group, or values that don't vary).`
         : ""),

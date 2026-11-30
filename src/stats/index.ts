@@ -47,6 +47,7 @@ import { runSurvival } from "./survival/survival-analysis";
 import { runCox } from "./survival/cox-regression";
 import type { TableData } from "../store/types";
 import { readTable, setColumns, type Column } from "../lib/dataset";
+import { PARAM_NAMES } from "../store/references";
 
 /** How every test runs: the columns of its data sets (`sets`, all by default), the
  *  wizard's params, and the row titles, which name the rows in grouped-table results. */
@@ -193,17 +194,14 @@ export function runAnalysis(
   if (!analysis) return Promise.resolve({ error: `Unknown analysis type: ${String(testType)}` });
   const table = readTable(data);
   // A data set or a column the analysis names (a regression's Y…) must still be there.
-  // prettier-ignore
-  const named = params as
-    { x?: string; y?: string; ys?: string[]; dependent?: string; reference?: string; control?: string; compareWith?: string; predictors?: string[]; datasets?: string[] } | undefined;
-  // prettier-ignore
-  const chosen = [named?.x, named?.y, named?.dependent, named?.reference, rowControl(params) ? undefined : named?.control, named?.compareWith, ...(named?.ys ?? []), ...(named?.predictors ?? []), ...(named?.datasets ?? [])];
+  // (A two-way ANOVA's Dunnett control may be a row, not a data set.)
+  const named = params as Record<string, unknown> | undefined;
+  const chosen = PARAM_NAMES.filter((k) => k !== "sets" && !(k === "control" && rowControl(params)))
+    .flatMap((k) => [named?.[k]].flat())
+    .filter((name): name is string => typeof name === "string");
   const gone =
     params?.sets?.find((name) => !table.sets.some((s) => s.name === name)) ??
-    chosen.find(
-      (name) =>
-        name !== undefined && !table.columns.some((c) => c.name === name) && !table.sets.some((s) => s.name === name),
-    );
+    chosen.find((name) => !table.columns.some((c) => c.name === name) && !table.sets.some((s) => s.name === name));
   if (gone) return Promise.resolve({ error: missingColumn(gone) });
   const byTest = results.get(data) ?? new Map<string, Promise<AnalysisOutcome>>();
   results.set(data, byTest);

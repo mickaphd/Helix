@@ -1,5 +1,6 @@
-// The right panel: each item's note, or a graph's or a grouped table's settings (Format,
-// Groups), full height like the sidebar, and the building blocks its sections share.
+// The right panel: each item's note, or its settings (a graph's Format, a grouped table's
+// Groups, an XY table's Replicates), full height like the sidebar, and the building blocks
+// its sections share.
 import * as React from "react";
 import { Button, cn, IconButton } from "../ui/controls";
 import {
@@ -18,9 +19,10 @@ import { useProjectActions } from "../store/use-project-store";
 type View = "notes" | "settings";
 
 /** A view with the right panel: its toolbar and content on the left, the panel on the right,
- *  showing the item's note or its `settings` (where it has some). The panel's two buttons,
- *  Notes then Settings, stay at the window's top right: in the panel when it's shown, in the
- *  toolbar when it's hidden. */
+ *  showing the item's note or its `settings`, as chosen. Settings chosen, an item without any
+ *  (a Column table) shows no panel: its note opens only when asked for. The panel's two
+ *  buttons, Notes then Settings, stay at the window's top right: in the panel when it's
+ *  shown, in the toolbar when it's hidden. */
 export function WithInspector({
   title,
   tag,
@@ -34,10 +36,12 @@ export function WithInspector({
   settings?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const { inspector: open, panel, inspectorWidth, setLayout, setInspectorHere, setSettingsHere } = useLayout();
+  const { inspector, panel, inspectorWidth, setLayout, setInspectorHere, setSettingsHere } = useLayout();
   const hasSettings = settings !== undefined;
-  // While shown, the window keeps room for the panel in its layout (`fitWidths`), and the
-  // View menu offers the settings where there are some.
+  const shown: View = panel === "settings" ? "settings" : "notes";
+  const open = inspector && (shown === "notes" || hasSettings);
+  // The window knows it has a right panel (`fitWidths` keeps room for it where it shows),
+  // and the View menu offers the settings where there are some.
   React.useLayoutEffect(() => {
     setInspectorHere(true);
     setSettingsHere(hasSettings);
@@ -46,7 +50,6 @@ export function WithInspector({
       setSettingsHere(false);
     };
   }, [setInspectorHere, setSettingsHere, hasSettings]);
-  const shown: View = panel === "settings" && hasSettings ? "settings" : "notes";
   const buttons = <PanelButtons shown={open ? shown : null} hasNote={Boolean(node.notes)} hasSettings={hasSettings} />;
   return (
     <div className="flex h-full">
@@ -62,7 +65,7 @@ export function WithInspector({
         onResize={(width, open) => setLayout({ inspector: open, inspectorWidth: clampWidth(width, INSPECTOR_WIDTH) })}
         header={buttons}
       >
-        {shown === "settings" ? settings : <Notes node={node} />}
+        {shown === "settings" && hasSettings ? settings : <Notes node={node} />}
       </SidePanel>
     </div>
   );
@@ -159,6 +162,13 @@ export function Row({ label, children }: { label: string; children: React.ReactN
   );
 }
 
+/** A setting's line, its name then its control: as tall as a stepper's buttons, so every
+ *  line is, whatever its control (a switch, a color, a picture). */
+export const SETTING_LINE = "flex min-h-6 items-center justify-between gap-2";
+
+/** A stepper's columns, −, its value and +: what the series' buttons line up on too. */
+export const STEPPER_COLUMNS = "grid shrink-0 grid-cols-[1.5rem_2.25rem_1.5rem] items-center gap-1";
+
 /** A minimalist −/value/+ stepper (native +/- buttons) for a bounded numeric option.
  *  `step` may be fractional, so results are rounded to avoid float drift (0.5 + 0.5 …). */
 export function Stepper({
@@ -177,24 +187,25 @@ export function Stepper({
   onChange: (v: number) => void;
 }) {
   const round = (n: number) => Math.round(n / step) * step;
+  const name = label.replace(/ \(.*\)$/, "").toLowerCase(); // for VoiceOver, without its unit
   return (
-    <div className="flex items-center justify-between">
+    <div className={SETTING_LINE}>
       <span className="text-small text-secondary">{label}</span>
-      <div className="flex items-center gap-1">
+      <div className={STEPPER_COLUMNS}>
         <Button
           size="icon"
           disabled={value <= min}
           onClick={() => onChange(clamp(round(value - step), { min, max }))}
-          aria-label={`Decrease ${label.toLowerCase()}`}
+          aria-label={`Decrease ${name}`}
         >
           <MinusIcon className="size-3.5" />
         </Button>
-        <span className="w-9 text-center text-small tabular-nums">{value}</span>
+        <span className="text-center text-small tabular-nums">{value}</span>
         <Button
           size="icon"
           disabled={value >= max}
           onClick={() => onChange(clamp(round(value + step), { min, max }))}
-          aria-label={`Increase ${label.toLowerCase()}`}
+          aria-label={`Increase ${name}`}
         >
           <PlusIcon className="size-3.5" />
         </Button>

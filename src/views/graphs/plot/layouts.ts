@@ -1,0 +1,412 @@
+// The Plotly layout of each family of graph: its page, axes (scales, ranges, labels spaced
+// so they never overlap), reference lines; the grouped tables' bars and scatter.
+import type { GraphOptions, RefLabelPlace } from "../../../store/types";
+import type { DrawnLayout } from "./plotly";
+import { INK } from "./paint";
+import { extent } from "./traces";
+import { FONT } from "./texts";
+import type { SeparatedAxis } from "./rows";
+import type { Column } from "../../../lib/dataset";
+import type { GraphFigure } from "..";
+
+/** The axes of most graphs: categories along X, values up Y; of XY graphs, values on both. */
+export const CATEGORY_AXES = () => ({ x: "labels", y: "scale" }) as const;
+export const XY_AXES = () => ({ x: "scale", y: "scale" }) as const;
+
+/** The least space around the plot area. Every axis has `automargin`, so Plotly widens
+ *  it just enough for tick labels, axis titles and legends: the sheet hugs the figure. */
+export const marginsFor = (options: GraphOptions) => ({ l: 16, r: 16, t: options.title ? 44 : 16, b: 16 });
+
+/** Page skeleton shared by every graph family (background, static-chart dragmode,
+ *  font, margins, title) — only the axis shape differs per family. */
+function chromeLayout(options: GraphOptions): Record<string, unknown> {
+  const background = options.background === "transparent" ? "rgba(0,0,0,0)" : "#ffffff";
+  return {
+    paper_bgcolor: background,
+    plot_bgcolor: background,
+    // Static chart (Prism-style): no box-zoom, no pan. Resizing the graph box
+    // rescales the whole plot, so the axes/bars resize instead of adding space.
+    dragmode: false,
+    font: { color: INK, family: FONT, size: options.fontSize },
+    margin: marginsFor(options),
+    // xref: "paper" centers over the plot area (inside the margins), matching where the
+    // X-axis title centers — the default "container" ref centers over the whole figure
+    // width instead, which drifts off-center since the Y labels widen the left margin.
+    ...(options.title
+      ? {
+          title: {
+            text: options.title,
+            font: { size: options.fontSize + 3 },
+            xref: "paper",
+            x: 0.5,
+            xanchor: "center",
+          },
+        }
+      : {}),
+  };
+}
+
+/** The legend, right of the plot, or where it was moved. */
+const legendOf = (options: GraphOptions) => ({ x: 1.02, y: 1, xanchor: "left", ...options.legend });
+
+/** An axis's title, `gap` px from its tick labels; none without text. */
+const axisTitle = (text: string, gap: number) => (text ? { title: { text, standoff: gap } } : {});
+
+/** An axis's bounds as Plotly takes them (in its own units: log10 on a log axis): the
+ *  range when both are set; else Plotly keeps auto-scaling the unset side while
+ *  `autorangeoptions` holds the set one, so a Max (or a Min) typed alone takes effect. */
+function bounds(lo?: number, hi?: number): Record<string, unknown> {
+  if (lo != null && hi != null) return { range: [lo, hi], autorange: false };
+  if (lo == null && hi == null) return {};
+  return { autorangeoptions: { ...(lo != null ? { minallowed: lo } : {}), ...(hi != null ? { maxallowed: hi } : {}) } };
+}
+
+/** A linear axis's min, max and step (from 0 when `zeroBase`, for bars). */
+function axisRange(min?: number, max?: number, step?: number, zeroBase?: boolean): Record<string, unknown> {
+  const both = min != null && max != null;
+  return {
+    ...(zeroBase && !both ? { rangemode: "tozero" } : {}),
+    ...bounds(min, max),
+    ...(step != null ? { dtick: step, tick0: min ?? 0 } : {}),
+  };
+}
+
+/** Shared axis chrome spread into every family's axes: a minimalist spine + outward
+ *  ticks (no gridlines), non-interactive, at the user's Appearance thickness — so
+ *  changing thickness affects every axis line and every tick uniformly. */
+function axisChrome(options: GraphOptions): Record<string, unknown> {
+  return {
+    showgrid: false,
+    zeroline: false,
+    linecolor: INK,
+    linewidth: options.axisWidth,
+    ticks: "outside",
+    tickwidth: options.axisWidth,
+    // Numbers written out (100,000; 0.00001), never Plotly's SI suffixes: "0.1M" reads as
+    // molar, "10µ" as micro.
+    exponentformat: "none",
+    fixedrange: true,
+    automargin: true,
+  };
+}
+
+/** An axis of categories (columns, rows) at `positions`, a label each; those that would
+ *  overlap are thinned once the graph is drawn (`fitLabels`). Labels turn straight to
+ *  vertical as the graph narrows: at Plotly's 30° step the last one would slip off the
+ *  right edge and be dropped. */
+const categoryTicks = (labels: string[], positions: number[]) => ({
+  tickmode: "array",
+  tickvals: positions,
+  ticktext: labels,
+  autotickangles: [0, 90],
+});
+
+/** The places in `positions` (in order) kept at least `gap` apart, from the first. */
+function spaced(positions: number[], gap: number): number[] {
+  const kept: number[] = [];
+  positions.forEach((p, i) => {
+    if (!kept.length || Math.abs(p - positions[kept.at(-1)!]) >= gap - 1e-9) kept.push(i);
+  });
+  return kept;
+}
+
+/** What spaces the labels of any axis that overlap once drawn (`layout` as given, `drawn`
+ *  as Plotly resolved it), never closer than Plotly's own spacing for categories (1.2 × the
+ *  font size): an axis whose ticks are listed (categories, a log axis's powers) keeps only
+ *  some, an axis of numbers whose step was typed too small for its length (Plotly draws a
+ *  thousand ticks at most, then none) takes the smallest round multiple of it that fits
+ *  (1 on 0 to 1000000: every 100000). Null when every label fits. */
+export function fitLabels(
+  layout: Record<string, unknown>,
+  drawn: DrawnLayout,
+  fontSize: number,
+): Record<string, unknown> | null {
+  const update: Record<string, unknown> = {};
+  for (const name of ["xaxis", "yaxis"] as const) {
+    const { _length, range, type, _vals } = drawn[name] ?? {};
+    if (!_length || !range || !_vals || _vals.length < 2) continue;
+    const gap = (Math.round(1.2 * fontSize) * Math.abs(range[1] - range[0])) / _length;
+    const at = _vals.map((v) => v.x);
+    const kept = spaced(at, gap);
+    if (kept.length === at.length) continue;
+    if ((layout[name] as { tickvals?: unknown } | undefined)?.tickvals) {
+      update[`${name}.tickvals`] = kept.map((i) => (type === "log" ? 10 ** at[i] : at[i]));
+      update[`${name}.ticktext`] = kept.map((i) => _vals[i].text);
+    } else {
+      const step = Math.abs(at[1] - at[0]);
+      const round = [1, 2, 5].map((m) => m * 10 ** Math.floor(Math.log10(gap / step)));
+      update[`${name}.dtick`] = step * ([...round, round[0] * 10].find((k) => step * k >= gap) ?? 1);
+    }
+  }
+  return Object.keys(update).length ? update : null;
+}
+
+/** A numeric X axis: its scale, range and step (`xScale`, `xMin`…), titled `xName` until
+ *  titled by hand. */
+const valueXAxis = (options: GraphOptions, xName = "") => ({
+  type: "linear",
+  ...axisChrome(options),
+  ...xAxisRange(options), // type "log" when X is on a log scale
+  ...axisTitle(options.xLabel || xName, options.xTitleGap),
+});
+
+/** A power's tick label: written out from 0.000001 to 1000000 while short (8 characters
+ *  at most), so an axis is all figures or, beyond, all powers, never a mix in practice. */
+function powerLabel(v: number, base: number): string {
+  const k = Math.round(Math.log(v) / Math.log(base));
+  const plain = String(Number(v.toPrecision(6)));
+  return v >= 1e-6 && v <= 1e6 && plain.length <= 8 ? plain : `${base}<sup>${k}</sup>`;
+}
+
+const POWERS = Array.from({ length: 81 }, (_, i) => i - 40);
+
+/** `steps + 1` X values from `lo` to `hi` for drawing a curve: evenly spaced, or evenly
+ *  spaced in log on a log X axis (from the smallest X above 0), so it stays smooth there. */
+export function curveXs(xs: number[], scale: GraphOptions["xScale"], steps: number): number[] {
+  const positive = xs.filter((x) => x > 0);
+  const log = scale !== "linear" && positive.length > 0;
+  const [lo, hi] = log ? extent(positive).map(Math.log10) : extent(xs);
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = lo + ((hi - lo) * i) / steps;
+    return log ? 10 ** t : t;
+  });
+}
+
+/** A logarithmic axis: ticks at the powers of `base` (only those in range show), small
+ *  ticks between the powers of 10, and its range typed in real values (above 0). Values
+ *  at or under 0 have no place on it: Plotly leaves them out (the Format panel says how
+ *  many). No step: the ticks are the powers. */
+function logAxis(scale: "log10" | "log2", min?: number, max?: number): Record<string, unknown> {
+  const base = scale === "log2" ? 2 : 10;
+  const ticks = POWERS.map((k) => base ** k);
+  const at = (v?: number) => (v != null && v > 0 ? Math.log10(v) : undefined);
+  const [lo, hi] = [at(min), at(max)];
+  return {
+    type: "log",
+    tickmode: "array",
+    tickvals: ticks,
+    ticktext: ticks.map((v) => powerLabel(v, base)),
+    ...(base === 10
+      ? { minor: { tickvals: POWERS.flatMap((k) => [2, 3, 4, 5, 6, 7, 8, 9].map((d) => d * 10 ** k)), ticklen: 3 } }
+      : {}),
+    ...bounds(lo, hi),
+  };
+}
+
+/** The value axis's scale and range: linear (from 0 when `zeroBase`, for bars), or log. */
+const yAxisRange = (options: GraphOptions, zeroBase?: boolean) =>
+  options.yScale === "linear"
+    ? axisRange(options.yMin, options.yMax, options.yStep, zeroBase)
+    : logAxis(options.yScale, options.yMin, options.yMax);
+const xAxisRange = (options: GraphOptions, zeroBase?: boolean) =>
+  options.xScale === "linear"
+    ? axisRange(options.xMin, options.xMax, options.xStep, zeroBase)
+    : logAxis(options.xScale, options.xMin, options.xMax);
+
+/** The value axis (Y; X on horizontal bars): its chrome, scale and range (`zeroBase`: from 0,
+ *  for bars), titled `yName` until titled by hand. */
+const valueYAxis = (options: GraphOptions, zeroBase?: boolean, yName = "") => ({
+  ...axisChrome(options),
+  ...yAxisRange(options, zeroBase),
+  ...axisTitle(options.yLabel || yName, options.yTitleGap),
+});
+
+/** Where a label goes on an axis of this scale: Plotly places shapes and traces at
+ *  their values, but texts (annotations) at the log10 of them on a log axis. */
+export const onAxis = (v: number, scale: GraphOptions["xScale"]) => (scale === "linear" ? v : Math.log10(v));
+
+/** Where a reference line's text sits: at the line's end (`place`'s right or left: the
+ *  plot's right or left edge; on a vertical line, its top or bottom), on the side the
+ *  place says (top: above a horizontal line, right of a vertical one), at `at` on the axis. */
+function labelAt(place: RefLabelPlace, at: number, vertical: boolean) {
+  const [top, right] = [place.startsWith("top"), place.endsWith("right")];
+  return vertical
+    ? {
+        x: at,
+        y: top ? 1 : 0,
+        xanchor: right ? "left" : "right",
+        yanchor: top ? "top" : "bottom",
+        xshift: right ? 3 : -3,
+      }
+    : {
+        x: right ? 1 : 0,
+        y: at,
+        xanchor: right ? "right" : "left",
+        yanchor: top ? "bottom" : "top",
+        yshift: top ? 1 : -1,
+      };
+}
+
+/** Reference lines across the plot at values of its value axis (Y; X when `horizontal`):
+ *  Plotly shapes at their values, their texts at their end, at the log10 of the value on a
+ *  log axis (`onAxis`); a value a log axis can't show (0 and under) isn't drawn. */
+export function refLineParts(
+  options: GraphOptions,
+  horizontal: boolean,
+): { shapes: unknown[]; annotations: unknown[] } {
+  const lines = (options.refLines ?? []).filter((l) => options.yScale === "linear" || l.value > 0);
+  const [value, across] = horizontal ? (["x", "y"] as const) : (["y", "x"] as const);
+  return {
+    shapes: lines.map((l) => ({
+      type: "line",
+      [`${across}ref`]: "paper",
+      [`${across}0`]: 0,
+      [`${across}1`]: 1,
+      [`${value}ref`]: value,
+      [`${value}0`]: l.value,
+      [`${value}1`]: l.value,
+      line: { color: l.color ?? INK, width: l.width, dash: l.dash },
+      layer: "above",
+    })),
+    annotations: lines
+      .filter((l) => l.label)
+      .map((l) => ({
+        text: l.label,
+        showarrow: false,
+        font: { family: FONT, size: options.fontSize, color: l.color ?? INK },
+        [`${across}ref`]: "paper",
+        [`${value}ref`]: value,
+        ...labelAt(l.labelPlace ?? "top-right", onAxis(l.value, options.yScale), horizontal),
+      })),
+  };
+}
+
+/** Common white publication-style layout; numeric x with column-name ticks (Column family). */
+export function baseLayout(
+  options: GraphOptions,
+  names: string[],
+  opts: { zeroBase?: boolean } = {},
+): Record<string, unknown> {
+  return {
+    ...chromeLayout(options),
+    showlegend: false,
+    xaxis: {
+      ...categoryTicks(
+        names,
+        names.map((_, i) => i),
+      ),
+      // Symmetric half-unit padding so categories never hug the Y axis (uniform across graph types).
+      range: [-0.5, names.length - 0.5],
+      ...axisChrome(options),
+      ...axisTitle(options.xLabel, options.xTitleGap),
+    },
+    yaxis: valueYAxis(options, opts.zeroBase),
+  };
+}
+
+/** Pie/donut layout: the shared chrome (background, font, title, margins) with no
+ *  cartesian axes. Slice labels are drawn on the pie itself, so the legend stays off. */
+export function pieLayout(options: GraphOptions): Record<string, unknown> {
+  return { ...chromeLayout(options), showlegend: false };
+}
+
+/** Heatmap layout: two categorical axes (columns = variables, rows = table row
+ *  order), reversed on Y so row 1 sits at the top like the table itself. The colorscale
+ *  legend, when shown, widens the right margin on its own. */
+export function heatmapLayout(options: GraphOptions, colNames: string[], rowNames: string[]): Record<string, unknown> {
+  return {
+    ...chromeLayout(options),
+    showlegend: false,
+    xaxis: {
+      type: "category",
+      categoryorder: "array",
+      categoryarray: colNames,
+      autotickangles: [0, 90],
+      ...axisChrome(options),
+      ...axisTitle(options.xLabel, options.xTitleGap),
+    },
+    yaxis: {
+      type: "category",
+      categoryorder: "array",
+      categoryarray: rowNames,
+      autorange: "reversed",
+      ...axisChrome(options),
+      ...axisTitle(options.yLabel, options.yTitleGap),
+    },
+  };
+}
+
+/** An XY graph with no X or no Y data set: its axes alone. */
+export const emptyXY = (columns: Column[], options: GraphOptions): GraphFigure => ({
+  data: [],
+  layout: xyLayout(options, columns[0]?.name ?? "X", 0),
+});
+
+/** XY family layout: a genuine numeric X axis (not category ticks), with a legend
+ *  once there's more than one Y series. `xName` (the X column's name) and `yName`
+ *  title the axes the user hasn't titled. */
+export function xyLayout(
+  options: GraphOptions,
+  xName: string,
+  seriesCount: number,
+  opts: { zeroBase?: boolean; yName?: string } = {},
+): Record<string, unknown> {
+  return {
+    ...chromeLayout(options),
+    showlegend: seriesCount > 1,
+    legend: legendOf(options),
+    xaxis: valueXAxis(options, xName),
+    yaxis: valueYAxis(options, opts.zeroBase, opts.yName),
+  };
+}
+
+/** Bar layout for the grouped family: a category axis for the rows and a numeric
+ *  value axis, swapped when `horizontal`. The value axis reuses the Y-scale
+ *  options; the category axis reuses the X-axis label. */
+export function groupedBarLayout(
+  options: GraphOptions,
+  seriesCount: number,
+  opts: { horizontal?: boolean; separated?: SeparatedAxis } = {},
+): Record<string, unknown> {
+  const value = valueYAxis(options, true);
+  // Separated blocks need numeric positions with gaps between them, so they use
+  // explicit tick placement instead of Plotly's evenly-spaced "category" axis.
+  const category = {
+    ...(opts.separated
+      ? {
+          ...categoryTicks(opts.separated.ticktext, opts.separated.tickvals),
+          range: opts.separated.range,
+        }
+      : { type: "category", autotickangles: [0, 90] }),
+    ...axisChrome(options),
+    ...axisTitle(options.xLabel, options.xTitleGap),
+  };
+  return {
+    ...chromeLayout(options),
+    showlegend: seriesCount > 1,
+    legend: legendOf(options),
+    xaxis: opts.horizontal ? value : category,
+    yaxis: opts.horizontal ? category : value,
+  };
+}
+
+/** Scatter layout for the grouped family: a numeric X axis with row-number ticks
+ *  (so groups can be offset within each row), or, with `atValues`, the rows' values on a
+ *  numeric axis (`rowValues`); a legend once there's >1 group. */
+export function groupedScatterLayout(
+  options: GraphOptions,
+  labels: string[],
+  seriesCount: number,
+  separated?: SeparatedAxis,
+  atValues?: boolean,
+): Record<string, unknown> {
+  return {
+    ...chromeLayout(options),
+    showlegend: seriesCount > 1,
+    legend: legendOf(options),
+    xaxis: atValues
+      ? valueXAxis(options)
+      : {
+          ...(separated
+            ? categoryTicks(separated.ticktext, separated.tickvals)
+            : categoryTicks(
+                labels,
+                labels.map((_, i) => i),
+              )),
+          range: separated ? separated.range : [-0.5, labels.length - 0.5],
+          ...axisChrome(options),
+          ...axisTitle(options.xLabel, options.xTitleGap),
+        },
+    yaxis: valueYAxis(options),
+  };
+}

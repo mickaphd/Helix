@@ -189,6 +189,13 @@ A graph's colors and style are its own:
   as a fraction of the plot area from its bottom-left corner; the note (a fit's
   equation), in pixels from the plot's top-left corner, `y` downward. Without them,
   each sits in its usual place.
+- `sigEnds` (Helix 1.1.2 and later): `false` draws a significance bracket's bar alone, without
+  its ends turned down to its two groups.
+- `sigShifts` (Helix 1.1.2 and later): significance brackets moved by hand, up or down, by
+  comparison (its two data sets' names joined by a NUL character, `"Control\u0000High"`):
+  how far, in the brackets' own steps (1 is the gap Helix leaves under the lowest one), so a
+  bracket keeps its place on a linear or a log axis. Without them, the brackets stack where
+  Helix puts them.
 - `sets` (Helix 1.1.0 and later): the data sets the graph shows, by name (columns, a
   grouped table's groups, an XY or Survival table's Y data sets), in the table's order;
   without it, all of them. Each keeps the color of its place in the table. A name the
@@ -200,6 +207,15 @@ A graph's colors and style are its own:
   `"top-left"`, `"bottom-right"` or `"bottom-left"`: above or below a horizontal line, at
   its right or left end; at the top or bottom of a vertical one, right or left of it). A
   line without a number is left out.
+- `drawings` (Helix 1.1.2 and later): what was drawn by hand on the plot, 200 at most, each
+  with its `kind` (`"line"`, `"arrow"`, `"rect"`, `"ellipse"` or `"text"`) and its place at
+  values of the axes (a value on a log axis, never its log): `x0`, `y0`, and `x1`, `y1` for
+  a line's ends (an arrow's head at `x1`, `y1`) or a rectangle's or ellipse's opposite
+  corners. Its line: `color` (none: the axes' ink), `width` (0.5 to 6 pixels), `dash` (as a
+  series' `dash`; an arrow is always drawn solid); its fill: `fill` (none: none) and
+  `opacity` (0 to 1); its `text` (along a line, inside a shape, or the text drawn),
+  `fontSize` (8 to 28, none: the graph's) and `textColor` (none: its line's). A drawing of an unknown kind, or without a place, is left
+  out alone.
 - `xTitleGap`, `yTitleGap`: the space in pixels between each axis title and its tick
   labels, 0 to 40.
 - `xScale`, `yScale` (Helix 1.0.9 and later): `"linear"`, `"log10"` or `"log2"`, each axis's

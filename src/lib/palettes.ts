@@ -303,7 +303,7 @@ export function paletteColor({ kind, colors }: GraphPalette, index: number, coun
 }
 
 /** The color `t` (0 to 1) of the way from `a` to `b`, both #RRGGBB. */
-function mix(a: string, b: string, t: number): string {
+export function mix(a: string, b: string, t: number): string {
   const [x, y] = [parseInt(a.slice(1), 16), parseInt(b.slice(1), 16)];
   const channel = (shift: number) => Math.round(((x >> shift) & 255) * (1 - t) + ((y >> shift) & 255) * t) << shift;
   return "#" + (channel(16) | channel(8) | channel(0)).toString(16).padStart(6, "0").toUpperCase();

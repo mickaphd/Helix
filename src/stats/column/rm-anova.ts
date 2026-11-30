@@ -6,6 +6,7 @@
 // every pair: on the ANOVA's residual mean square while sphericity is assumed, else each
 // pair on its own differences, a paired t test (Maxwell and Delaney, as Prism does).
 import { PAIR_CORRECTIONS, type RmAnovaParams } from "../types";
+import { isOneOf } from "../../store/types";
 import {
   groupsSetup,
   matchedRowsNote,
@@ -22,9 +23,9 @@ import {
   type ColumnTestSpec,
 } from "./base";
 
-/** Tukey or Bonferroni, else none (a file may name another). */
-const posthocIn = (params: RmAnovaParams | undefined) =>
-  params?.posthoc === "tukey" || (PAIR_CORRECTIONS as readonly string[]).includes(params?.posthoc ?? "")
+/** Tukey's or a correction of chosen pairs, else none (a file may name another). */
+export const posthocIn = (params: RmAnovaParams | undefined) =>
+  params?.posthoc === "tukey" || isOneOf(PAIR_CORRECTIONS, params?.posthoc)
     ? (params!.posthoc as "tukey" | (typeof PAIR_CORRECTIONS)[number])
     : "none";
 

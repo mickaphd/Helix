@@ -1,0 +1,116 @@
+// What the user does on a drawn graph, as Plotly reports it, turned into what it means:
+// a point clicked (⌘ or ⇧ adds it), points dragged over (⌘ or ⇧ held as the drag starts
+// adds them), a text moved by hand, a shape drawn by hand, a press a drawing takes, a
+// click that hit nothing, Escape, ⌫, a right-click.
+// The graph view says what each does; this module alone knows how Plotly reports them.
+import * as React from "react";
+import type { PlotElement, PlotMove } from "./plotly";
+import type { PlotShape } from "../drawings/drawings";
+import { movedText } from "./texts";
+import { keysOf } from "./selection";
+
+export interface PlotHandlers {
+  /** A point clicked, by key; `add`: with ⌘ or ⇧. False when the view doesn't pick it (a
+   *  drawing tool in hand): the click then counts as one that hit nothing. */
+  click: (key: string, add: boolean) => boolean;
+  /** The points a drag went over; `add`: ⌘ or ⇧ held as it started. */
+  drag: (keys: string[], add: boolean) => void;
+  /** A text dropped where it now stays: the legend (or color legend), the note, or a point's name. */
+  moved: (text: NonNullable<ReturnType<typeof movedText>>) => void;
+  /** A shape Plotly just drew with a drawing tool. */
+  drawn: (shape: PlotShape) => void;
+  /** A press on the plot with the pointer in hand: true when a drawing takes it (it is then
+   *  moved, resized or picked, and no point is picked). */
+  press: (e: React.MouseEvent) => boolean;
+  /** ⌫ or Delete, outside a field being typed in. */
+  erase: () => void;
+  /** A click on the plot that hit no point. */
+  missed: (e: React.MouseEvent) => void;
+  /** Escape, outside a field being typed in. */
+  escape: () => void;
+  /** A right-click, over a point (its key) or not. */
+  menu: (key: string | null) => void;
+}
+
+/** Follows a drawn graph: `listen` once per element Plotly draws into, `props` on that
+ *  element. The handlers are read when an event comes, so they may change on every render. */
+export function usePlotEvents(handlers: PlotHandlers) {
+  const latest = React.useRef(handlers);
+  React.useEffect(() => {
+    latest.current = handlers;
+  });
+  const hovered = React.useRef<string | null>(null);
+  const pointClicked = React.useRef(false);
+  // A press a drawing took: its click picks nothing else.
+  const taken = React.useRef(false);
+  const dragAdds = React.useRef(false);
+  // Pressed on the plot and not yet a click: only then is Plotly's report of dragged-over
+  // points the user's. It reports an empty one too when a redraw clears its rectangle.
+  const pressed = React.useRef(false);
+
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "Escape") latest.current.escape();
+      else if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey) latest.current.erase();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const listen = (el: PlotElement) => {
+    el.on("plotly_click", (e) => {
+      const [key] = keysOf(e.points);
+      if (key) pointClicked.current = latest.current.click(key, e.event.metaKey || e.event.shiftKey);
+    });
+    el.on("plotly_hover", (e) => (hovered.current = keysOf(e.points)[0] ?? null));
+    el.on("plotly_unhover", () => (hovered.current = null));
+    // Without an event: the drag was undone (Plotly's own double-click), nothing picked.
+    el.on("plotly_selected", (e) => {
+      if (!e || !pressed.current) return;
+      pressed.current = false;
+      latest.current.drag(keysOf(e.points), dragAdds.current);
+    });
+    // A text moved by hand; a color legend's move comes as a restyle of its trace.
+    const names = () => (el.layout.annotations ?? []).map((a) => a.name);
+    const onMove = (moved: PlotMove) => {
+      // A shape drawn by hand: Plotly reports every shape, the new one last.
+      if (Array.isArray(moved.shapes)) return latest.current.drawn(moved.shapes.at(-1) as PlotShape);
+      const text = movedText(moved as Record<string, number | undefined>, names());
+      if (!text) return;
+      pressed.current = false; // the press moved a text: no points were dragged over
+      latest.current.moved(text);
+    };
+    el.on("plotly_relayout", onMove);
+    el.on("plotly_restyle", ([moved]) => onMove(moved));
+  };
+
+  // A right press (or Control-click) never reaches Plotly: it would start a drag and cover
+  // the window, a cover macOS never lifts after a context menu.
+  const props = {
+    onMouseDownCapture: (e: React.MouseEvent) => {
+      if (e.button === 2 || e.ctrlKey) return e.stopPropagation();
+      if (latest.current.press(e)) {
+        taken.current = true;
+        // Kept from Plotly, the press would leave the focus in a field being typed in
+        // (a drawing's words): ⌫ would then type there, not delete what was picked.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        e.preventDefault();
+        return e.stopPropagation();
+      }
+      pressed.current = true;
+      dragAdds.current = e.metaKey || e.shiftKey;
+    },
+    onClick: (e: React.MouseEvent) => {
+      if (!pointClicked.current && !taken.current) latest.current.missed(e);
+      pointClicked.current = false;
+      taken.current = false;
+      pressed.current = false;
+    },
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      latest.current.menu(hovered.current);
+    },
+  };
+  return { listen, props };
+}

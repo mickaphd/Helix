@@ -176,7 +176,7 @@ const arms = (...names: string[]) => ({
     xLabel: "log[HLX-101] (M)",
     yLabel: "Cell viability (%)",
     legend: { x: 0.72, y: 0.98 },
-    note: { x: 10, y: 250 }, // its EC50, where the points aren't
+    note: { x: 10, y: 335 }, // under the curves, above the X axis
   });
 }
 
@@ -223,6 +223,24 @@ const arms = (...names: string[]) => ({
     ...arms(VEHICLE, LOW, HIGH),
     ...POINTS,
     legend: { x: 0.04, y: 0.98 },
+    // Drawn by hand: the dosing period, over the plot's height, and the arm that grows slowest.
+    drawings: [
+      {
+        kind: "rect",
+        x0: 0,
+        y0: 20,
+        x1: 21,
+        y1: 1410,
+        width: 0.5,
+        dash: "solid",
+        color: "#BBBBBB",
+        fill: "#BBBBBB",
+        opacity: 0.15,
+      },
+      { kind: "text", x0: 14.5, y0: 1330, text: "Dosing", width: 1.5, dash: "solid", textColor: "#777777" },
+      { kind: "arrow", x0: 26.3, y0: 205, x1: 24.4, y1: 345, width: 1.5, dash: "solid" },
+      { kind: "text", x0: 26.3, y0: 165, text: "High dose", width: 1.5, dash: "solid" },
+    ],
   });
 }
 

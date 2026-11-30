@@ -3,7 +3,7 @@
 // whenever the table it comes from changes (`updateTable`), so it never needs typing.
 // Excluded values stay excluded, and count for nothing in a mean, an SD, a smallest or a
 // largest. A value that has no transform (a log of 0, a percent of a control of 0) is blank.
-import { readTable, type Column } from "./dataset";
+import { readTable, valuesAt, type Column } from "./dataset";
 import { parseCell } from "./numeric";
 import { maxOf, mean, minOf, sd } from "./summary";
 import { hasXColumn, type TableData, type TableType, type Transform } from "../store/types";
@@ -32,7 +32,6 @@ export function transformTable(source: TableData, type: TableType, t: Transform,
   const setOf = new Map<Column, Column[]>();
   for (const s of table.sets) for (const c of s.columns) setOf.set(c, s.columns);
   const values = (cols: Column[]) => cols.flatMap((c) => c.values);
-  const inRow = (cols: Column[], r: number) => cols.flatMap((c) => (c.byRow[r] == null ? [] : [c.byRow[r]!]));
   const control = table.sets.find((s) => s.name === t.control)?.columns ?? [];
   const transformed = table.columns.slice(first);
   // Each data set's or row's numbers, worked out once (a table can hold thousands of rows).
@@ -54,12 +53,12 @@ export function transformTable(source: TableData, type: TableType, t: Transform,
       }
       case "percent-of-control": {
         const { mean } = byRow(type)
-          ? statsOf(`control ${r}`, () => inRow(control, r))
+          ? statsOf(`control ${r}`, () => valuesAt(control, r))
           : statsOf("control", () => values(control));
         return mean ? (v / mean) * 100 : null;
       }
       case "z-score": {
-        const { mean, sd } = t.within === "row" ? statsOf(`row ${r}`, () => inRow(transformed, r)) : ofSet(col);
+        const { mean, sd } = t.within === "row" ? statsOf(`row ${r}`, () => valuesAt(transformed, r)) : ofSet(col);
         return sd > 0 ? (v - mean) / sd : null;
       }
     }
@@ -90,13 +89,15 @@ export const TRANSFORM_NAMES: Record<Transform["kind"], string> = {
 
 /** What a computed table holds, said above its grid. */
 export function transformSentence(t: Transform, type: TableType, from: string): string {
+  const inRow = byRow(type) ? " in its row" : "";
+  const within = t.within === "row" ? "row" : "data set";
   const how = {
     log10: "each value's logarithm, base 10",
     log2: "each value's logarithm, base 2",
     ln: "each value's natural logarithm",
     normalize: "each data set from 0 % (its smallest value) to 100 % (its largest)",
-    "percent-of-control": `each value as a percent of the mean of “${t.control}”${byRow(type) ? " in its row" : ""}`,
-    "z-score": `each value's z-score, how many SDs it lies from the mean of its ${t.within === "row" ? "row" : "data set"}`,
+    "percent-of-control": `each value as a percent of the mean of “${t.control}”${inRow}`,
+    "z-score": `each value's z-score, how many SDs it lies from the mean of its ${within}`,
   }[t.kind];
   return `Computed from “${from}”: ${how}. It follows that table's changes; its values are edited there.`;
 }

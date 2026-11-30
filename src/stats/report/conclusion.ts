@@ -3,15 +3,14 @@
 // that isn't never says the groups are the same, only that the data don't show they differ,
 // with how large the difference could be when the test gives it (its 95% CI).
 import type { Dataset } from "../../lib/dataset";
-import { isSignificant, num, pText } from "../../lib/format";
+import { andList, isSignificant, num, pText } from "../../lib/format";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed } from "../types";
 
 type Params = Record<string, unknown> | undefined;
 
 const q = (name: string) => `“${name}”`;
 /** “A”, “B” and “C”. */
-const list = (names: string[]) =>
-  names.length > 1 ? `${names.slice(0, -1).map(q).join(", ")} and ${q(names.at(-1)!)}` : names.map(q).join("");
+const list = (names: string[]) => andList(names.map(q));
 const percent = (share: number | null | undefined) => (share == null ? "—" : `${num(share * 100)}%`);
 const ci = (lo: number | null | undefined, hi: number | null | undefined) => `95% CI ${num(lo)} to ${num(hi)}`;
 const higher = (d: number | null | undefined) => ((d ?? 0) > 0 ? "higher" : "lower");
@@ -358,8 +357,9 @@ export function conclusionOf(
 
     case "outliers": {
       const found = (result.outlierGroups ?? []).filter((g) => g.outliers > 0);
+      const total = found.reduce((a, g) => a + g.outliers, 0);
       return found.length
-        ? `${found.reduce((a, g) => a + g.outliers, 0)} outlier${found.reduce((a, g) => a + g.outliers, 0) > 1 ? "s" : ""} found: ${found.map((g) => `${g.outliers} in ${q(g.group)}`).join(", ")}.`
+        ? `${total} outlier${total > 1 ? "s" : ""} found: ${found.map((g) => `${g.outliers} in ${q(g.group)}`).join(", ")}.`
         : "No outlier found.";
     }
   }

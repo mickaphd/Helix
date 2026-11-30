@@ -1,3 +1,5 @@
+// The item shown in the window: its table, analysis or graph, each drawn in its own guard
+// (`Shown`), so one that fails says so in its place and the rest of the window works on.
 import * as React from "react";
 import { EmptyState } from "../ui/layout";
 import { useProjectStore } from "../store/use-project-store";

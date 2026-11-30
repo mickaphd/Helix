@@ -1,3 +1,6 @@
+// A project window: the sidebar, the item shown (Workspace), and the dialogs that make a
+// table, an analysis or a graph (the pickers and an analysis's wizard). It builds the menu
+// bar and follows the project's document (open, save, close).
 import * as React from "react";
 import { ProjectSidebar, SidebarToggle } from "./project-sidebar";
 import { Workspace } from "./workspace";

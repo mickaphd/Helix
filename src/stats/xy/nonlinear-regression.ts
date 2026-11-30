@@ -1,9 +1,9 @@
 // Nonlinear regression for an XY table — Prism's dose-response and standard curves, fitted by
 // R: models linear in their parameters (line, semilog, polynomials) with lm(), the others
 // (sigmoidal 3PL, 4PL and 5PL, hyperbola, exponential growth and decay, Michaelis-Menten)
-// with nls(). Each model reports its coefficients
-// with their 95% CI (asymptotic, as Prism's default), a goodness-of-fit block (R², df, sum
-// of squares, Sy.x) and, where meaningful, derived quantities with their CI (EC50, Span, half-life…).
+// with nls(). Each model reports its coefficients with their 95% CI (asymptotic, as Prism's
+// default), a goodness-of-fit block (R², df, sum of squares, Sy.x) and, where meaningful,
+// derived quantities with their CI (EC50, Span, half-life…).
 // A dose-response curve can be compared with another data set's: is the EC50 different, or
 // does one curve fit both (the extra sum-of-squares F test). A standard curve interpolates
 // its unknowns: the rows holding a Y but no X.
@@ -16,8 +16,8 @@ import type {
   NonlinearRegressionParams,
   RegressionCoefficient,
 } from "../types";
-import { describe, pRow, rVec } from "../column/base";
-import { splitXY, xyPoints, xyProblem, type DataSet } from "../../lib/dataset";
+import { asGroup, describe, pRow, rBool, rVec } from "../column/base";
+import { splitXY, valuesAt, xyPoints, xyProblem, type DataSet } from "../../lib/dataset";
 import { evalNamedVector } from "../webr";
 import { rowName } from "../grouped/base";
 import { pointKeyOf } from "../../lib/columns";
@@ -291,8 +291,8 @@ function points(x: Column, y: DataSet, spec: ModelSpec) {
 /** R: `routOf(x, y, K, q)`, the ROUT method (Motulsky & Brown, BMC Bioinformatics 2006):
  *  a robust fit of the curve, minimizing the sum of ln(1 + (residual / RSDR)²) (residuals
  *  taken as Lorentzian), RSDR = P68 × N / (N − K), P68 the 68.27th percentile of the absolute
- *  residuals (interpolated linearly, R's default: what gives Prism's outliers), recomputed at each step (as reweighted least squares, weights 1 / (1 + (r /
- *  RSDR)²)); then, the points ranked by their distance to it, from the 70th percentile on:
+ *  residuals (interpolated linearly, R's default: what gives Prism's outliers), recomputed at
+ *  each step (as reweighted least squares, weights 1 / (1 + (r / RSDR)²)); then, the points ranked by their distance to it, from the 70th percentile on:
  *  the first whose P (t = |residual| / RSDR, N − K df, two-sided) is under Q(N − (i − 1)) / N
  *  is an outlier, and every point farther. `out`: the outliers; `rsdr`, `m`: the robust fit. */
 export const R_ROUT_CURVE =
@@ -360,11 +360,11 @@ export async function runNonlinearRegression(
     params?.interpolate && !other && !many
       ? [...new Set(yCol.columns.flatMap((c) => c.rows))].sort((a, b) => a - b).filter((r) => xCol.byRow[r] == null)
       : [];
-  const unknownYs = unknowns.map((r) => yCol.columns.flatMap((c) => (c.byRow[r] == null ? [] : [c.byRow[r]!])));
+  const unknownYs = unknowns.map((r) => valuesAt(yCol.columns, r));
   const logX = model.endsWith("-logx");
   const [lo, hi] = [minOf(sets[0].x), maxOf(sets[0].x)];
 
-  const fit = `fit<-function(x,y,w=NULL)${spec.fit}\n${rOut(spec.derived ?? [])}`;
+  const fit = `${rFit(model)}\n${rOut(spec.derived ?? [])}`;
   // ROUT: each data set's outliers found, then left out of its least-squares fit.
   const rout = Boolean(params?.rout) && !other;
   const data =
@@ -382,7 +382,7 @@ export async function runNonlinearRegression(
       : "");
   const interpolate = unknowns.length
     ? `\n${R_INTERP}\nyu<-sapply(list(${unknownYs.map(rVec).join(",")}),mean)\n` +
-      `ix<-interp(m,yu,${lo},${hi},${spec.positiveX ? "TRUE" : "FALSE"})\n` +
+      `ix<-interp(m,yu,${lo},${hi},${rBool(spec.positiveX === true)})\n` +
       `c(out(m,y0,""),setNames(yu,paste0("iy_",seq_along(yu)-1)),ix${logX ? ',setNames(10^ix,sub("ix","ic",names(ix)))' : ""})`
     : `\nout(m,y0,"")`;
   // Several data sets: each fitted on its own; one that can't be leaves the others be.
@@ -500,9 +500,7 @@ export async function runNonlinearRegression(
         ]
       : [],
     fit: { sets: sets.map((s) => s.name), rows: fitRows },
-    groups: (
-      await describe([xCol, ...ySets.map((y) => ({ name: y.name, values: y.columns.flatMap((c) => c.values) }))])
-    ).groups,
+    groups: (await describe([xCol, ...ySets.map(asGroup)])).groups,
     notes:
       `Least-squares fit ("${MODEL_LABEL[model]}") of ${sets.map((s) => `“${s.name}”`).join(" and ")} on “${xCol.name}”. ` +
       `95% CIs are asymptotic (from each parameter's standard error${spec.terms.includes("S") ? "; the asymmetry S's, on its log" : ""}).` +

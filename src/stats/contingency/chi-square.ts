@@ -8,7 +8,7 @@
 // diagnostic test (rows: test positive, negative; columns: condition present, absent),
 // its sensitivity, specificity and predictive values (Wilson's CIs). One R round-trip.
 import type { AnalysisOutcome, ChiSquareParams, Column, StatRow } from "../types";
-import { dataGroups, pairedGroups } from "../column/base";
+import { dataGroups, pairedGroups, rBool } from "../column/base";
 import { evalNamedVector } from "../webr";
 import { num } from "../../lib/format";
 
@@ -69,7 +69,7 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
   // as.numeric() drops R's own names ("X-squared", "df"…): the keys are only ours.
   const m = `m<-matrix(c(${flat.join(",")}),nrow=${rows},byrow=TRUE)`;
   const rCode = is2x2
-    ? `${R_WILSON};${m};ft<-fisher.test(m);ct<-suppressWarnings(chisq.test(m,correct=${test !== "chi-square" ? "TRUE" : "FALSE"}));` +
+    ? `${R_WILSON};${m};ft<-fisher.test(m);ct<-suppressWarnings(chisq.test(m,correct=${rBool(test !== "chi-square")}));` +
       // The first column's risk in row 1 over row 2, its CI on the log (Katz); Phi, signed;
       // the two risks' difference, its CI Newcombe's (Wilson's of each risk combined).
       `n1<-sum(m[1,]);n2<-sum(m[2,]);p1<-m[1,1]/n1;p2<-m[2,1]/n2;rr<-p1/p2;` +
@@ -77,16 +77,16 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       `dlo<-d-sqrt((p1-w1[1])^2+(w2[2]-p2)^2);dhi<-d+sqrt((w1[2]-p1)^2+(p2-w2[1])^2);` +
       `se<-wil(m[1,1],sum(m[,1]));sp<-wil(m[2,2],sum(m[,2]));pp<-wil(m[1,1],n1);np<-wil(m[2,2],n2);` +
       `c(p=${test === "fisher" ? "ft$p.value" : "ct$p.value"},odds=as.numeric(ft$estimate),oddsLo=ft$conf.int[1],oddsHi=ft$conf.int[2],` +
-      `chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),minexp=min(ct$expected),n=sum(m),` +
+      `chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),n=sum(m),` +
       `rr=rr,rrLo=rr*exp(-z),rrHi=rr*exp(z),phi=(m[1,1]*m[2,2]-m[1,2]*m[2,1])/sqrt(prod(rowSums(m),colSums(m))),` +
       `d=d,dLo=dlo,dHi=dhi,nnt=1/abs(d),nntLo=if(dlo>0||dhi<0)1/max(abs(c(dlo,dhi))) else NA,nntHi=if(dlo>0||dhi<0)1/min(abs(c(dlo,dhi))) else NA,` +
       `sens=m[1,1]/sum(m[,1]),sensLo=se[1],sensHi=se[2],spec=m[2,2]/sum(m[,2]),specLo=sp[1],specHi=sp[2],` +
       `ppv=p1,ppvLo=pp[1],ppvHi=pp[2],npv=m[2,2]/n2,npvLo=np[1],npvHi=np[2])`
-    : `${m};ct<-suppressWarnings(chisq.test(m));` +
+    : `${m};` +
       (test === "trend"
-        ? `tt<-prop.trend.test(m[,1],rowSums(m));c(chisq=as.numeric(tt$statistic),df=1,p=tt$p.value,minexp=min(ct$expected),n=sum(m))`
-        : `c(chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),p=ct$p.value,minexp=min(ct$expected),n=sum(m),` +
-          `cramer=sqrt(as.numeric(ct$statistic)/(sum(m)*(min(dim(m))-1))))`);
+        ? `tt<-prop.trend.test(m[,1],rowSums(m));c(chisq=as.numeric(tt$statistic),df=1,p=tt$p.value,n=sum(m))`
+        : `ct<-suppressWarnings(chisq.test(m));c(chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),` +
+          `p=ct$p.value,n=sum(m),cramer=sqrt(as.numeric(ct$statistic)/(sum(m)*(min(dim(m))-1))))`);
 
   const v = await evalNamedVector(rCode);
   const row = (label: string, key: string, p = false): StatRow => ({
@@ -125,7 +125,6 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
   }
 
   const first = groups[0].name;
-  const lowExpected = test !== "fisher" && v.minexp != null && v.minexp < 5;
   const notes =
     `Contingency table ${rows} × ${cols}, N = ${num(v.n ?? null)}. ${SUBTITLES[test]}` +
     (test === "trend" ? `: do the shares of “${first}” rise or fall down the rows, in their order?` : ".") +
@@ -136,9 +135,6 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
         (v.nntLo == null ? ", its CI running through infinity as the difference's runs through 0" : "") +
         `. Sensitivity, specificity and predictive values read the rows as a test's results (positive first) ` +
         `and the columns as the condition (present first).`
-      : "") +
-    (lowExpected
-      ? " Warning: some expected counts are below 5, so the chi-square approximation may be unreliable — consider combining categories."
       : "");
 
   return { testType: "chi-square", subtitle: SUBTITLES[test], stats, groups: [], notes };

@@ -70,7 +70,7 @@ export function useStartAnalysis() {
       picked === "compare-many-groups"
         ? columnsPrecheck(tableId, ANALYSES.anova.minColumns, "Compare more than two groups")
         : picked === "transform"
-          ? columnsPrecheck(tableId, 1, "Transform or Normalize")
+          ? columnsPrecheck(tableId, 1, "Transform or normalize")
           : precheck(tableId, picked === "interpolate" ? "nonlinear-regression" : picked);
     if (!ready) return false;
     // A transform always asks how.

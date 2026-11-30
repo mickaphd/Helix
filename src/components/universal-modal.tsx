@@ -1,3 +1,4 @@
+// The one pick-from-a-list dialog: New Table, New Analysis, New Graph.
 import * as React from "react";
 import { Dialog } from "../ui/dialog";
 import { cn } from "../ui/controls";
@@ -58,7 +59,7 @@ export function UniversalModal<T extends string>({
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} description={description}>
+    <Dialog open={open} onClose={onClose} title={title} description={description} closesOutside>
       {detail ? (
         <div className="flex gap-4">
           {list}

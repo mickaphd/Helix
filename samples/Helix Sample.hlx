@@ -1,7 +1,7 @@
 {
   "app": "helix",
   "schemaVersion": 1,
-  "savedAt": "2026-11-24T12:29:44.574Z",
+  "savedAt": "2026-11-30T15:28:12.241Z",
   "project": {
     "nodes": {
       "t-viab": {
@@ -75,6 +75,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -130,7 +131,7 @@
           },
           "note": {
             "x": 10,
-            "y": 250
+            "y": 335
           }
         },
         "tags": ["green"]
@@ -186,6 +187,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -304,6 +306,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -366,7 +369,47 @@
           "legend": {
             "x": 0.04,
             "y": 0.98
-          }
+          },
+          "drawings": [
+            {
+              "kind": "rect",
+              "x0": 0,
+              "y0": 20,
+              "x1": 21,
+              "y1": 1410,
+              "width": 0.5,
+              "dash": "solid",
+              "color": "#BBBBBB",
+              "fill": "#BBBBBB",
+              "opacity": 0.15
+            },
+            {
+              "kind": "text",
+              "x0": 14.5,
+              "y0": 1330,
+              "text": "Dosing",
+              "width": 1.5,
+              "dash": "solid",
+              "textColor": "#777777"
+            },
+            {
+              "kind": "arrow",
+              "x0": 26.3,
+              "y0": 205,
+              "x1": 24.4,
+              "y1": 345,
+              "width": 1.5,
+              "dash": "solid"
+            },
+            {
+              "kind": "text",
+              "x0": 26.3,
+              "y0": 165,
+              "text": "High dose",
+              "width": 1.5,
+              "dash": "solid"
+            }
+          ]
         }
       },
       "t-volume": {
@@ -444,6 +487,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -543,6 +587,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -636,6 +681,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -723,6 +769,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -810,6 +857,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -924,6 +972,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -1043,6 +1092,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -1154,6 +1204,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -1238,6 +1289,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "letters",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -1353,6 +1405,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -1519,6 +1572,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -11616,6 +11670,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -11784,6 +11839,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -12869,6 +12925,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -12981,6 +13038,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -13101,6 +13159,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -13266,6 +13325,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -13345,6 +13405,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -13447,6 +13508,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",
@@ -13597,6 +13659,7 @@
           "groupLayout": "interleaved",
           "rowsAt": "order",
           "sigDisplay": "stars",
+          "sigEnds": true,
           "regShowLine": true,
           "regShowBand": true,
           "regBand": "confidence",

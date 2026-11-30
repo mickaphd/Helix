@@ -104,6 +104,25 @@
 .js-plotly-plot .drag {
   cursor: default !important;
 }
+/* Plotly's thick corner marks while a selection is still small: its dashed rectangle says
+ * it alone. */
+.js-plotly-plot .zoombox-corners {
+  display: none;
+}
+/* A click on a title types it in; an axis title is dragged away from its axis or toward it
+ * (sheet.ts). Plotly lets the pointer through its titles: they take it. */
+.js-plotly-plot :is(.g-gtitle, .g-xtitle, .g-ytitle) text {
+  pointer-events: all;
+}
+.js-plotly-plot .g-gtitle text {
+  cursor: text !important;
+}
+.js-plotly-plot .g-xtitle text {
+  cursor: ns-resize !important;
+}
+.js-plotly-plot .g-ytitle text {
+  cursor: ew-resize !important;
+}
 
 /* A transparent graph's sheet: the usual gray and white checks. */
 .checkerboard {

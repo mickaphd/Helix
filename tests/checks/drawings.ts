@@ -1,0 +1,204 @@
+/// <reference types="node" />
+// Checks of what is drawn by hand on a graph: read, drawn by Plotly, picked, moved, resized.
+import { deepStrictEqual, strictEqual } from "node:assert/strict";
+import { serializeProjectFile } from "../../src/lib/project-file";
+import { GRAPH_LIMITS, type Drawing } from "../../src/store/types";
+import { withOpacity } from "../../src/lib/palettes";
+import {
+  drawingAt,
+  drawingIndex,
+  drawingOf,
+  drawingParts,
+  drawMode,
+  handlesOf,
+  moved,
+  newText,
+  drawingsShown,
+  previewUpdate,
+  resized,
+} from "../../src/views/graphs/drawings/drawings";
+import { check, read, fileOf } from "./shared";
+
+check("drawings are read safely, each on its own, and saved as they are", () => {
+  const file = fileOf();
+  const line = { kind: "line", x0: 1, y0: 2, x1: 3, y1: 4, width: 2, dash: "dash", color: "#D55E00", text: "Drug" };
+  const drawings = [
+    line,
+    {
+      kind: "rect",
+      x0: 30,
+      y0: 0,
+      x1: 60,
+      y1: 15,
+      width: 1,
+      dash: "solid",
+      fill: "#B5D4F4",
+      opacity: 0.3,
+      text: "Drug",
+    },
+    { kind: "ellipse", x0: 0, y0: 0, x1: 1, y1: 1, width: 1, dash: "solid", note: "a field a newer Helix wrote" },
+    { kind: "arrow", X0: 5, Y0: 6, X1: 7, Y1: 8, Width: 1.5, Dash: "solid" }, // names in another case
+    { kind: "text", x0: 2, y0: 3, text: "Peak", fontSize: 99, textColor: "#000000", width: 1, dash: "solid" },
+    // Left out, each alone: an unknown kind (as a freehand path, never released), a line with
+    // one end, a text without words, a place that isn't a number, not an object.
+    {
+      kind: "path",
+      x0: 0,
+      y0: 0,
+      points: [
+        [0, 0],
+        [1, 1],
+      ],
+    },
+    { kind: "line", x0: 0, y0: 0 },
+    { kind: "text", x0: 0, y0: 0, text: "" },
+    { kind: "rect", x0: "0", y0: 0, x1: 1, y1: 1 },
+    7,
+    // Put straight: thickness, dashes, colors and opacity within their limits or lists.
+    { kind: "line", x0: 0, y0: 0, x1: 1, y1: 1, width: 99, dash: "zigzag", color: "red", opacity: 3 },
+  ];
+  file.project.nodes.g1.graphOptions.drawings = drawings;
+  const { project, updated } = read(JSON.stringify(file));
+  const got = project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual(
+    got.map((d) => d.kind),
+    ["line", "rect", "ellipse", "arrow", "text", "line"],
+  );
+  deepStrictEqual(got[0], line);
+  strictEqual(got[1].text, "Drug");
+  strictEqual((got[2] as { note?: string }).note, "a field a newer Helix wrote");
+  deepStrictEqual([got[3].x0, got[3].y1, got[3].width], [5, 8, 1.5]);
+  strictEqual(got[4].fontSize, GRAPH_LIMITS.fontSize.max);
+  deepStrictEqual(got[5], {
+    kind: "line",
+    x0: 0,
+    y0: 0,
+    x1: 1,
+    y1: 1,
+    width: GRAPH_LIMITS.lineWidth.max,
+    dash: "solid",
+    opacity: 1,
+  });
+  strictEqual(updated, true); // repaired as it was read: it opens to be saved
+  // Saved and read again: the same drawings, the file sound.
+  const again = read(serializeProjectFile(project));
+  deepStrictEqual(again.project.nodes.g1.graphOptions!.drawings, got);
+  strictEqual(again.updated, false);
+});
+
+check(
+  "drawings are drawn by Plotly at their values: shapes as they are, texts and arrows at their log10 on a log axis",
+  () => {
+    const style = { width: 2, dash: "dash", color: "#378ADD" } as const;
+    const drawings: Drawing[] = [
+      { kind: "line", x0: 1, y0: 10, x1: 2, y1: 100, ...style, text: "Along" },
+      { kind: "rect", x0: 1, y0: 10, x1: 2, y1: 100, ...style, fill: "#B5D4F4", opacity: 0.5, text: "Drug" },
+      { kind: "ellipse", x0: 1, y0: 10, x1: 2, y1: 100, ...style },
+      { kind: "arrow", x0: 1, y0: 10, x1: 2, y1: 100, ...style },
+      { kind: "text", x0: 1, y0: 10, text: "Note", ...style, fontSize: 14 },
+    ];
+    type Part = Record<string, unknown> & { line?: unknown; label?: { text: string } };
+    const parts = (log: { x: boolean; y: boolean }) =>
+      drawingParts(drawings, log, 12) as { shapes: Part[]; annotations: Part[] };
+    const flat = parts({ x: false, y: false });
+    // An arrow is Plotly's own, from its tail to its end, its line drawing only its words;
+    // a line's or a shape's words its label.
+    deepStrictEqual(
+      flat.shapes.map((s) => [s.type, s.label?.text]),
+      [
+        ["line", "Along"],
+        ["rect", "Drug"],
+        ["circle", undefined],
+        ["line", undefined],
+      ],
+    );
+    deepStrictEqual(flat.shapes[0].line, { color: "#378ADD", width: 2, dash: "dash" });
+    strictEqual(flat.shapes[1].fillcolor, withOpacity("#B5D4F4", 0.5));
+    const [arrow, text] = flat.annotations;
+    deepStrictEqual([arrow.x, arrow.y, arrow.ax, arrow.ay, arrow.showarrow], [2, 100, 1, 10, true]);
+    deepStrictEqual(flat.shapes[3].line, { width: 0 });
+    deepStrictEqual([text.x, text.y, text.text, text.showarrow], [1, 10, "Note", false]);
+    // Each named by its place in the list (an arrow's line and head alike).
+    deepStrictEqual(
+      [...flat.shapes, ...flat.annotations].map((p) => p.name),
+      ["drawing:0", "drawing:1", "drawing:2", "drawing:3", "drawing:3", "drawing:4"],
+    );
+    deepStrictEqual(
+      [drawingIndex("drawing:12"), drawingIndex("note"), drawingIndex(undefined)],
+      [12, undefined, undefined],
+    );
+    // On log axes: shapes at their values still, texts and arrows at their log10.
+    const log = parts({ x: true, y: true });
+    deepStrictEqual([log.shapes[0].x1, log.shapes[0].y1], [2, 100]);
+    deepStrictEqual([log.annotations[0].x, log.annotations[0].y], [Math.log10(2), 2]);
+    deepStrictEqual([log.annotations[1].x, log.annotations[1].y], [0, 1]);
+    // A drag's preview moves one drawing alone on the plot, its shape and its head: their places.
+    const drawn = {
+      shapes: [{ name: "a reference line" }, { name: "drawing:3" }],
+      annotations: [{ name: "drawing:3" }],
+    };
+    deepStrictEqual(Object.keys(previewUpdate(drawn, 3, drawings[3], { x: false, y: false }, 12)), [
+      ...["shapes[1].x0", "shapes[1].y0", "shapes[1].x1", "shapes[1].y1"],
+      ...["annotations[0].x", "annotations[0].y", "annotations[0].ax", "annotations[0].ay"],
+    ]);
+    // Drawn hidden, so that they never widen an axis, then shown with the axes kept as drawn.
+    deepStrictEqual(drawingsShown(drawn, { x: [0, 5], y: [1, 2] }), {
+      "shapes[1].visible": true,
+      "annotations[0].visible": true,
+      "xaxis.range": [0, 5],
+      "xaxis.autorange": false,
+      "yaxis.range": [1, 2],
+      "yaxis.autorange": false,
+    });
+    deepStrictEqual(drawingsShown({ shapes: [{ name: "a reference line" }] }, { x: [0, 5] }), {});
+  },
+);
+
+check("a shape drawn by hand with a tool becomes a drawing of its kind, at the values Plotly gives", () => {
+  // Each tool's way of drawing in Plotly: an arrow as a line, a text by a click.
+  deepStrictEqual((["select", "line", "arrow", "rect", "ellipse", "text"] as const).map(drawMode), [
+    undefined,
+    "drawline",
+    "drawline",
+    "drawrect",
+    "drawcircle",
+    false,
+  ]);
+  const box = { type: "rect", x0: 1, y0: 2, x1: 3, y1: 4 };
+  deepStrictEqual(drawingOf("rect", box), { kind: "rect", x0: 1, y0: 2, x1: 3, y1: 4, width: 1.5, dash: "solid" });
+  strictEqual(drawingOf("arrow", { ...box, type: "line" })?.kind, "arrow");
+  strictEqual(drawingOf("ellipse", { ...box, type: "circle" })?.kind, "ellipse");
+  // Nothing to place: no drawing.
+  strictEqual(drawingOf("line", { type: "line", x0: 1, y0: 2 }), undefined);
+  strictEqual(drawingOf("select", box), undefined);
+  deepStrictEqual(newText(5, 100), { kind: "text", x0: 5, y0: 100, text: "Text", width: 1.5, dash: "solid" });
+});
+
+check("a drawing is picked where it lies, dragged by as much as the pointer, resized by its handles", () => {
+  const base = { width: 1, dash: "solid" } as const;
+  const drawings: Drawing[] = [
+    { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10, ...base },
+    { kind: "line", x0: 0, y0: 20, x1: 10, y1: 20, ...base },
+    { kind: "ellipse", x0: 20, y0: 0, x1: 30, y1: 10, ...base },
+    { kind: "text", x0: 5, y0: 40, text: "Note", ...base },
+    { kind: "rect", x0: 8, y0: 8, x1: 12, y1: 12, ...base }, // over the first: drawn last, picked first
+  ];
+  // 10 px a unit, and a text's box as Plotly drew it.
+  const toPx = (x: number, y: number) => ({ x: x * 10, y: y * 10 });
+  const fromPx = (p: { x: number; y: number }) => ({ x: p.x / 10, y: p.y / 10 });
+  const textBox = (k: number) => (k === 3 ? ([40, 390, 60, 410] as [number, number, number, number]) : undefined);
+  const at = (x: number, y: number) => drawingAt(drawings, { x, y }, toPx, textBox);
+  deepStrictEqual(
+    [at(50, 50), at(100, 100), at(50, 203), at(250, 50), at(201, 1), at(50, 400), at(50, 300)],
+    [0, 4, 1, 2, undefined, 3, undefined],
+  );
+  // Dragged: every place moved as much on screen (on a log axis too, the view's conversions).
+  deepStrictEqual(moved(drawings[1], 20, -50, toPx, fromPx), { ...drawings[1], x0: 2, y0: 15, x1: 12, y1: 15 });
+  deepStrictEqual(moved(drawings[3], 10, 0, toPx, fromPx), { ...drawings[3], x0: 6 });
+  // A line's two ends, a shape's four corners, a text none; a handle sets its two places.
+  deepStrictEqual(
+    drawings.map((d) => handlesOf(d).length),
+    [4, 2, 4, 0, 4],
+  );
+  deepStrictEqual(resized(drawings[0], ["x1", "y0"], { x: 15, y: -2 }), { ...drawings[0], x1: 15, y0: -2 });
+});

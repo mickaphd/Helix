@@ -1,0 +1,733 @@
+/// <reference types="node" />
+// Checks of graphs: each setting drawn, reference lines, series, points, error bars.
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { serializeProjectFile } from "../../src/lib/project-file";
+import {
+  DEFAULT_GRAPH_OPTIONS,
+  GRAPH_LIMITS,
+  SAME_AS_FILL,
+  type GraphOptions,
+  type GraphType,
+  type ProjectNode,
+} from "../../src/store/types";
+import { newGroupedTable, renameGroup, writeBlock } from "../../src/views/tables/table-data";
+import { followTable } from "../../src/store/references";
+import { pairKey } from "../../src/lib/columns";
+import {
+  NAMED_COLORS,
+  PALETTES,
+  paletteNamed,
+  paletteOf,
+  reversedPalette,
+  withOpacity,
+  withoutColors,
+} from "../../src/lib/palettes";
+import {
+  choosableSets,
+  GRAPHS,
+  graphSeries,
+  newGraphOptions,
+  plotColumns,
+  type GraphFigure,
+} from "../../src/views/graphs";
+import { readTable } from "../../src/lib/dataset";
+import { answersFor, WIZARDS } from "../../src/views/analyses/wizards";
+import {
+  starsFit,
+  addSignificance,
+  compactLetters,
+  lettersFit,
+} from "../../src/views/graphs/overlays/significance-overlay";
+import { addNote, movedText } from "../../src/views/graphs/plot/texts";
+import { refLineParts } from "../../src/views/graphs/plot/layouts";
+import { paintOf, visibleOutline } from "../../src/views/graphs/plot/paint";
+import { withCaps } from "../../src/views/graphs/plot/traces";
+import { drawnStyle, pointLabels } from "../../src/views/graphs/plot/selection";
+import { examplesFor, matched, type Matched } from "../../src/views/graphs/panel/match-graph";
+import type { OutlineNode } from "../../src/store/use-project-store";
+import { check, read, table, figureOf, fileOf, twoColumns, genes, grouped, treatments, volcanoOptions } from "./shared";
+
+check("reference lines are read safely, saved as they are, and drawn on the value axis", () => {
+  const file = fileOf();
+  const lines = [
+    { value: 3, dash: "dot", width: 2, color: "#D55E00", label: "Sham" },
+    { value: "3", dash: "dash" }, // not a number: left out
+    { value: 1e400 }, // Infinity: left out
+    { value: 5, dash: "zigzag", width: 99, color: "red", label: 7 }, // put straight
+    ...Array.from({ length: 20 }, (_, i) => ({ value: i })), // ten lines at most
+  ];
+  file.project.nodes.g1.graphOptions.refLines = lines;
+  const read1 = read(JSON.stringify(file)).project;
+  const got = read1.nodes.g1.graphOptions!.refLines!;
+  strictEqual(got.length, 10);
+  deepStrictEqual(got[0], { value: 3, dash: "dot", width: 2, color: "#D55E00", label: "Sham" });
+  deepStrictEqual(got[1], { value: 5, dash: "dash", width: GRAPH_LIMITS.lineWidth.max });
+  deepStrictEqual(got[2], { value: 0, dash: "dash", width: 1 });
+  // Saved and read again: the same lines.
+  deepStrictEqual(read(serializeProjectFile(read1)).project.nodes.g1.graphOptions!.refLines, got);
+  // Across the plot at Y, its text at its end; vertical at X on horizontal bars; a log
+  // axis's text at the value's log10, and no line at 0 or under on it.
+  const options = { ...DEFAULT_GRAPH_OPTIONS, refLines: got.slice(0, 2) } as GraphOptions;
+  const flat = refLineParts(options, false) as {
+    shapes: Record<string, unknown>[];
+    annotations: Record<string, unknown>[];
+  };
+  deepStrictEqual([flat.shapes[0].xref, flat.shapes[0].y0, flat.shapes[0].y1, flat.shapes.length], ["paper", 3, 3, 2]);
+  deepStrictEqual([flat.annotations.length, flat.annotations[0].text, flat.annotations[0].y], [1, "Sham", 3]);
+  const across = refLineParts(options, true) as typeof flat;
+  deepStrictEqual([across.shapes[0].yref, across.shapes[0].x0, across.annotations[0].x], ["paper", 3, 3]);
+  const log = refLineParts(
+    { ...options, yScale: "log10", refLines: [...got.slice(0, 1), { value: 0, dash: "dash", width: 1 }] },
+    false,
+  ) as typeof flat;
+  deepStrictEqual([log.shapes.length, log.annotations[0].y], [1, Math.log10(3)]);
+  // Its text where it's placed (a place Helix doesn't offer: top right): bottom left of a
+  // horizontal line is under its left end; top left of a vertical one, left of its top.
+  const placed = (labelPlace: unknown, vertical: boolean) =>
+    (refLineParts({ ...options, refLines: [{ ...got[0], labelPlace } as (typeof got)[0]] }, vertical) as typeof flat)
+      .annotations[0];
+  const bottomLeft = placed("bottom-left", false);
+  deepStrictEqual([bottomLeft.x, bottomLeft.xanchor, bottomLeft.yanchor], [0, "left", "top"]);
+  const topLeft = placed("top-left", true);
+  deepStrictEqual([topLeft.y, topLeft.xanchor, topLeft.yanchor], [1, "right", "top"]);
+  file.project.nodes.g1.graphOptions.refLines = [
+    { value: 1, labelPlace: "middle" },
+    { value: 2, labelPlace: "Bottom-Left" },
+  ];
+  const places = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.refLines!.map((l) => l.labelPlace);
+  deepStrictEqual(places, [undefined, "bottom-left"]);
+});
+
+check("a graph shows the data sets it chose, each in its table color", () => {
+  const four = treatments(["A", "B", "C", "D"]);
+  const table = readTable(four);
+  const options = { ...newGraphOptions("individual"), sets: ["B", "D"] };
+  deepStrictEqual(choosableSets("individual", table, "column"), ["A", "B", "C", "D"]);
+  deepStrictEqual(
+    plotColumns(table, "individual", options, "column").map((c) => c.name),
+    ["B", "D"],
+  );
+  // Each keeps the color of its place in the table, not in the graph.
+  const order = graphSeries("individual", four, "column", options);
+  const paint = paintOf(options, order.length, order);
+  const all = paintOf(newGraphOptions("individual"), order.length);
+  deepStrictEqual([paint.color("B", 0), paint.color("D", 1)], [all.color("B", 1), all.color("D", 3)]);
+  // A grouped table's groups; an XY table keeps its X; a volcano picks its own columns.
+  const numbers = renameGroup(
+    writeBlock(newGroupedTable(2, 2), 0, 0, [["r1", "1", "2", "3", "4"]], "grouped"),
+    "B",
+    "Treated",
+  );
+  const g = readTable(numbers);
+  deepStrictEqual(choosableSets("grouped-bars", g, "grouped"), ["A", "Treated"]);
+  const groupedShown = plotColumns(
+    g,
+    "grouped-bars",
+    { ...newGraphOptions("grouped-bars"), sets: ["Treated"] },
+    "grouped",
+  );
+  deepStrictEqual(
+    groupedShown.map((c) => c.name),
+    ["Treated:Y1", "Treated:Y2"],
+  );
+  const xyTable = readTable({
+    columns: ["Title", "X", "Y1", "Y2"],
+    rows: [
+      [null, "1", "2", "3"],
+      [null, "2", "4", "5"],
+    ],
+  });
+  deepStrictEqual(choosableSets("xy-scatter", xyTable, "xy"), ["Y1", "Y2"]);
+  deepStrictEqual(
+    plotColumns(xyTable, "xy-scatter", { ...newGraphOptions("xy-scatter"), sets: ["Y2"] }, "xy").map((c) => c.name),
+    ["X", "Y2"],
+  );
+  deepStrictEqual(choosableSets("volcano", readTable(genes), "multiple"), []);
+  // Saved, read back, renamed with its table.
+  const file = fileOf();
+  file.project.nodes.g1.graphOptions.sets = ["A", 3];
+  ok(!read(JSON.stringify(file)).project.nodes.g1.graphOptions!.sets); // not all names: left out
+  file.project.nodes.g1.graphOptions.sets = ["A"];
+  const node = read(JSON.stringify(file)).project.nodes.g1;
+  deepStrictEqual(node.graphOptions!.sets, ["A"]);
+  deepStrictEqual(followTable(node, { renamed: { A: "Control" } }, []).graphOptions!.sets, ["Control"]);
+  // Its stars come only from an analysis of exactly the data sets it shows.
+  const analysis = (sets?: string[], type = "anova") =>
+    ({
+      id: "a",
+      type: "analysis",
+      name: "",
+      parentId: "t",
+      analysisType: type,
+      analysisParams: sets && { sets },
+    }) as ProjectNode;
+  const sets4 = ["A", "B", "C", "D"];
+  ok(starsFit(analysis(), sets4, sets4));
+  ok(!starsFit(analysis(), sets4, ["B", "D"])); // an ANOVA of 4 groups on a graph of 2
+  ok(starsFit(analysis(["D", "B"]), sets4, ["B", "D"]));
+  ok(!starsFit(analysis(["B", "C", "D"]), sets4, ["B", "D"]));
+  ok(starsFit(analysis(undefined, "compare-two-groups"), sets4, ["A", "B"])); // its first two
+  ok(!starsFit(analysis(undefined, "compare-two-groups"), sets4, sets4));
+  // A new analysis from the graph starts with its data sets.
+  // Only the questions its wizard asks: an ANOVA ticks them, a two-group test compares the first two.
+  const fourTable = readTable(four);
+  deepStrictEqual(answersFor(WIZARDS["compare-many-groups"]!, fourTable, "column", ["B", "C", "D"]), {
+    sets: ["B", "C", "D"],
+  });
+  deepStrictEqual(answersFor(WIZARDS["compare-two-groups"]!, fourTable, "column", ["B", "D"]), {
+    set1: "B",
+    set2: "D",
+  });
+  deepStrictEqual(answersFor(WIZARDS["compare-many-groups"]!, fourTable, "column", undefined), {});
+});
+
+check("palettes keep their authors' colors, in their order and number", () => {
+  const counts = Object.fromEntries(PALETTES.map((p) => [p.name, p.colors.length]));
+  // prettier-ignore
+  deepStrictEqual(counts, {
+    "okabe-ito": 8, "tol-bright": 7, "tol-muted": 9, "tableau-10": 10, grayscale: 5, helix: 6,
+    viridis: 256, cividis: 256, magma: 256, batlow: 256,
+    coolwarm: 256, fast: 256, vik: 256, vlag: 256, rdbu: 11,
+  });
+  ok(PALETTES.every((p) => p.colors.every((c) => /^#[0-9A-F]{6}$/.test(c))));
+  deepStrictEqual(paletteNamed("okabe-ito")!.colors, [
+    "#000000",
+    "#E69F00",
+    "#56B4E9",
+    "#009E73",
+    "#F0E442",
+    "#0072B2",
+    "#D55E00",
+    "#CC79A7",
+  ]);
+});
+
+check("bars and points have their own fill; new bars under points start half-opaque", () => {
+  const fills = (options: GraphOptions) => {
+    const [bar, , , points] = figureOf("individual", table.data!, options).data as {
+      marker: { color: string | string[] };
+    }[];
+    return [
+      (bar.marker.color as string).match(/,([\d.]+)\)$/)![1],
+      (points.marker.color as string[])[0].match(/,([\d.]+)\)$/)![1],
+    ];
+  };
+  const fresh = { ...newGraphOptions("individual"), bars: true };
+  deepStrictEqual(fills(fresh), ["0.5", "1"]);
+  deepStrictEqual(fills({ ...fresh, fill: 0.2, pointFill: 0.7 }), ["0.2", "0.7"]);
+  strictEqual(newGraphOptions("grouped-bars").fill, 1);
+});
+
+check("outlines take the color of what they outline, or the one chosen", () => {
+  const data = twoColumns;
+  // Each column's bar, then its points: the traces with an outline.
+  const outlines = (options: GraphOptions) =>
+    (
+      figureOf("individual", data, options).data as {
+        marker?: { line?: { color: unknown; width: unknown } };
+      }[]
+    ).flatMap((t) => (t.marker?.line ? [t.marker.line] : []));
+  const fresh: GraphOptions = {
+    ...newGraphOptions("individual"),
+    bars: true,
+    series: { A: { color: "#CC79A7" } }, // not Okabe-Ito's first color, black
+    points: { "A#1": { outlineColor: SAME_AS_FILL }, "B#0": { outlineColor: "#808080" } },
+  };
+  const [barA, pointsA, barB, pointsB] = outlines(fresh);
+  const color = paintOf(fresh, 2).color;
+  deepStrictEqual(
+    [barA, barB].map((l) => [l.color, l.width]),
+    [
+      [color("A", 0), 1.5],
+      [color("B", 1), 1.5],
+    ],
+  );
+  deepStrictEqual(
+    [pointsA.color, pointsB.color],
+    [
+      [color("A", 0), color("A", 0)],
+      ["#808080", color("B", 1)],
+    ],
+  );
+  const black = outlines({ ...fresh, outline: 3, outlineColor: "#000000", pointOutlineColor: "#000000" });
+  deepStrictEqual([black[0].color, black[0].width], ["#000000", 3]);
+  deepStrictEqual(black[1].color, ["#000000", "#CC79A7"]); // a point's own choice wins
+  strictEqual(newGraphOptions("pie").outlineColor, "#FFFFFF"); // slices apart in white
+  // A color given to an outline of none (a volcano's) comes with a thickness, so it shows.
+  deepStrictEqual(
+    [visibleOutline(0, "#000000"), visibleOutline(0, SAME_AS_FILL), visibleOutline(2, "#000000")],
+    [1.5, undefined, undefined],
+  );
+  // A row's bars stand apart on a new graph, so their outlines never overlap.
+  const bars = figureOf("grouped-bars", grouped(), newGraphOptions("grouped-bars"));
+  strictEqual(bars.layout.bargroupgap, 0.1);
+  const xyData = { columns: ["Title", "X", "Y1", "Y2"], rows: [[null, "1", "2", "3"]] };
+  strictEqual(figureOf("xy-bar", xyData, newGraphOptions("xy-bar")).layout.bargroupgap, 0.1);
+  // A series' own marker (a mean drawn as a point) takes the points' outline color too.
+  const means = { ...newGraphOptions("mean-error"), shape: "point" as const, pointOutlineColor: "#808080" };
+  const meanTraces = figureOf("mean-error", data, means).data as {
+    marker?: { line?: { color: string } };
+  }[];
+  ok(meanTraces.some((t) => t.marker?.line?.color === "#808080"));
+  // Selected, a point shows its own color, not its half-opaque fill nor its outline.
+  const half = { ...fresh, pointFill: 0.5, pointOutlineColor: "#000000" };
+  strictEqual(drawnStyle(figureOf("individual", data, half).data, "A#0")!.color, color("A", 0));
+});
+
+check("letters: groups sharing one don't differ, “a” the highest, and only when every pair is compared", () => {
+  // A > B > C > D; A differs from C and D, B from D (Piepho's insert-absorb).
+  const letters = compactLetters(
+    ["A", "B", "C", "D"],
+    [
+      ["A", "C"],
+      ["A", "D"],
+      ["B", "D"],
+    ],
+  );
+  deepStrictEqual([...letters.values()], ["a", "ab", "bc", "c"]);
+  deepStrictEqual([...compactLetters(["A", "B"], []).values()], ["a", "a"]);
+  deepStrictEqual([...compactLetters(["A", "B"], [["B", "A"]]).values()], ["a", "b"]);
+  const pair = (a: string, b: string, p: number) => ({ key: pairKey(a, b), group1: a, group2: b, p });
+  ok(lettersFit([pair("A", "B", 0.5), pair("A", "C", 0.01), pair("B", "C", 0.2)]));
+  ok(!lettersFit([pair("B", "A", 0.5), pair("C", "A", 0.01)]), "Dunnett's: against a control alone");
+  // Drawn over each column, from the drawn centers: C (3 to 5) highest, then B, then A.
+  const fig: GraphFigure = { data: [], layout: {} };
+  addSignificance(
+    fig,
+    readTable(treatments(["A", "B", "C"])).columns,
+    "individual",
+    { ...newGraphOptions("individual"), sigDisplay: "letters" },
+    [pair("A", "B", 0.5), pair("A", "C", 0.01), pair("B", "C", 0.2)],
+  );
+  deepStrictEqual(
+    (fig.layout.annotations as { x: number; text: string }[]).map((a) => [a.x, a.text]),
+    [
+      [2, "a"],
+      [1, "ab"],
+      [0, "b"],
+    ],
+  );
+});
+
+check("100 % stacked bars: each row's segments make 100", () => {
+  const counts = writeBlock(
+    newGroupedTable(2, 1),
+    0,
+    0,
+    [
+      ["Arm 1", "3", "1"],
+      ["Arm 2", "2", "6"],
+    ],
+    "grouped",
+  );
+  const options = { ...newGraphOptions("grouped-stacked"), stackAs: "percent" as const };
+  const fig = figureOf("grouped-stacked", counts, options);
+  // Group A holds 3 and 2, B 1 and 6: in each arm, their shares.
+  deepStrictEqual(
+    (fig.data as { y: (number | null)[] }[]).map((b) => b.y),
+    [
+      [75, 25],
+      [25, 75],
+    ],
+  );
+  strictEqual((fig.layout.yaxis as { title: { text: string } }).title.text, "Percent of total");
+});
+
+check("error bars, the center line drawn with them, and lines take their own style", () => {
+  const data = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      [null, "1", "2"],
+      [null, "3", "5"],
+    ],
+  };
+  const options: GraphOptions = {
+    ...newGraphOptions("individual"),
+    series: { A: { color: "#CC79A7" } },
+    errorWidth: 3,
+    errorCaps: 0,
+    errorDirection: "above",
+  };
+  type Trace = { mode?: string; line?: { color: string; width: number }; error_y?: Record<string, unknown> };
+  const traces = figureOf("individual", data, options).data as Trace[];
+  const [center, whiskers] = traces.filter((t) => t.mode === "lines" || t.error_y);
+  deepStrictEqual(center.line, { color: "#CC79A7", width: 3 });
+  deepStrictEqual(whiskers.error_y, {
+    type: "data",
+    array: [1],
+    symmetric: false,
+    arrayminus: [0],
+    color: "#CC79A7",
+    thickness: 3,
+    width: 0,
+  });
+  // A color chosen for them all, and every series line's thickness.
+  const black = { ...options, errorColor: "#000000", lineWidth: 4 };
+  const blackTraces = figureOf("individual", data, black).data as Trace[];
+  ok(
+    blackTraces
+      .filter((t) => t.mode === "lines" || t.error_y)
+      .every((t) => (t.line?.color ?? t.error_y!.color) === "#000000"),
+  );
+  const groupedData = {
+    columns: ["Title", "A:Y1", "B:Y1"],
+    rows: [
+      [null, "1", "2"],
+      [null, "3", "4"],
+    ],
+  };
+  const lines = figureOf("grouped-lines", groupedData, black).data as Trace[];
+  deepStrictEqual(
+    lines.map((t) => t.line!.width),
+    [4, 4],
+  );
+});
+
+check("series take their own dashes and patterns, and a palette can be reversed", () => {
+  type Trace = {
+    line?: { dash: string };
+    marker?: { color: string; pattern?: Record<string, unknown> };
+    fillpattern?: { shape: string };
+  };
+  const grouped = {
+    columns: ["Title", "A:Y1", "B:Y1"],
+    rows: [
+      [null, "1", "2"],
+      [null, "3", "4"],
+    ],
+  };
+  const options: GraphOptions = {
+    ...newGraphOptions("grouped-lines"),
+    lineDash: "dot",
+    series: { B: { dash: "dash" }, A: { pattern: "diagonal" } },
+  };
+  const paint = paintOf(options, 2);
+  const lines = figureOf("grouped-lines", grouped, options).data as Trace[];
+  deepStrictEqual(
+    lines.map((t) => t.line!.dash),
+    ["dot", "dash"],
+  );
+  const [a, b] = figureOf("grouped-bars", grouped, options).data as Trace[];
+  // Its lines in its color, over a light tint of it, so they show even on a solid fill.
+  deepStrictEqual(a.marker!.pattern, {
+    shape: "/",
+    fgcolor: paint.color("A", 0),
+    bgcolor: withOpacity(paint.color("A", 0), 0.4),
+    fillmode: "replace",
+    size: 8,
+    solidity: 0.3,
+  });
+  ok(!("pattern" in b.marker!));
+  const xy = {
+    columns: ["Title", "X", "A"],
+    rows: [
+      [null, "1", "2"],
+      [null, "2", "3"],
+    ],
+  };
+  const [area] = figureOf("xy-area", xy, options).data as Trace[];
+  strictEqual(area.fillpattern!.shape, "/");
+  const column = { columns: ["Title", "A", "B"], rows: [[null, "1", "2"]] };
+  const [slices] = figureOf("pie", column, options).data as {
+    marker: { pattern: { shape: string[] } };
+  }[];
+  deepStrictEqual(slices.marker.pattern.shape, ["/", ""]);
+  // A new or reversed palette drops only the colors picked by hand.
+  deepStrictEqual(withoutColors({ A: { color: "#000000" }, B: { color: "#FFFFFF", dash: "dot" } }), {
+    B: { dash: "dot" },
+  });
+  const okabe = paletteOf(options);
+  const reversed = reversedPalette(okabe);
+  deepStrictEqual([reversed.colors[0], reversed.reversed], [okabe.colors.at(-1), true]);
+  deepStrictEqual(reversedPalette(reversed), okabe);
+  const file = fileOf();
+  file.project.nodes.g1.graphOptions.palette = reversed;
+  deepStrictEqual(read(JSON.stringify(file)).project.nodes.g1.graphOptions!.palette, reversed);
+});
+
+check("Match Another Graph… takes only what is ticked, series in order", () => {
+  const graph = (type: GraphType, table: string, series: string[], over: Partial<GraphOptions>): Matched => ({
+    type,
+    table,
+    series,
+    options: { ...newGraphOptions(type), ...over },
+  });
+  const example = graph("mean-error", "t1", ["Vehicle", "Low", "High"], {
+    pointSize: 12,
+    yMax: 100,
+    title: "Example",
+    series: { Vehicle: { color: "#000000", shape: "diamond" }, High: { color: "#FF0000" } },
+    points: { "Vehicle#0": { size: 15 } },
+  });
+  const target = graph("box-violin", "t2", ["A", "B"], { series: { A: { color: "#00FF00", dash: "dot" } } });
+  const options = matched(target, example, ["points", "colors", "styled"]);
+  // Its brackets' look, when ticked: stars or P values, with or without their ends.
+  const brackets = matched(
+    target,
+    { ...example, options: { ...example.options, sigDisplay: "pvalue", sigEnds: false } },
+    ["significance"],
+  );
+  deepStrictEqual([brackets.sigDisplay, brackets.sigEnds], ["pvalue", false]);
+  strictEqual(options.sigEnds, true); // unticked: its own
+  strictEqual(options.pointSize, 12);
+  deepStrictEqual(options.palette, example.options.palette);
+  // By order: A takes Vehicle's color, B none (Low has none); A keeps its own dash.
+  deepStrictEqual(options.series, { A: { color: "#000000", dash: "dot" } });
+  // Unticked or out of reach: ranges, titles, and points styled in another table.
+  deepStrictEqual([options.yMax, options.title, options.points], [undefined, "", undefined]);
+  ok(matched({ ...target, table: "t1" }, example, ["styled"]).points);
+  // A heatmap keeps its gradient when the example's palette is categorical.
+  const heat = graph("heatmap", "t2", [], {});
+  deepStrictEqual(matched(heat, example, ["colors"]).palette, heat.options.palette);
+  // The examples: the other graphs Helix can draw, not one from a newer Helix.
+  const child = (id: string): OutlineNode => ({ id, type: "graph", name: id, parentId: "t" });
+  const tables = [
+    { id: "t", type: "table" as const, name: "T", parentId: null, children: ["g1", "g2", "g3"].map(child) },
+  ];
+  const nodes = {
+    g1: { ...child("g1"), graphType: "box-violin" },
+    g2: { ...child("g2"), graphType: "mean-error" },
+    g3: { ...child("g3"), graphType: "sankey" as GraphType }, // from a newer Helix
+  } as Record<string, ProjectNode>;
+  deepStrictEqual(examplesFor("g1", tables, nodes), [{ table: "T", graphs: [child("g2")] }]);
+});
+
+check("a column graph's bars stand at their column, even with one-way error bars", () => {
+  const table = {
+    columns: ["Title", "A", "B", "C"],
+    rows: [
+      [null, "1", "2", "3"],
+      [null, "2", "3", "4"],
+    ],
+  };
+  for (const errorDirection of ["above", "both"] as const) {
+    const options: GraphOptions = { ...newGraphOptions("mean-error"), errorDirection };
+    const { data } = figureOf("mean-error", table, options);
+    // One offset group for every bar (and its caps' twin): Plotly sets none aside.
+    deepStrictEqual(
+      new Set(withCaps(data, options).map((t) => (t as { offsetgroup?: string }).offsetgroup)),
+      new Set(["column"]),
+    );
+  }
+});
+
+check("error bars that go one way have no foot: their caps are at their tips alone", () => {
+  type Trace = {
+    type: string;
+    y: number[];
+    offsetgroup?: string;
+    mode?: string;
+    error_y?: { array: number[]; width: number };
+  };
+  const grouped = { columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"], rows: [[null, "1", "3", "2", "6"]] };
+  const above: GraphOptions = { ...newGraphOptions("grouped-bars"), errorDirection: "above", errorCaps: 8 };
+  const built = figureOf("grouped-bars", grouped, above).data;
+  const [barA, capA, barB] = withCaps(built, above) as Trace[];
+  strictEqual(barA.error_y!.width, 0); // the stem alone
+  deepStrictEqual(
+    [capA.type, capA.offsetgroup, barA.offsetgroup, capA.y, capA.error_y!.array, capA.error_y!.width],
+    ["bar", "0", "0", [3], [0], 8],
+  );
+  strictEqual(barB.offsetgroup, "1");
+  // Points' error bars get a twin of points; error bars both ways keep their caps.
+  const points = { ...newGraphOptions("grouped-lines"), errorDirection: "above" as const };
+  const [, twin] = withCaps(figureOf("grouped-lines", grouped, points).data, points) as Trace[];
+  strictEqual(twin.mode, "markers");
+  const both = newGraphOptions("grouped-bars");
+  const plain = figureOf("grouped-bars", grouped, both).data;
+  deepStrictEqual(withCaps(plain, both), plain);
+  strictEqual((plain[0] as Trace).error_y!.width, 6);
+});
+
+check("a series' shape wins over the graph's, on every point it draws", () => {
+  const options: GraphOptions = {
+    ...newGraphOptions("individual"),
+    pointShape: "diamond",
+    series: { B: { shape: "square" } },
+  };
+  const traces = figureOf("individual", twoColumns, options).data as {
+    marker?: { symbol?: string[] };
+  }[];
+  deepStrictEqual(traces.map((t) => t.marker?.symbol?.[0]).filter(Boolean), ["diamond", "square"]);
+});
+
+check("a box's points are drawn over it, each with its own color", () => {
+  const options: GraphOptions = { ...newGraphOptions("box-violin"), showPoints: true };
+  const data = {
+    columns: ["Title", "A"],
+    rows: [
+      [null, "1"],
+      [null, "3"],
+    ],
+  };
+  options.points = { "A#0": { color: NAMED_COLORS.green } };
+  const [box, points] = figureOf("box-violin", data, options).data as {
+    type: string;
+    boxpoints?: boolean;
+    marker?: { line: { color: string[] } };
+  }[];
+  deepStrictEqual([box.type, box.boxpoints, points.type], ["box", false, "scatter"]);
+  strictEqual(points.marker!.line.color[0], NAMED_COLORS.green);
+});
+
+check("a point's own color, size, shape, fill and outline reach its marker", () => {
+  const options: GraphOptions = {
+    ...newGraphOptions("individual"),
+    pointFill: 0.5,
+    points: { "A#1": { color: "#000000", size: 12, shape: "triangle-up", fill: 0.3, outline: 3 } },
+  };
+  const data = {
+    columns: ["Title", "A"],
+    rows: [
+      [null, "1"],
+      [null, "3"],
+    ],
+  };
+  const traces = figureOf("individual", data, options).data;
+  const m = (
+    traces as {
+      marker?: { color: string[]; size: number[]; symbol: string[]; line: { color: string[]; width: number[] } };
+    }[]
+  ).find((t) => Array.isArray(t.marker?.size))!.marker!;
+  deepStrictEqual(
+    [m.size, m.symbol, m.line.width, m.line.color[1]],
+    [[7, 12], ["circle", "triangle-up"], [1.5, 3], "#000000"],
+  );
+  deepStrictEqual(
+    [m.color[1], drawnStyle(traces, "A#0")!.fill, drawnStyle(traces, "A#1")!.fill],
+    ["rgba(0,0,0,0.3)", 0.5, 0.3],
+  );
+  // In the file, a fill is brought within 0 to 1.
+  const file = fileOf();
+  file.project.nodes.g1.graphOptions.points = { "Y1#0": { fill: 0 }, "Y1#1": { fill: 1.5 } };
+  deepStrictEqual(read(JSON.stringify(file)).project.nodes.g1.graphOptions!.points, {
+    "Y1#0": { fill: 0 },
+    "Y1#1": { fill: 1 },
+  });
+});
+
+check("a Mean & error line takes the graph's dashes", () => {
+  const options: GraphOptions = { ...newGraphOptions("mean-error"), shape: "line", lineDash: "dot" };
+  const [line] = figureOf("mean-error", twoColumns, options).data as {
+    line: { dash: string };
+  }[];
+  strictEqual(line.line.dash, "dot");
+});
+
+check("a survival curve runs on to the last subject followed", () => {
+  const options = newGraphOptions("survival");
+  // Deaths at 1 and 2, then one subject censored at 5.
+  const data = {
+    columns: ["Title", "X", "A"],
+    rows: [
+      [null, "1", "1"],
+      [null, "2", "1"],
+      [null, "5", "0"],
+    ],
+  };
+  const [curve] = figureOf("survival", data, options).data as {
+    x: number[];
+    y: number[];
+  }[];
+  // The last step, at the level of the last death.
+  deepStrictEqual([curve.x.slice(-2), curve.y.at(-1)], [[2, 5], curve.y.at(-2)]);
+});
+
+check("texts moved by hand stay where they were dropped", () => {
+  // What Plotly reports of a move: the legend, a color legend, a named text; a
+  // significance label has no name, so it isn't one.
+  deepStrictEqual(movedText({ "legend.x": 0.8, "legend.y": 0.1 }, []), { name: "legend", at: { x: 0.8, y: 0.1 } });
+  deepStrictEqual(movedText({ "colorbar.x": 0.7, "colorbar.y": 0.3 }, []), { name: "legend", at: { x: 0.7, y: 0.3 } });
+  deepStrictEqual(movedText({ "annotations[1].ax": 40, "annotations[1].ay": -20 }, ["note", "A#1"]), {
+    name: "A#1",
+    at: { x: 40, y: -20 },
+  });
+  strictEqual(movedText({ "annotations[0].ax": 5, "annotations[0].ay": 5 }, [undefined]), null);
+  // Kept to 6 figures, finer than a pixel: a file holds 0.136429, not 0.13642857142857143.
+  deepStrictEqual(movedText({ "legend.x": 0.13642857142857143, "legend.y": 0.5 }, [])!.at, { x: 0.136429, y: 0.5 });
+  // Drawn there: the legend, a heatmap's color legend, the note, a point's or a gene's name.
+  const xy = { columns: ["Title", "X", "Y1", "Y2"], rows: [[null, "1", "2", "3"]] };
+  const moved: GraphOptions = { ...newGraphOptions("xy-scatter"), legend: { x: 0.5, y: 0.2 }, note: { x: 30, y: 40 } };
+  deepStrictEqual(figureOf("xy-scatter", xy, moved).layout.legend, {
+    x: 0.5,
+    y: 0.2,
+    xanchor: "left",
+  });
+  const heat = GRAPHS.heatmap.build(readTable(xy).numeric, moved, paintOf(moved, 0)).data[0] as { colorbar?: object };
+  deepStrictEqual(heat.colorbar, { exponentformat: "none", x: 0.5, y: 0.2 });
+  const fig: GraphFigure = { data: [], layout: {} };
+  addNote(fig, "Y = X", moved);
+  const [note] = fig.layout.annotations as { name: string; ax: number; ay: number }[];
+  deepStrictEqual([note.name, note.ax, note.ay], ["note", 30, 40]);
+  const labelled: GraphOptions = {
+    ...newGraphOptions("individual"),
+    points: { "A#0": { label: true, labelOffset: { x: -25, y: 15 } }, "A#1": { label: true } },
+  };
+  const data = {
+    columns: ["Title", "A"],
+    rows: [
+      ["Mouse 1", "1"],
+      [null, "3"],
+    ],
+  };
+  const names = pointLabels(figureOf("individual", data, labelled).data, labelled.points, ["Mouse 1"], 13);
+  deepStrictEqual(
+    names.map((n) => [n.name, n.ax, n.ay]),
+    [
+      ["A#0", -25, 15],
+      ["A#1", names[1].ax, 0],
+    ],
+  );
+  ok(names[1].ax > 0); // right of its point
+  const gene = { ...volcanoOptions, volcanoLabelCount: 5, points: { "#2": { labelOffset: { x: -30, y: 10 } } } };
+  const geneNames = figureOf("volcano", genes, gene).layout.annotations as {
+    name: string;
+    ax: number;
+    ay: number;
+  }[];
+  deepStrictEqual(
+    geneNames.map((n) => [n.name, n.ax, n.ay]),
+    [["#2", -30, 10]],
+  );
+  // Read back from a file; a place that isn't two numbers is left out.
+  const file = fileOf();
+  Object.assign(file.project.nodes.g1.graphOptions, { legend: { x: 0.9, y: 0.4 }, note: { x: "far" } });
+  file.project.nodes.g1.graphOptions.points = { "Y1#0": { labelOffset: { x: 12, y: -8 } } };
+  const o = read(JSON.stringify(file)).project.nodes.g1.graphOptions!;
+  deepStrictEqual(
+    [o.legend, o.note, o.points],
+    [{ x: 0.9, y: 0.4 }, undefined, { "Y1#0": { labelOffset: { x: 12, y: -8 } } }],
+  );
+});
+
+check(
+  "a significance bracket moved by hand stays there, follows renames, is read safely, with or without its ends",
+  () => {
+    const key = pairKey("A", "B");
+    const draw = (sigShifts?: Record<string, number>, sigEnds = true) => {
+      const fig: GraphFigure = { data: [], layout: {} };
+      const options = { ...newGraphOptions("individual"), sigPairs: [key], sigShifts, sigEnds };
+      addSignificance(fig, readTable(treatments(["A", "B"])).columns, "individual", options, [
+        { key, group1: "A", group2: "B", p: 0.01 },
+      ]);
+      const [bar] = fig.layout.shapes as { y0: number; name: string }[];
+      const [label] = fig.layout.annotations as { y: number; name: string; unit: number }[];
+      return { bar, label, lines: (fig.layout.shapes as unknown[]).length };
+    };
+    const still = draw();
+    const moved = draw({ [key]: 2 });
+    // Two of the brackets' steps up, on a linear axis as on a log one.
+    const step = still.label.unit;
+    deepStrictEqual([moved.bar.y0 - still.bar.y0, moved.label.y - still.label.y], [2 * step, 2 * step]);
+    strictEqual(moved.bar.name, moved.label.name); // picked by either, moved together
+    deepStrictEqual([still.lines, draw(undefined, false).lines], [3, 1]); // its ends, or its bar alone
+    // In the file: numbers by key, the rest left out; a renamed group carries it.
+    const file = fileOf();
+    file.project.nodes.g1.graphOptions.sigShifts = { [key]: 1.5, other: "up" };
+    const node = read(JSON.stringify(file)).project.nodes.g1;
+    deepStrictEqual(node.graphOptions!.sigShifts, { [key]: 1.5 });
+    deepStrictEqual(followTable(node, { renamed: { A: "Control" } }, []).graphOptions!.sigShifts, {
+      [pairKey("Control", "B")]: 1.5,
+    });
+  },
+);

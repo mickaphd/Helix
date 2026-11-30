@@ -14,8 +14,6 @@ import { confirmDelete } from "../../native";
 import { TABLES } from ".";
 import { transformSentence } from "../../lib/transform";
 
-// ── View ───────────────────────────────────────────────────────────────
-
 export function TableView({ node }: { node: ProjectNode }) {
   const data = node.data!;
   const { updateTable } = useProjectActions();
@@ -24,9 +22,8 @@ export function TableView({ node }: { node: ProjectNode }) {
     if (next !== data) updateTable(node.id, next, label, move);
   };
   const { setLayout } = useLayout();
-  const tag = TABLES[node.tableType ?? "column"].label;
-
   const type = node.tableType ?? "column";
+  const tag = TABLES[type].label;
   // A table computed from another says from which and how; its grid can't be typed in.
   if (node.transform) {
     const from = tables.find((t) => t.id === node.transform!.from)?.name ?? "";

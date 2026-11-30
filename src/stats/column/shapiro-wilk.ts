@@ -4,11 +4,12 @@
 // identical) gets no result, and the notes say so. Here a small P is bad news: it says
 // the data depart from the distribution.
 import type { AnalysisOutcome, Column, NormalityRow } from "../types";
-import { describe, rVec } from "./base";
+import { dataGroups, describe, rVec } from "./base";
 import { evalNamedVector } from "../webr";
 
-/** Whether a test's P says the data are consistent with the distribution (none: not tested). */
-const passes = (p: number | null) => (p == null ? null : p > 0.05);
+/** Whether a test's P says the data are consistent with the distribution (none: not tested):
+ *  a departure is P < 0.05, as everywhere. */
+const passes = (p: number | null) => (p == null ? null : p >= 0.05);
 
 const quoted = (rows: NormalityRow[]) => rows.map((r) => `“${r.group}”`).join(", ");
 
@@ -30,7 +31,7 @@ function conclusion(rows: NormalityRow[]): string {
 }
 
 export async function runNormality(columns: Column[]): Promise<AnalysisOutcome> {
-  const groups = columns.filter((c) => c.values.length > 0);
+  const groups = dataGroups(columns);
   if (groups.length < 1) return { error: "This needs at least 1 column containing numeric data." };
   const v = await evalNamedVector(
     `f<-function(x){if(length(x)<3||length(x)>5000||min(x)==max(x))return(c(NA,NA));s<-shapiro.test(x);c(unname(s$statistic),s$p.value)}\n` +
@@ -54,7 +55,7 @@ export async function runNormality(columns: Column[]): Promise<AnalysisOutcome> 
     groups: (await describe(groups)).groups,
     normality,
     notes:
-      "Each data set is tested alone. P > 0.05: consistent with the distribution; P < 0.05: a significant " +
+      "Each data set is tested alone. P ≥ 0.05: consistent with the distribution; P < 0.05: a significant " +
       "departure from it. Lognormality is the same test on the logarithms, for data sets whose values are all " +
       "above 0. With few values the test seldom detects a departure, so passing it is not proof." +
       (untested.length

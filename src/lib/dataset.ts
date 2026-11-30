@@ -99,12 +99,16 @@ export function xyPoints(x: Column, set: DataSet): { x: number[]; y: number[]; r
   };
 }
 
+/** The numbers `columns` hold at row `r` (a data set's replicates there). */
+export const valuesAt = (columns: Column[], r: number) =>
+  columns.flatMap((c) => (c.byRow[r] == null ? [] : [c.byRow[r]!]));
+
 /** A data set's values at each X (the rows where X and a replicate hold a number). */
 export function xyRows(x: Column, set: DataSet): { x: number[]; values: number[][]; rows: number[] } {
   const rows = x.rows.filter((r) => set.columns.some((c) => c.byRow[r] != null));
   return {
     x: rows.map((r) => x.byRow[r]!),
-    values: rows.map((r) => set.columns.flatMap((c) => (c.byRow[r] == null ? [] : [c.byRow[r]!]))),
+    values: rows.map((r) => valuesAt(set.columns, r)),
     rows,
   };
 }

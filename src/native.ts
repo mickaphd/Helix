@@ -85,7 +85,7 @@ export const writeMyPalettes = (text: string) => invoke("write_my_palettes", { t
 
 // ── R engine ───────────────────────────────────────────────────────────
 // One R for the whole app, in the hidden "engine" window. The native shell
-// passes each request there and its answer back (see main.rs, `REngine`).
+// passes each request there and its answer back (see r_engine.rs, `REngine`).
 
 /** From a project window: runs R code in the engine. */
 export function evalR(code: string): Promise<RVector> {
@@ -178,14 +178,21 @@ export function setTheme(theme: Theme) {
 
 // ── Projects ───────────────────────────────────────────────────────────
 // Each project has its own window. The shell knows which window holds which
-// file, so it decides where a project opens (see main.rs, `Projects`).
+// file, so it decides where a project opens (see projects.rs, `Projects`).
 
 /** A project file for a window to open; `untitled`: as a new document, like the sample. */
 type Opening = { path: string; untitled: boolean };
 
+/** Why projects didn't open: a file that is gone (moved or deleted since), or a window that
+ *  couldn't be made. */
+export type OpenFailure = { kind: "gone"; path: string } | { kind: "failed"; message: string };
+
 /** Opens projects: in their window if they're open, in this one if it's blank, else in new
- *  ones. Rejects with the path of a file that is gone, and opens nothing. */
+ *  ones. Rejects with an `OpenFailure`; a file gone opens nothing. */
 export const openProjects = (paths: string[]) => invoke("open_projects", { paths });
+
+/** True for the first window that asks in this launch: the one that checks for updates. */
+export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check") : Promise.resolve(false));
 
 /** The sample project, which ships inside the app, as a new document. */
 export const openSample = () => invoke("open_sample");
@@ -279,7 +286,7 @@ export async function popupMenu(items: PopupItem[]) {
   if (!isNative) return;
   const images: Image[] = [];
   // Each picture becomes an image the menu can show, freed once it has closed; in a menu
-  // of pictures alone (as main.rs tells them: no text; separators aside), centered.
+  // of pictures alone (as macos.rs tells them: no text; separators aside), centered.
   const withImages = async (list: PopupItem[]): Promise<MenuItems> => {
     const picture = (item: PopupItem) => item.text === "" && "icon" in item && isPicture(item.icon);
     const alone = list.every((item) => !("text" in item) || picture(item));

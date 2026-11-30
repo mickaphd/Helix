@@ -1,3 +1,7 @@
+// The project in a window: its tables, analyses and graphs (`nodes`), their order in the
+// sidebar, the item shown, and project-wide Undo (the content before each change). A pure
+// reducer (`reducer`, driven directly by the tests) and three contexts, so a part redraws only
+// with what it reads: the whole project, its actions (which never change), or the outline.
 import * as React from "react";
 
 import {

@@ -17,7 +17,7 @@ export interface TableMove {
 
 // The params and options holding names (a name, or a list of names); the pairs chosen
 // (`compared`, `sigPairs`) hold two each.
-const PARAM_NAMES = [
+export const PARAM_NAMES = [
   "x",
   "y",
   "ys",
@@ -30,7 +30,9 @@ const PARAM_NAMES = [
   "sets",
 ] as const;
 // prettier-ignore
-const OPTION_NAMES = ["xVariable", "yVariable", "volcanoX", "volcanoY", "volcanoLabel", "volcanoGroupA", "volcanoGroupB", "sets"] as const;
+const OPTION_NAMES = [
+  "xVariable", "yVariable", "volcanoX", "volcanoY", "volcanoLabel", "volcanoGroupA", "volcanoGroupB", "sets",
+] as const;
 
 /** `node` following a table edit's `move`; `columns`: the table's columns after it (a
  *  point in a column that is gone loses its style). */
@@ -57,6 +59,8 @@ export function followTable(node: ProjectNode, { renamed = {}, rows }: TableMove
   if (node.graphOptions) {
     const options = withNames<GraphOptions>(node.graphOptions, OPTION_NAMES);
     options.sigPairs = options.sigPairs?.map(renamePair);
+    if (options.sigShifts)
+      options.sigShifts = Object.fromEntries(Object.entries(options.sigShifts).map(([k, v]) => [renamePair(k), v]));
     if (options.series) options.series = Object.fromEntries(Object.entries(options.series).map(([k, v]) => [to(k), v]));
     if (options.points) options.points = movePoints(options.points, to, rows, columns);
     return { ...node, graphOptions: options };

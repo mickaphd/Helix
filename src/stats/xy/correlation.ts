@@ -3,7 +3,7 @@
 // runner (not ColumnTestSpec) since each mode's result shape differs (a per-Y
 // list, a single scalar pair, or a matrix).
 import type { AnalysisOutcome, Column, CorrelationRow, XYCorrelationParams } from "../types";
-import { dataGroups, describe, identical, pRow, rVec } from "../column/base";
+import { asGroup, dataGroups, describe, identical, pRow, rVec } from "../column/base";
 import { pairUp, splitXY, xyPoints, xyProblem } from "../../lib/dataset";
 import { evalNamedVector } from "../webr";
 import { runCorrelationMatrix } from "../multiple/correlation-matrix";
@@ -111,10 +111,7 @@ export async function runXYCorrelation(
     low: computed.has(i) ? (v[`lo_${i}`] ?? null) : null,
     high: computed.has(i) ? (v[`hi_${i}`] ?? null) : null,
   }));
-  const { groups: described } = await describe([
-    xCol,
-    ...yCols.map((y) => ({ name: y.name, values: y.columns.flatMap((c) => c.values) })),
-  ]);
+  const { groups: described } = await describe([xCol, ...yCols.map(asGroup)]);
   return {
     testType: "correlation",
     subtitle: `${methodLabel} correlation`,

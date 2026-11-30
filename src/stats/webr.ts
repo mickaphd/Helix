@@ -35,7 +35,7 @@ export function startR(baseUrl = "/webr/", packages?: string): Promise<WebR> {
   }));
 }
 
-/** Installs package `name`, after those it depends on, the first time it is asked for. */
+/** Mounts package `name`, after those it depends on, the first time it is asked for. */
 function install(webR: WebR, name: string): Promise<void> {
   let done = installed.get(name);
   if (!done) {

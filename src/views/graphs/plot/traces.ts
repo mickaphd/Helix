@@ -1,0 +1,188 @@
+// What graphs draw of their data, shared: centers and error bars (with caps that go one
+// way), boxes and their whiskers, points spread out, and sharp shapes for export.
+import type { GraphOptions } from "../../../store/types";
+import { xyPoints, xyRows, type Column, type DataSet } from "../../../lib/dataset";
+import { pointKeyOf } from "../../../lib/columns";
+import { boxOf, maxOf, mean, median, minOf, sd, sem } from "../../../lib/summary";
+import { tCrit95 } from "../../../lib/student-t";
+import { seriesPoints, type Paint } from "./paint";
+
+/** A trace as `withCaps` reads it. */
+interface ErrorTrace {
+  type: string;
+  x: (number | string | null)[];
+  y: (number | string | null)[];
+  orientation?: string;
+  width?: number;
+  offsetgroup?: string;
+  error_x?: { array: number[]; color: string; thickness: number };
+  error_y?: { array: number[]; color: string; thickness: number };
+}
+
+/** The traces as an exported image draws them: WebGL ones (the volcano's genes, fast on
+ *  screen) as plain shapes, sharp at any resolution and true vectors in an SVG. */
+export function vectorTraces(data: unknown[]): unknown[] {
+  return data.map((trace) =>
+    (trace as { type?: string }).type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace,
+  );
+}
+
+/** A column's bar (its own trace, at its own x): every one in the same `offsetgroup`, so
+ *  Plotly draws each at its x instead of setting them side by side (with their caps'
+ *  twins, which share it). */
+export const COLUMN_BAR = { type: "bar", width: 0.6, offsetgroup: "column" } as const;
+
+/** The caps of error bars that go one way only: Plotly caps both ends, so those bars
+ *  have none, and each such trace gets an invisible twin whose zero-long error bars, at
+ *  their tips, are the caps. A bar's twin shares its place (`offsetgroup`). */
+export function withCaps(data: unknown[], options: GraphOptions): unknown[] {
+  if (options.errorDirection !== "above" || !options.errorCaps) return data;
+  return (data as ErrorTrace[]).flatMap((trace, i) => {
+    const key = trace.error_y ? "error_y" : trace.error_x ? "error_x" : null;
+    if (!key) return [trace];
+    const { array, color, thickness } = trace[key]!;
+    const along = key === "error_y" ? "y" : "x";
+    const tips = trace[along].map((v, j) => (typeof v === "number" ? v + array[j] : null));
+    const bar = trace.type === "bar";
+    const group = trace.offsetgroup ?? String(i);
+    const twin = {
+      type: trace.type,
+      orientation: trace.orientation,
+      x: trace.x,
+      y: trace.y,
+      [along]: tips,
+      width: trace.width,
+      ...(bar ? { offsetgroup: group } : { mode: "markers" }),
+      marker: { color: "rgba(0,0,0,0)" },
+      [key]: { type: "data", array: tips.map(() => 0), color, thickness, width: options.errorCaps },
+      hoverinfo: "skip",
+      showlegend: false,
+    };
+    return [bar ? { ...trace, offsetgroup: group } : trace, twin];
+  });
+}
+
+/** Smallest and largest value (a loop, safe for any number of points). */
+export const extent = (v: number[]): [number, number] => [minOf(v), maxOf(v)];
+
+/** The center of values a graph draws: their mean or their median. */
+export const centerOf = (v: number[], center: GraphOptions["center"]) => (center === "median" ? median(v) : mean(v));
+
+/** Center value per column (mean or median). */
+export const centers = (cols: Column[], center: GraphOptions["center"]) => cols.map((c) => centerOf(c.values, center));
+
+/** A curve under the points (a fit, a regression's line or band's edge), never picked. */
+export const curveTrace = (x: number[], y: number[], line: object) => ({
+  type: "scatter",
+  mode: "lines",
+  x,
+  y,
+  line,
+  hoverinfo: "skip",
+  showlegend: false,
+});
+
+/** The error of `v`: its SD, its SEM, or the half-width of its mean's 95% CI (t × SEM). */
+export const errorOf = (v: number[], kind: GraphOptions["error"]) =>
+  kind === "sem" ? sem(v) : kind === "ci" ? (v.length < 2 ? 0 : tCrit95(v.length - 1) * sem(v)) : sd(v);
+
+/** A Y data set of an XY graph, as drawn: each value where X has one, keyed so it can be
+ *  picked and styled; or, for replicates shown as their center (`xyReplicates`), each X's
+ *  center (mean or median) and its error (none when error bars are off). */
+export function xyDrawn(
+  x: Column,
+  set: DataSet,
+  options: GraphOptions,
+): { x: number[]; y: number[]; keys?: string[]; errors?: number[] } {
+  if (set.columns.length === 1 || options.xyReplicates === "each") {
+    const points = xyPoints(x, set);
+    return { x: points.x, y: points.y, keys: points.rows.map((r, i) => pointKeyOf(points.columns[i], r)) };
+  }
+  const rows = xyRows(x, set);
+  return {
+    x: rows.x,
+    y: rows.values.map((v) => centerOf(v, options.center)),
+    ...(options.error === "none"
+      ? {}
+      : { errors: rows.values.map((v) => (v.length < 2 ? 0 : errorOf(v, options.error))) }),
+  };
+}
+
+/** Boxes at `x`, one per list of values, as Helix computes them (`boxOf`: the quartiles of
+ *  Descriptive statistics, the graph's whiskers): Plotly only draws them. */
+export function boxTrace(x: number[], values: number[][], whiskers: GraphOptions["whiskers"]) {
+  const boxes = values.map((v) => boxOf(v, whiskers));
+  const field = (k: keyof (typeof boxes)[number]) => boxes.map((b) => b[k]);
+  return {
+    x,
+    q1: field("q1"),
+    median: field("median"),
+    q3: field("q3"),
+    lowerfence: field("lowerfence"),
+    upperfence: field("upperfence"),
+  };
+}
+
+/** The values beyond a box's Tukey whiskers, drawn one by one at its center `at`, each
+ *  styled as a point of its series (`keys`: each value's point); none, nothing. */
+export function beyondWhiskers(
+  paint: Paint,
+  series: string,
+  index: number,
+  at: number,
+  values: number[],
+  keys: string[],
+) {
+  const { lowerfence, upperfence } = boxOf(values, "tukey");
+  const out = values.flatMap((v, k) => (v < lowerfence || v > upperfence ? [k] : []));
+  return out.length
+    ? [
+        {
+          type: "scatter",
+          mode: "markers",
+          x: out.map(() => at),
+          y: out.map((k) => values[k]),
+          ...seriesPoints(
+            paint,
+            series,
+            index,
+            out.map((k) => keys[k]),
+          ),
+          hoverinfo: "y",
+          showlegend: false,
+        },
+      ]
+    : [];
+}
+
+/** Whether a box graph draws points with these options: all of them, or the values beyond
+ *  Tukey's whiskers. */
+export const boxPoints = (options: GraphOptions) =>
+  options.showPoints || (options.kind === "box" && options.whiskers === "tukey");
+
+/** Error magnitude per column (SD, SEM or 95% CI), or null when error is off. */
+export const errors = (cols: Column[], kind: GraphOptions["error"]) =>
+  kind === "none" ? null : cols.map((c) => errorOf(c.values, kind));
+
+/** Deterministic jitter in [-0.15, 0.15] so points don't jump on option changes. */
+export const jitter = (col: number, i: number) => {
+  const s = Math.sin(col * 131.7 + i * 977.3) * 43758.5453;
+  return (s - Math.floor(s) - 0.5) * 0.3;
+};
+
+/** A column's individual points at its place `i` on the axis, jittered, each styled. */
+export function columnPoints(paint: Paint, c: Column, i: number) {
+  return {
+    type: "scatter",
+    mode: "markers",
+    x: c.values.map((_, vi) => i + jitter(i, vi)),
+    y: c.values,
+    ...seriesPoints(
+      paint,
+      c.name,
+      i,
+      c.rows.map((r) => pointKeyOf(c.name, r)),
+    ),
+    hoverinfo: "y",
+  };
+}

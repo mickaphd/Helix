@@ -3615,7 +3615,7 @@
    },
    {
     "ok": true,
-    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.505) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.5054) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
    }
   ]
  },
@@ -4269,7 +4269,7 @@
    },
    {
     "ok": true,
-    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.505) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.5054) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
    }
   ]
  },
@@ -4384,7 +4384,7 @@
    },
    {
     "ok": true,
-    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.505) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.5054) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
    }
   ]
  },
@@ -4457,7 +4457,7 @@
     "logP": 0.8313112245
    }
   ],
-  "notes": "Each data set is tested alone. P > 0.05: consistent with the distribution; P < 0.05: a significant departure from it. Lognormality is the same test on the logarithms, for data sets whose values are all above 0. With few values the test seldom detects a departure, so passing it is not proof.",
+  "notes": "Each data set is tested alone. P ≥ 0.05: consistent with the distribution; P < 0.05: a significant departure from it. Lognormality is the same test on the logarithms, for data sets whose values are all above 0. With few values the test seldom detects a departure, so passing it is not proof.",
   "analyzed": {
    "sets": [
     {
@@ -17044,7 +17044,7 @@
    }
   ],
   "groups": [],
-  "notes": "Contingency table 5 × 2, N = 32574. Chi-square test for trend: do the shares of “Present” rise or fall down the rows, in their order? Warning: some expected counts are below 5, so the chi-square approximation may be unreliable — consider combining categories.",
+  "notes": "Contingency table 5 × 2, N = 32574. Chi-square test for trend: do the shares of “Present” rise or fall down the rows, in their order?",
   "analyzed": {
    "sets": [
     {
@@ -17089,7 +17089,7 @@
    }
   ],
   "groups": [],
-  "notes": "Contingency table 5 × 2, N = 32574. Pearson's chi-square test. Warning: some expected counts are below 5, so the chi-square approximation may be unreliable — consider combining categories.",
+  "notes": "Contingency table 5 × 2, N = 32574. Pearson's chi-square test.",
   "analyzed": {
    "sets": [
     {
@@ -18340,7 +18340,7 @@
     "logP": null
    }
   ],
-  "notes": "Each data set is tested alone. P > 0.05: consistent with the distribution; P < 0.05: a significant departure from it. Lognormality is the same test on the logarithms, for data sets whose values are all above 0. With few values the test seldom detects a departure, so passing it is not proof. Not tested (the test needs 3 to 5000 values that aren't all identical): “B”, “C”.",
+  "notes": "Each data set is tested alone. P ≥ 0.05: consistent with the distribution; P < 0.05: a significant departure from it. Lognormality is the same test on the logarithms, for data sets whose values are all above 0. With few values the test seldom detects a departure, so passing it is not proof. Not tested (the test needs 3 to 5000 values that aren't all identical): “B”, “C”.",
   "analyzed": {
    "sets": [
     {
@@ -27608,11 +27608,11 @@
      "#4"
     ],
     "text": [
-     "TP53<br>Log2 FC: 2.5<br>-log10(P): 4.00",
-     "MYC<br>Log2 FC: -1.8<br>-log10(P): 2.70",
-     "GAPDH<br>Log2 FC: 0.1<br>-log10(P): 0.10",
-     "EGFR<br>Log2 FC: 1.2<br>-log10(P): 1.52",
-     "ACTB<br>Log2 FC: -0.3<br>-log10(P): 0.30"
+     "TP53<br>Log2 FC: 2.5<br>-log10(P): 4",
+     "MYC<br>Log2 FC: -1.8<br>-log10(P): 2.699",
+     "GAPDH<br>Log2 FC: 0.1<br>-log10(P): 0.09691",
+     "EGFR<br>Log2 FC: 1.2<br>-log10(P): 1.523",
+     "ACTB<br>Log2 FC: -0.3<br>-log10(P): 0.301"
     ],
     "hoverinfo": "text",
     "showlegend": false
@@ -27841,11 +27841,11 @@
      "#4"
     ],
     "text": [
-     "TP53<br>Log2 FC: 2.5<br>-log10(P): 4.00",
-     "MYC<br>Log2 FC: -1.8<br>-log10(P): 2.70",
-     "GAPDH<br>Log2 FC: 0.1<br>-log10(P): 0.10",
-     "EGFR<br>Log2 FC: 1.2<br>-log10(P): 1.52",
-     "ACTB<br>Log2 FC: -0.3<br>-log10(P): 0.30"
+     "TP53<br>Log2 FC: 2.5<br>-log10(P): 4",
+     "MYC<br>Log2 FC: -1.8<br>-log10(P): 2.699",
+     "GAPDH<br>Log2 FC: 0.1<br>-log10(P): 0.09691",
+     "EGFR<br>Log2 FC: 1.2<br>-log10(P): 1.523",
+     "ACTB<br>Log2 FC: -0.3<br>-log10(P): 0.301"
     ],
     "hoverinfo": "text",
     "showlegend": false
@@ -28074,11 +28074,11 @@
      "#4"
     ],
     "text": [
-     "TP53<br>Log2 FC: 2.5<br>-log10 P: 4.00",
-     "MYC<br>Log2 FC: -1.8<br>-log10 P: 2.70",
-     "GAPDH<br>Log2 FC: 0.1<br>-log10 P: 0.10",
-     "EGFR<br>Log2 FC: 1.2<br>-log10 P: 1.52",
-     "ACTB<br>Log2 FC: -0.3<br>-log10 P: 0.30"
+     "TP53<br>Log2 FC: 2.5<br>-log10 P: 4",
+     "MYC<br>Log2 FC: -1.8<br>-log10 P: 2.699",
+     "GAPDH<br>Log2 FC: 0.1<br>-log10 P: 0.09691",
+     "EGFR<br>Log2 FC: 1.2<br>-log10 P: 1.523",
+     "ACTB<br>Log2 FC: -0.3<br>-log10 P: 0.301"
     ],
     "hoverinfo": "text",
     "showlegend": false

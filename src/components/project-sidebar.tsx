@@ -1,12 +1,16 @@
+// The sidebar: the project's tables, each with its analyses and graphs, as the Finder lists
+// files: picked, renamed in place, folded, tagged, reordered by dragging, and the keyboard's
+// once clicked (↑↓, ←→, Return).
 import * as React from "react";
 import { ChartLineIcon, GridNineIcon, PlusCircleIcon, SidebarSimpleIcon, SigmaIcon } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
+import { trackPointer } from "../ui/pointer";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
 import { useOutline, useProjectActions, type OutlineNode } from "../store/use-project-store";
 import { removeWithConfirm } from "../store/use-document";
 import { NODE_NAMES, TAG_COLORS, type TagColor } from "../store/types";
-import { colorDot } from "../views/graphs/style-menus";
+import { colorDot } from "../views/graphs/panel/style-menus";
 import { titleCase } from "../lib/format";
 import { clampWidth, SIDEBAR_WIDTH, useLayout } from "../store/use-layout";
 
@@ -86,6 +90,7 @@ export function ProjectSidebar() {
 
   function endDrag() {
     cleanupRef.current?.();
+    cleanupRef.current = null;
     dragInfo.current = null;
     setTarget(null);
     setDraggingId(null);
@@ -128,15 +133,7 @@ export function ProjectSidebar() {
       dragInfo.current = { kind, id, parentId };
       setDraggingId(id);
       document.body.style.cursor = "grabbing";
-      window.addEventListener("pointermove", onPointerMove);
-      window.addEventListener("pointerup", onPointerUp);
-      window.addEventListener("pointercancel", endDrag);
-      cleanupRef.current = () => {
-        window.removeEventListener("pointermove", onPointerMove);
-        window.removeEventListener("pointerup", onPointerUp);
-        window.removeEventListener("pointercancel", endDrag);
-        cleanupRef.current = null;
-      };
+      cleanupRef.current = trackPointer(onPointerMove, (cancelled) => (cancelled ? endDrag() : onPointerUp()));
     },
   });
 

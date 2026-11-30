@@ -3,9 +3,9 @@
 // t test P value and its BH FDR (Y). Plain TypeScript, so the volcano redraws
 // instantly. A Multiple Variables volcano reads columns the user already has.
 import type { GraphOptions, TableData } from "../store/types";
-import { groupsOf, readTable, type Column } from "./dataset";
+import { groupsOf, readTable, valuesAt } from "./dataset";
 import { tTwoSidedP } from "./student-t";
-import { mean } from "./summary";
+import { mean, sd } from "./summary";
 
 interface DEGRow {
   /** The table row it comes from (rows lacking data are skipped, so not its place here). */
@@ -15,8 +15,6 @@ interface DEGRow {
   p: number;
   padj: number;
 }
-
-const log2 = (x: number) => Math.log(x) / Math.LN2;
 
 /** Benjamini-Hochberg's FDR of each P value (step-up), as R's `p.adjust(p, "BH")`. */
 function fdr(p: number[]): number[] {
@@ -29,10 +27,7 @@ function fdr(p: number[]): number[] {
   }
   return out;
 }
-const variance = (v: number[]) => {
-  const m = mean(v);
-  return v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1);
-};
+const variance = (v: number[]) => sd(v) ** 2;
 
 /** Two-sided Welch (unequal-variance) t-test p value for two samples. Returns NaN
  *  when a group has fewer than two values; clamps to (1e-300, 1] so an extreme
@@ -67,7 +62,6 @@ export function computeGroupedDEG(
   const { titles, columns } = readTable(data);
   const groups = groupsOf(columns);
   const columnsOf = (name: string) => groups.find((g) => g.name === name)?.columns ?? [];
-  const valuesAt = (cols: Column[], r: number) => cols.flatMap((c) => (c.byRow[r] == null ? [] : [c.byRow[r]!]));
   const rows: DEGRow[] = [];
   titles.forEach((title, r) => {
     const a = valuesAt(columnsOf(groupA), r);
@@ -78,7 +72,7 @@ export function computeGroupedDEG(
     let log2FC: number;
     if (effect === "log2ratio") {
       if (mA <= 0 || mB <= 0) return; // ratio undefined for non-positive means
-      log2FC = log2(mB / mA);
+      log2FC = Math.log2(mB / mA);
     } else {
       log2FC = mB - mA;
     }

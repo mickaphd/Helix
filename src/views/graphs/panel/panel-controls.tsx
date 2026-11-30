@@ -1,0 +1,598 @@
+// The compact controls of a graph's Format panel: one labelled row each.
+import * as React from "react";
+import { CaretUpDownIcon, PaletteIcon } from "@phosphor-icons/react";
+import { Input, Segmented, Select, Switch, cn } from "../../../ui/controls";
+import { Row, SETTING_LINE, STEPPER_COLUMNS, Stepper } from "../../../components/inspector";
+import { colorName, paletteBackground, paletteNamed } from "../../../lib/palettes";
+import { TINT, visibleOutline } from "../plot/paint";
+import { PaletteDialog, draftFrom, type PaletteDraft } from "./palette-dialog";
+import {
+  chooseColor,
+  chooseDash,
+  choosePalette,
+  choosePattern,
+  chooseShape,
+  chooseSwatch,
+  DASH_ARRAYS,
+  PATTERN_PATHS,
+  SHAPE_PATHS,
+} from "./style-menus";
+import {
+  clamp,
+  GRAPH_LIMITS,
+  SAME_AS_FILL,
+  type FillPattern,
+  type GraphOptions,
+  type GraphPalette,
+  type GraphType,
+  type Limits,
+  type LineDash,
+  type PointShape,
+  type ProjectNode,
+  type SeriesStyle,
+  type TableType,
+} from "../../../store/types";
+import type { AnalysisPickerValue } from "../../../stats/types";
+import type { SigComparison } from "../overlays/significance-overlay";
+
+export type SetOptions = (patch: Partial<GraphOptions>) => void;
+
+export function TextRow({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <Row label={label}>
+      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
+    </Row>
+  );
+}
+
+/** A palette's colors in a small band. */
+const PaletteBand = ({ palette }: { palette: GraphPalette }) => (
+  <span
+    className="h-3 w-16 shrink-0 rounded-sm border border-edge bg-origin-border"
+    style={{ backgroundImage: paletteBackground(palette) }}
+  />
+);
+
+/** The graph's palette: a native menu of them all (only gradients when `gradients`),
+ *  Reverse Colors, and the window making or editing one of My Palettes. */
+export function PaletteRow({
+  value,
+  gradients,
+  onChange,
+  onReverse,
+}: {
+  value: GraphPalette;
+  gradients: boolean;
+  onChange: (palette: GraphPalette) => void;
+  onReverse: () => void;
+}) {
+  const [draft, setDraft] = React.useState<PaletteDraft | null>(null);
+  const choose = () =>
+    choosePalette(value, gradients, {
+      pick: onChange,
+      reverse: onReverse,
+      create: (mine) => setDraft(draftFrom(value, mine)),
+      edit: (palette, mine) => setDraft({ palette, mine, editing: palette.name }),
+    });
+  return (
+    <Row label="Palette">
+      <PopupButton label={paletteNamed(value.name)?.label ?? value.name} onClick={() => void choose()}>
+        <PaletteBand palette={value} />
+      </PopupButton>
+      {draft && <PaletteDialog draft={draft} gradients={gradients} onClose={() => setDraft(null)} onDone={onChange} />}
+    </Row>
+  );
+}
+
+// Every mark of the panel (color, shape, line, pattern) fills about 80 % of its 20 px
+// box, so they look the same size side by side, and has a thin edge (`--edge`) so a
+// white mark shows in light mode and a black one in dark mode.
+const HALO = "[filter:drop-shadow(0_0_0.5px_var(--edge))_drop-shadow(0_0_0.5px_var(--edge))]";
+
+/** A point shape, drawn as in the menus (a circle's 24 of the 30 shown). */
+function ShapeIcon({ shape, color }: { shape: PointShape; color: string }) {
+  return (
+    <svg viewBox="3 3 30 30" className="size-5 shrink-0">
+      <path d={SHAPE_PATHS[shape]} fill={color} className="stroke-edge" strokeWidth={1.5} />
+    </svg>
+  );
+}
+
+/** A series' color: the Series section's own icon (Phosphor's Palette), drawn in it. */
+const ColorIcon = ({ color }: { color: string }) => (
+  <PaletteIcon className={cn("size-5 shrink-0", HALO)} color={color} />
+);
+
+/** A line with its dashes, drawn as in the menus. */
+function LineIcon({ dash, color }: { dash: LineDash; color: string }) {
+  return (
+    <svg viewBox="0 0 36 36" className={cn("size-5 shrink-0", HALO)}>
+      <path d="M4 18H32" stroke={color} strokeWidth={3} strokeDasharray={DASH_ARRAYS[dash].join(" ")} />
+    </svg>
+  );
+}
+
+/** A chip tinted with `color` under its pattern, as in the menus. */
+function PatternIcon({ color, pattern }: { color: string; pattern?: FillPattern }) {
+  const id = React.useId();
+  return (
+    <svg viewBox="0 0 20 20" className={cn("size-5 shrink-0", HALO)}>
+      <pattern id={id} width={8} height={8} patternUnits="userSpaceOnUse">
+        {pattern && <path d={PATTERN_PATHS[pattern]} stroke={color} strokeWidth={1.5} />}
+      </pattern>
+      <rect x={2} y={2} width={16} height={16} rx={2} fill={color} fillOpacity={TINT} stroke={color} />
+      <rect x={2} y={2} width={16} height={16} rx={2} fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
+/** What a series offers besides its color, while the graph draws it: its points'
+ *  shape, its line's dashes, the pattern over its fill. */
+interface SeriesOffer {
+  shape?: boolean;
+  dash?: boolean;
+  pattern?: boolean;
+}
+
+// The columns of the series' rows, in order, and what heads each.
+const COLUMNS = [
+  ["color", "Color"],
+  ["shape", "Shape"],
+  ["dash", "Line"],
+  ["pattern", "Pattern"],
+] as const;
+// Where the series' 1, 2 or 3 columns sit, on a stepper's columns (`STEPPER_COLUMNS`), so
+// they line up with the −/+ buttons below: the first on −, the last on +, a middle one on
+// the value.
+const SLOTS: Record<number, string[]> = {
+  1: ["col-start-3"],
+  2: ["col-start-1", "col-start-3"],
+  3: ["col-start-1", "col-start-2", "col-start-3"],
+};
+
+/** `cells` in the series' columns. */
+function SeriesColumns({ cells }: { cells: React.ReactNode[] }) {
+  return (
+    <div className={STEPPER_COLUMNS}>
+      {cells.map((cell, i) => (
+        <span key={i} className={cn("flex justify-center whitespace-nowrap", SLOTS[cells.length]?.[i])}>
+          {cell}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** What each column of the series' rows sets, above them. */
+export function SeriesHeader({ offer }: { offer: SeriesOffer }) {
+  return (
+    <div className="flex items-center justify-end text-small text-secondary">
+      <SeriesColumns cells={COLUMNS.filter(([key]) => key === "color" || offer[key]).map(([, title]) => title)} />
+    </div>
+  );
+}
+
+/** A button drawn as what it picks (`icon`), opening a native menu of pictures; as wide as
+ *  a stepper's +, so a row's picture lines up with it. */
+const PictureButton = ({ label, icon, onClick }: { label: string; icon: React.ReactNode; onClick: () => void }) => (
+  <button
+    type="button"
+    aria-label={label}
+    title={label}
+    onClick={onClick}
+    className="flex size-6 items-center justify-center"
+  >
+    {icon}
+  </button>
+);
+
+/** One series' name, then one button per thing it offers, each its own native menu:
+ *  its color, then its points' shape, its line's dashes, its fill's pattern. Every
+ *  series offers the same, so the buttons line up in columns under `SeriesHeader`. Only
+ *  the color is drawn in color: the others in gray, so the columns read apart (their
+ *  menus show the series' color). */
+export function SeriesRow({
+  label,
+  palette,
+  style,
+  offer,
+  onChange,
+  setting,
+}: {
+  label: string;
+  palette: GraphPalette;
+  style: { color: string; shape: PointShape; dash: LineDash; pattern?: FillPattern };
+  offer: SeriesOffer;
+  onChange: (style: SeriesStyle) => void;
+  /** A setting's name (the selected points' Mark), gray as every setting's, not a series'. */
+  setting?: boolean;
+}) {
+  const { color } = style;
+  const cells = [
+    <PictureButton
+      label={`${label} color: ${colorName(palette, color)}`}
+      icon={<ColorIcon color={color} />}
+      onClick={() => void chooseSwatch(palette, color, (c) => onChange({ color: c }))}
+    />,
+    offer.shape && (
+      <PictureButton
+        label={`${label} shape`}
+        icon={<ShapeIcon shape={style.shape} color="currentColor" />}
+        onClick={() => void chooseShape(style.shape, (shape) => onChange({ shape }), color)}
+      />
+    ),
+    offer.dash && (
+      <PictureButton
+        label={`${label} line`}
+        icon={<LineIcon dash={style.dash} color="currentColor" />}
+        onClick={() => void chooseDash(style.dash, (dash) => onChange({ dash }), color)}
+      />
+    ),
+    offer.pattern && (
+      <PictureButton
+        label={`${label} pattern`}
+        icon={<PatternIcon color="currentColor" pattern={style.pattern} />}
+        onClick={() => void choosePattern(color, style.pattern, (pattern) => onChange({ pattern }))}
+      />
+    ),
+  ].filter(Boolean);
+  return (
+    <div className="flex items-center gap-1 text-secondary">
+      <span className={cn("flex-1 truncate text-small", !setting && "text-primary")}>{label}</span>
+      <SeriesColumns cells={cells} />
+    </div>
+  );
+}
+
+/** A color picked from a native menu, or none (or `SAME_AS_FILL`): the color it takes
+ *  by default, which `same` names ("Same as Fill"). Shown as a ring of the color. */
+export function ColorRow({
+  label,
+  palette,
+  color,
+  same,
+  onChange,
+}: {
+  label: string;
+  palette: GraphPalette;
+  color: string | undefined;
+  same: string;
+  onChange: (color: string) => void;
+}) {
+  const chosen = color && color !== SAME_AS_FILL ? color : undefined;
+  return (
+    <div className={SETTING_LINE}>
+      <span className="text-small text-secondary">{label}</span>
+      <button
+        type="button"
+        title={chosen && colorName(palette, chosen)}
+        aria-label={label}
+        className={cn("text-small text-secondary", chosen && "flex size-6 items-center justify-center")}
+        onClick={() => void chooseColor(palette, color, same, onChange)}
+      >
+        {!chosen ? (
+          same
+        ) : (
+          <svg viewBox="0 0 36 36" className="size-5 shrink-0">
+            <circle cx="18" cy="18" r="13" fill="none" className="stroke-edge" strokeWidth={9} />
+            <circle cx="18" cy="18" r="13" fill="none" stroke={chosen} strokeWidth={6} />
+          </svg>
+        )}
+      </button>
+    </div>
+  );
+}
+
+/** A thickness in pixels, by half pixels within its `limits` (GRAPH_LIMITS: from 0, none,
+ *  for outlines): outlines, lines, error bars, axes. */
+export function ThicknessRow({
+  label,
+  value,
+  limits,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  limits: Limits;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <Stepper label={`${label} (px)`} value={value} min={limits.min} max={limits.max} step={0.5} onChange={onChange} />
+  );
+}
+
+/** A share in steps of 10 %, within its `limits` (1 = 100 %): how opaque a fill is, how
+ *  wide a gap. */
+export function PercentRow({
+  label,
+  value,
+  limits,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  limits: Limits;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <Stepper
+      label={`${label} (%)`}
+      value={Math.round(value * 100)}
+      min={limits.min * 100}
+      max={limits.max * 100}
+      step={10}
+      onChange={(v) => onChange(v / 100)}
+    />
+  );
+}
+
+/** An outline: its thickness, and its color (`width` comes with it when an outline of
+ *  none must show). The same rows for shapes, points and selected points. */
+export function OutlineRows({
+  palette,
+  width,
+  limits,
+  color,
+  onWidth,
+  onColor,
+}: {
+  palette: GraphPalette;
+  width: number;
+  limits: Limits;
+  color: string | undefined;
+  onWidth: (width: number) => void;
+  onColor: (color: string, width?: number) => void;
+}) {
+  return (
+    <>
+      <ThicknessRow label="Outline" value={width} limits={limits} onChange={onWidth} />
+      <ColorRow
+        label="Outline color"
+        palette={palette}
+        color={color}
+        same="Same as Fill"
+        onChange={(c) => onColor(c, visibleOutline(width, c))}
+      />
+    </>
+  );
+}
+
+/** A titled group of rows inside a section: what they all draw (Bars, Points…). */
+export function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-small font-medium text-primary">{title}</span>
+      {children}
+    </div>
+  );
+}
+
+/** A choice drawn as a picture (`icon`), from a native menu of pictures. */
+function PickRow({ label, icon, onClick }: { label: string; icon: React.ReactNode; onClick: () => void }) {
+  return (
+    <div className={cn(SETTING_LINE, "text-primary")}>
+      <span className="text-small text-secondary">{label}</span>
+      <PictureButton label={label} icon={icon} onClick={onClick} />
+    </div>
+  );
+}
+
+/** The shape of every point. */
+export const ShapeRow = ({ value, onChange }: { value: PointShape; onChange: (shape: PointShape) => void }) => (
+  <PickRow
+    label="Shape"
+    icon={<ShapeIcon shape={value} color="currentColor" />}
+    onClick={() => void chooseShape(value, onChange)}
+  />
+);
+
+/** The dashes of every line. */
+export const DashRow = ({ value, onChange }: { value: LineDash; onChange: (dash: LineDash) => void }) => (
+  <PickRow
+    label="Dash"
+    icon={<LineIcon dash={value} color="currentColor" />}
+    onClick={() => void chooseDash(value, onChange)}
+  />
+);
+
+/** A number field, blank (reading "Auto") when Helix chooses it: any number typed applies,
+ *  when the field is left or on Return, so the graph doesn't redraw for each digit typed. */
+export function NumRow({
+  label,
+  value,
+  required,
+  onChange,
+}: {
+  label: string;
+  value?: number;
+  /** A number it must hold: left blank, the field shows it again. */
+  required?: boolean;
+  onChange: (v?: number) => void;
+}) {
+  const shown = value === undefined ? "" : String(value);
+  return (
+    <Row label={label}>
+      <Input
+        // A new key when the value changes elsewhere (Reset, Undo) shows it.
+        key={shown}
+        type="number"
+        defaultValue={shown}
+        placeholder={required ? undefined : "Auto"}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onBlur={(e) => {
+          const typed = e.currentTarget.value;
+          if (typed === shown) return;
+          if (typed === "" && required) e.currentTarget.value = shown;
+          else if (typed === "") onChange(undefined);
+          else if (Number.isFinite(Number(typed))) onChange(Number(typed));
+        }}
+      />
+    </Row>
+  );
+}
+
+/** A button opening a native menu: what is chosen, then `children` (a picture of it) and ⌃⌄. */
+export function PopupButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="flex h-7 w-full items-center gap-2 rounded-md bg-control px-2 text-regular"
+      onClick={onClick}
+    >
+      <span className="truncate">{label}</span>
+      <span className="flex-1" />
+      {children}
+      <CaretUpDownIcon className="size-3.5 shrink-0 text-secondary" />
+    </button>
+  );
+}
+
+/** A labelled single-select row built on Segmented. */
+export function Choice<T extends string>({
+  label,
+  value,
+  onChange,
+  items,
+}: {
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  items: { value: T; label: string }[];
+}) {
+  return (
+    <Row label={label}>
+      <Segmented value={value} onChange={onChange} options={items} />
+    </Row>
+  );
+}
+
+export function Toggle({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className={SETTING_LINE}>
+      <span className={cn("text-small text-secondary", disabled && "opacity-40")}>{label}</span>
+      <Switch checked={checked} disabled={disabled} onChange={onChange} />
+    </label>
+  );
+}
+
+/** A labelled column-picker Select. `allowNone` adds a "None" option (→ undefined). */
+export function ColumnSelectRow({
+  label,
+  value,
+  names,
+  allowNone,
+  onChange,
+}: {
+  label: string;
+  value?: string;
+  names: string[];
+  allowNone?: boolean;
+  onChange: (v: string | undefined) => void;
+}) {
+  return (
+    <Row label={label}>
+      <Select
+        value={value ?? ""}
+        onChange={(v) => onChange(v || undefined)}
+        placeholder={allowNone ? "None" : "Choose…"}
+        options={names.map((n) => ({ value: n, label: n }))}
+      />
+    </Row>
+  );
+}
+
+/** The drawing's width × height in px. A field applies when left or on Return, so a
+ *  number half typed (the "6" of "640") isn't clamped on the way. */
+export function SizeRow({
+  width,
+  height,
+  onChange,
+}: {
+  width: number;
+  height: number;
+  onChange: (size: { width: number; height: number }) => void;
+}) {
+  const field = (key: "width" | "height", value: number) => (
+    <Input
+      // A new key when the size changes elsewhere (dragging an axis) shows the new value.
+      key={value}
+      type="number"
+      aria-label={key === "width" ? "Width" : "Height"}
+      defaultValue={value}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      onBlur={(e) => {
+        const typed = e.currentTarget.valueAsNumber;
+        const next = Number.isFinite(typed) ? clamp(Math.round(typed), GRAPH_LIMITS[key]) : value;
+        e.currentTarget.value = String(next);
+        if (next !== value) onChange({ width, height, [key]: next });
+      }}
+    />
+  );
+  return (
+    <Row label="Size (px)">
+      <div className="flex items-center gap-1.5">
+        {field("width", width)}
+        <span className="text-small text-secondary">×</span>
+        {field("height", height)}
+      </div>
+    </Row>
+  );
+}
+
+/** What a section of the Format panel knows of the graph, and what it can do. */
+export interface SectionContext {
+  graphType: GraphType;
+  tableType?: TableType;
+  options: GraphOptions;
+  set: SetOptions;
+  /** The analyses of the graph's table: sources for significance stars and fitted lines. */
+  analyses: ProjectNode[];
+  /** The chosen analysis's pairs; null while it runs. */
+  comparisons: SigComparison[] | null;
+  seriesNames: string[];
+  /** The data sets it can show or leave out (`choosableSets`). */
+  sets: string[];
+  /** Volcano on a grouped table: the groups it can compare (Helix computes the DEGs). */
+  volcanoGroups?: string[];
+  /** Its rows holding values of the two groups compared that gave no gene. */
+  volcanoLeftOut: number;
+  /** A volcano's P values under 0, which it can't draw. */
+  volcanoBelowZero: number;
+  /** The values at or under 0 a log axis can't show, on X and on Y. */
+  logLeftOut: { x: number; y: number };
+  /** Every row holding data is titled by a number: connected lines can stand at them. */
+  atValues: boolean;
+  /** A histogram's typed bin width makes too many bins (its automatic ones are drawn). */
+  binsTooMany: boolean;
+  /** An XY table whose data sets hold replicates. */
+  replicates: boolean;
+  numericNames: string[];
+  allNames: string[];
+  /** The chosen regression's failure, when it couldn't be fitted. */
+  fitError: string | null;
+  /** Starts `test` (its wizard), or with none opens the New Analysis picker; on `sets`
+   *  (their wizard question answered) when given. */
+  onNewAnalysis: (test?: AnalysisPickerValue, sets?: string[]) => void;
+  /** Volcano: selects the genes named (comma-separated); returns the names no gene has. */
+  onFindGenes: (query: string) => string[];
+  /** Where a new reference line goes: the middle of the value axis as drawn. */
+  newLineAt: number;
+}

@@ -1,9 +1,10 @@
 // The R packages Helix ships beyond R's own (src/stats/r-packages.json: name, version,
 // SHA-256), downloaded once from WebR's repository into r-packages/, built for the R
 // that WebR runs. `npm install` runs it; a file already there with the right hash is
-// kept, one with another hash is refused, and one no longer listed (an older version) is
-// removed, so it never ships. Vite serves the folder and copies it into
-// the app; R installs a package the first time code asks for it (stats/webr.ts).
+// kept, one with another hash is downloaded again (and refused if it still differs), and
+// one no longer listed (an older version) is removed, so it never ships. Vite serves the
+// folder and copies it into the app; R mounts a package as it is the first time code asks
+// for it (stats/webr.ts).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 

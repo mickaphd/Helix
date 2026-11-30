@@ -1,11 +1,12 @@
 // Ordinary least-squares simple linear regression of a chosen Y data series on X: an XY
-// table's X, or two variables of a Multiple Variables table (`x`, `y`). Optionally forces the line through the origin (intercept = 0);
-// reports 95% confidence intervals for the slope and intercept alongside the fit.
+// table's X, or two variables of a Multiple Variables table (`x`, `y`). Optionally forces the
+// line through the origin (intercept = 0); reports 95% confidence intervals for the slope and
+// intercept alongside the fit.
 import type { AnalysisOutcome, Column, FitRow, LinearRegressionParams, StatRow } from "../types";
-import { describe, identical, pRow, rVec, type ColumnTestSpec, type Group } from "../column/base";
+import { asGroup, describe, identical, pRow, rBool, rVec, type ColumnTestSpec, type Group } from "../column/base";
 import { evalNamedVector } from "../webr";
 import { pairUp, splitXY, xyPoints, xyProblem } from "../../lib/dataset";
-import { num } from "../../lib/format";
+import { lineEquation } from "../../lib/format";
 
 const DEFAULTS: LinearRegressionParams = { forceOrigin: false };
 
@@ -69,7 +70,7 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
   parseGroups: pickXY,
   checkGroups: ([x, y], params) => lineProblem(x, y, (params ?? DEFAULTS).forceOrigin),
   rCode: (groups, params) =>
-    `${R_LINE};v<-line(${rVec(groups[0].values)},${rVec(groups[1].values)},${(params ?? DEFAULTS).forceOrigin ? "TRUE" : "FALSE"});` +
+    `${R_LINE};v<-line(${rVec(groups[0].values)},${rVec(groups[1].values)},${rBool((params ?? DEFAULTS).forceOrigin)});` +
     `c(slope=v[["slope"]],intercept=v[["b"]],r=v[["r"]],r2=v[["r2"]],p=v[["p"]],slopeCiLo=v[["slo"]],slopeCiHi=v[["shi"]],` +
     `interceptCiLo=v[["blo"]],interceptCiHi=v[["bhi"]])`,
   rows: (v, _groups, params) => {
@@ -98,13 +99,8 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     "Assumes a linear relationship and homoscedastic residuals.",
   subtitle: (params) =>
     (params ?? DEFAULTS).forceOrigin ? "Simple linear regression (through origin)" : "Simple linear regression",
-  equation: (v, _groups, params) => {
-    if (v.slope == null) return undefined;
-    const term = `${num(v.slope)}*X`;
-    const b = v.intercept;
-    if ((params ?? DEFAULTS).forceOrigin || b == null || b === 0) return `Y = ${term}`;
-    return `Y = ${term} ${b < 0 ? "−" : "+"} ${num(Math.abs(b))}`;
-  },
+  equation: (v, _groups, params) =>
+    v.slope == null ? undefined : lineEquation(v.slope, (params ?? DEFAULTS).forceOrigin ? 0 : v.intercept),
 };
 
 /** Several Y data sets of an XY table, each regressed on X on its own (each replicate a
@@ -125,7 +121,7 @@ export async function runLinearRegressions(
   }
   const v = await evalNamedVector(
     `${R_LINE};` +
-      points.map((p, i) => `v${i}<-line(${rVec(p.x)},${rVec(p.y)},${origin ? "TRUE" : "FALSE"})`).join(";") +
+      points.map((p, i) => `v${i}<-line(${rVec(p.x)},${rVec(p.y)},${rBool(origin)})`).join(";") +
       `;c(${points.map((_, i) => `setNames(v${i},paste0(names(v${i}),"_${i}"))`).join(",")})`,
   );
   const of = (key: string) => sets.map((_, i) => v[`${key}_${i}`] ?? null);
@@ -150,8 +146,7 @@ export async function runLinearRegressions(
     subtitle: origin ? "Simple linear regression (through origin)" : "Simple linear regression",
     stats: [],
     fit: { sets: sets.map((s) => s!.name), rows },
-    groups: (await describe([x, ...sets.map((s) => ({ name: s!.name, values: s!.columns.flatMap((c) => c.values) }))]))
-      .groups,
+    groups: (await describe([x, ...sets.map((s) => asGroup(s!))])).groups,
     notes:
       `Ordinary least-squares linear regression of each Y data set on “${x.name}”, each on its own` +
       `${origin ? ", forced through the origin" : ""}. Assumes a linear relationship and homoscedastic residuals.`,

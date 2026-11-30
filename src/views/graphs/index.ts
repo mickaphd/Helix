@@ -14,31 +14,36 @@ import type { SelectorOption } from "../../components/universal-modal";
 import { readTable, seriesOf, splitXY, type Column, type Dataset } from "../../lib/dataset";
 import { paletteNamed, savedPalette } from "../../lib/palettes";
 import { titleCase } from "../../lib/format";
-import { centerColumn, type Paint } from "./plot-helpers";
-import { individual } from "./individual";
-import { boxViolin } from "./box-violin";
-import { meanError } from "./mean-error";
-import { xyScatter } from "./xy-scatter";
-import { xyBar } from "./xy-bar";
-import { xyArea } from "./xy-area";
-import { groupedBars } from "./grouped-bars";
-import { groupedScatter } from "./grouped-scatter";
-import { groupedBox } from "./grouped-box";
-import { groupedLines } from "./grouped-lines";
-import { groupedStacked } from "./grouped-stacked";
-import { groupedHbars } from "./grouped-hbars";
-import { pie, donut } from "./pie";
-import { heatmap } from "./heatmap";
-import { survival } from "./survival";
-import { volcano, VOLCANO_SERIES } from "./volcano";
-import { histogram } from "./histogram";
-import { qqPlot } from "./qq-plot";
-import { residuals } from "./residuals";
+import { centerColumn } from "./plot/rows";
+import type { Paint } from "./plot/paint";
+import { individual } from "./types/individual";
+import { boxViolin } from "./types/box-violin";
+import { meanError } from "./types/mean-error";
+import { xyScatter } from "./types/xy-scatter";
+import { xyBar } from "./types/xy-bar";
+import { xyArea } from "./types/xy-area";
+import { groupedBars, groupedHbars, groupedLines, groupedScatter, groupedStacked } from "./types/grouped";
+import { groupedBox } from "./types/grouped-box";
+import { pie, donut } from "./types/pie";
+import { heatmap } from "./types/heatmap";
+import { survival } from "./types/survival";
+import { volcano, VOLCANO_SERIES } from "./types/volcano";
+import { histogram } from "./types/histogram";
+import { qqPlot } from "./types/qq-plot";
+import { residuals } from "./types/residuals";
 
 /** A Plotly figure (untyped traces/layout — built as plain objects per module). */
 export interface GraphFigure {
   data: unknown[];
   layout: Record<string, unknown>;
+}
+
+/** Adds shapes and texts (annotations) to `fig`, over those it has. */
+export function addToLayout(fig: GraphFigure, parts: { shapes?: unknown[]; annotations?: unknown[] }) {
+  for (const key of ["shapes", "annotations"] as const) {
+    const more = parts[key];
+    if (more?.length) fig.layout[key] = [...((fig.layout[key] as unknown[]) ?? []), ...more];
+  }
 }
 
 /** What a graph's columns and axes mean — decides its data and its Format sections. */
@@ -89,13 +94,14 @@ export interface GraphModule {
   ) => GraphFigure;
 }
 
-/** What the axis of a graph's `key` settings (xMin… or yMin…) is: horizontal bars keep
- *  their value axis's in y, though it lies across. */
-export function axisKind(type: GraphType, options: GraphOptions, key: "x" | "y", rowValues = true) {
-  const { axes, horizontal } = GRAPHS[type];
-  const { x, y } = axes(options, rowValues);
-  return (key === "x") !== !!horizontal ? x : y;
-}
+/** The settings (xMin… or yMin…) of the axis drawn as `drawn`, and the reverse: horizontal
+ *  bars keep their value axis's in y, though it lies across. */
+export const settingsAxis = (type: GraphType, drawn: "x" | "y") =>
+  (drawn === "x") !== !!GRAPHS[type].horizontal ? "x" : "y";
+
+/** What the axis of a graph's `key` settings (xMin… or yMin…) is. */
+export const axisKind = (type: GraphType, options: GraphOptions, key: "x" | "y", rowValues = true) =>
+  GRAPHS[type].axes(options, rowValues)[settingsAxis(type, key)];
 
 export const GRAPHS: Record<GraphType, GraphModule> = {
   individual,

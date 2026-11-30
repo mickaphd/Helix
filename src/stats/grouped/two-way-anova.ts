@@ -4,8 +4,8 @@
 // - "repeated-measures": matched by row — each replicate column is treated as
 //   one subject, measured at every row within its group (a mixed/split-plot
 //   design): the strata of `aov(v~g*r+Error(id/r))`, computed from the subjects' means
-//   (`R_TWO_WAY`'s `sp`). Incomplete replicate columns (missing a row) are dropped. Sphericity not
-//   assumed (`sphericity` false), the row and interaction effects, within subjects, take
+//   (`R_TWO_WAY`'s `sp`). Incomplete replicate columns (missing a row) are dropped. Sphericity
+//   not assumed (`sphericity` false), the row and interaction effects, within subjects, take
 //   the Geisser-Greenhouse epsilon of the rows' covariance pooled over the groups, and each
 //   comparison its own error (`correctedPosthoc`).
 // - "nonparametric": Scheirer-Ray-Hare — rank-transform the response, run the
@@ -39,10 +39,12 @@ import {
   R_ADJUST,
   R_CRIT,
   R_PTUKEY,
+  rBool,
   rStr,
   rVec,
 } from "../column/base";
 import { evalNamedVector } from "../webr";
+import { isOneOf } from "../../store/types";
 import { R_MAXIMUM_T } from "../column/anova";
 import { completeSubjects, flattenGrouped, flattenRepeated, groupRows, rowName } from "./base";
 
@@ -52,7 +54,7 @@ const rFactor = (labels: string[]) => `factor(c(${labels.map(rStr).join(",")}))`
 
 type Method = "tukey" | (typeof PAIR_CORRECTIONS)[number];
 type OrdinaryMethod = Method | "dunnett" | "games-howell";
-const corrects = (method: OrdinaryMethod) => (PAIR_CORRECTIONS as readonly string[]).includes(method);
+const corrects = (method: OrdinaryMethod) => isOneOf(PAIR_CORRECTIONS, method);
 
 /** R: a comparison's P from its t (`x`), `means` means in its family, at `df`: Tukey's, or the
  *  raw P that `byFamily` corrects with its family's; and (`ciP`) the corrected P its CI
@@ -266,6 +268,17 @@ function correctedPosthoc(
   return { rCode, labels, cells };
 }
 
+/** The comparisons' heading: their test, and what each family compares. */
+const familiesLabel = (params: TwoWayAnovaParams) =>
+  `${posthocOf(params)} ` +
+  (params.posthocTarget === "groups"
+    ? "(groups within each row, each row a family)"
+    : "(rows within each group, each group a family)");
+
+/** Each group's values, in the order the groups come. */
+const byGroup = (values: number[], group: string[]) =>
+  [...new Set(group)].map((name) => ({ name, values: values.filter((_, i) => group[i] === name) }));
+
 /** The error when every value is the same, or when the model leaves no scatter to test
  *  the effects on (R's `flat`: a residual sum of squares of 0 next to the total's). */
 const NOTHING_VARIES = "All the values are identical: there is no scatter to test the effects on.";
@@ -376,9 +389,7 @@ async function runRepeatedMeasures(
     ...effect("Interaction", "i"),
     ...(corrected ? [{ label: "Geisser-Greenhouse epsilon", value: v.eps ?? null }] : []),
   ];
-  const { groups } = await describe(
-    [...new Set(group)].map((name) => ({ name, values: values.filter((_, i) => group[i] === name) })),
-  );
+  const { groups } = await describe(byGroup(values, group));
   // Groups (between-subjects) comparisons use the "Error: id" stratum's residual;
   // rows (within-subject) comparisons use the "Error: id:r" stratum's — an
   // approximation of Prism's exact RM multiple-comparisons SE, using each effect's
@@ -434,12 +445,7 @@ async function runRepeatedMeasures(
         ? ` ${dropped} replicate column${dropped === 1 ? "" : "s"} excluded (missing a value in at least one row).`
         : ""),
     comparisons,
-    comparisonsLabel: comparisons?.length
-      ? `${posthocOf(params)} ` +
-        (params.posthocTarget === "groups"
-          ? "(groups within each row, each row a family)"
-          : "(rows within each group, each group a family)")
-      : undefined,
+    comparisonsLabel: comparisons?.length ? familiesLabel(params) : undefined,
   };
 }
 
@@ -497,7 +503,7 @@ export async function runTwoWayAnova(
       `iS=h[[3]],iDf=d[3],iP=pchisq(h[[3]],d[3],lower.tail=FALSE))`
     : // Type III sums of squares (Prism's on unbalanced designs; on balanced ones Type
       // I = II = III), each effect's F on the residual mean square.
-      `${setup};${R_TWO_WAY};s<-tw(v,g,r,${replicated ? "TRUE" : "FALSE"});` +
+      `${setup};${R_TWO_WAY};s<-tw(v,g,r,${rBool(replicated)});` +
       `if(is.na(s[["e"]]))c(apart=1) else if(${R_FLAT('s[["e"]]')})c(flat=1) else{` +
       `dfr<-s[["dfe"]];mse<-s[["e"]]/dfr;d<-c(nlevels(g)-1,nlevels(r)-1);d[3]<-d[1]*d[2];` +
       `f<-s[c("g","r"${replicated ? ',"i"' : ""})]/d[1:${replicated ? 3 : 2}]/mse;p<-pf(f,d[seq_along(f)],dfr,lower.tail=FALSE);` +
@@ -524,9 +530,7 @@ export async function runTwoWayAnova(
     ...(replicated ? effect("Interaction", "iS", "iDf", "iP") : []),
     ...(nonparametric ? [] : [{ label: "DFd (residual)", value: v.dfResid ?? null }]),
   ];
-  const { groups } = await describe(
-    [...new Set(group)].map((name) => ({ name, values: values.filter((_, i) => group[i] === name) })),
-  );
+  const { groups } = await describe(byGroup(values, group));
   const posthoc =
     replicated && !nonparametric && params.posthoc !== "none"
       ? await runPosthoc(columns, params.posthoc, params.posthocTarget, v.mse, v.dfResid, titles, params.control)
@@ -546,11 +550,6 @@ export async function runTwoWayAnova(
           "assumes there is none and tests the group and row effects only; if there is an interaction, their P values " +
           "mean little. Comparisons within rows or groups need replicates. Assumes normal distributions with equal variances.",
     comparisons,
-    comparisonsLabel: comparisons?.length
-      ? `${posthocOf(params)} ` +
-        (params.posthocTarget === "groups"
-          ? "(groups within each row, each row a family)"
-          : "(rows within each group, each group a family)")
-      : undefined,
+    comparisonsLabel: comparisons?.length ? familiesLabel(params) : undefined,
   };
 }
