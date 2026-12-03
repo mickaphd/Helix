@@ -178,6 +178,32 @@ const arms = (...names: string[]) => ({
     legend: { x: 0.72, y: 0.98 },
     note: { x: 10, y: 335 }, // under the curves, above the X axis
   });
+
+  // A partner lab's third line: each dose's mean, SD and N alone (a table of summaries), from
+  // its three wells, drawn from numbers of their own.
+  const wells = gaussian(generator(20261203));
+  const panc = curve(-6.1, 1, 8);
+  const summaries = logDose.map((x) => {
+    const v = range(3).map(() => panc(x) + wells(0, 3));
+    const m = v.reduce((a, b) => a + b, 0) / 3;
+    return [fixed(m, 1), fixed(Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / 2), 1), "3"];
+  });
+  table("t-panc", "Cell viability, PANC-1 (partner lab)", "xy", {
+    columns: ["Title", "log[HLX-101] (M)", `${DRUG}:Mean`, `${DRUG}:SD`, `${DRUG}:N`],
+    rows: logDose.map((x, r) => [null, fixed(x, 1), ...summaries[r]]),
+    groups: 1,
+    replicates: 3,
+    summary: "sd",
+  });
+  note("t-panc", "The partner lab sent each dose's mean, SD and N only.");
+  analysis("t-panc", "a-panc", "4PL fit", "nonlinear-regression", { model: "sigmoidal-4pl-logx" });
+  graph("t-panc", "g-panc", "Dose-response curve", "xy-scatter", {
+    regAnalysisId: "a-panc",
+    ...POINTS,
+    ...arms(DRUG),
+    xLabel: "log[HLX-101] (M)",
+    yLabel: "Cell viability (%)",
+  });
 }
 
 {
@@ -368,6 +394,30 @@ const arms = (...names: string[]) => ({
     yScale: "log10", // a decay on a log axis, as pharmacokinetics plots it
     legend: { x: 0.8, y: 0.98 },
     note: { x: 280, y: 90 }, // its half-life, where the curve isn't
+  });
+}
+
+{
+  // PK/PD: the drug in plasma falls while its target stays occupied hours longer, each read
+  // on its own axis (the right one in the occupancy's color).
+  table("t-pkpd", "PK/PD: plasma level and target occupancy", "xy", {
+    columns: ["Title", "Hours", "Plasma (ng/mL)", "Target occupancy (%)"],
+    rows: rows([
+      ["0", "0.5", "1", "2", "4", "6", "8", "12"],
+      ["98.2", "71.5", "55.1", "33.8", "17.9", "12.6", "10.8", "10.1"],
+      ["0", "34", "57", "79", "86", "79", "66", "44"],
+    ]),
+  });
+  graph("t-pkpd", "g-pkpd", "Plasma level and occupancy", "xy-scatter", {
+    ...POINTS,
+    xyStyle: "points+line",
+    xLabel: "Hours after injection",
+    yLabel: "HLX-101 in plasma (ng/mL)",
+    y2Sets: ["Target occupancy (%)"],
+    y2Label: "Target occupancy (%)",
+    y2Min: 0,
+    y2Max: 100,
+    series: { "Plasma (ng/mL)": { color: ARM_COLORS[DRUG] }, "Target occupancy (%)": { color: "#E69F00" } },
   });
 }
 

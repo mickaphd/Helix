@@ -16,7 +16,8 @@ import type {
   NonlinearRegressionParams,
   RegressionCoefficient,
 } from "../types";
-import { asGroup, describe, pRow, rBool, rVec } from "../column/base";
+import { pRow, rBool, rVec } from "../column/base";
+import { describeXY, weightsOf, type Weights } from "./summaries";
 import { splitXY, valuesAt, xyPoints, xyProblem, type DataSet } from "../../lib/dataset";
 import { evalNamedVector } from "../webr";
 import { rowName } from "../grouped/base";
@@ -258,20 +259,23 @@ function specOf(model: NonlinearModel, ecx: number | undefined): ModelSpec {
 /** Whether a model fits only the points with X > 0 (its curve too). */
 export const positiveXOnly = (model: NonlinearModel) => modelSpec(model).positiveX === true;
 
-/** R: `out(m, y, k)`, a fit's results as a named vector, each name prefixed `k`: R², df,
+/** R: `out(m, y, k, w, e)`, a fit's results as a named vector, each name prefixed `k`: R², df,
  *  sum of squares, Sy.x and n; each coefficient's estimate, SE, t, P and 95% CI (`b_i`,
- *  `se_i`, `t_i`, `pv_i`, `lo_i`, `hi_i`); each derived quantity and its CI (`d_i`…). */
+ *  `se_i`, `t_i`, `pv_i`, `lo_i`, `hi_i`); each derived quantity and its CI (`d_i`…). On a
+ *  table of summaries, the means' fit weighted by their N (`w`), the scatter around them
+ *  added (`e`: xy/summaries.ts), which gives the values' fit. */
 function rOut(derived: Derived[]): string {
   const d = derived.map((x, i) => `d_${i}=${x.value},dlo_${i}=${x.low},dhi_${i}=${x.high}`).join(",");
   return (
-    `out<-function(m,y,k){s<-summary(m);co<-s$coefficients;df<-df.residual(m);q<-qt(0.975,df);V<-vcov(m);cf<-coef(m)\n` +
-    `pci<-function(p)cf[[p]]+c(-1,1)*q*sqrt(V[p,p]);ss<-sum(residuals(m)^2)\n` +
+    `out<-function(m,y,k,w=NULL,e=c(0,0)){if(is.null(w))w<-rep(1,length(y));cf<-coef(m)\n` +
+    `ss<-deviance(m)+e[1];df<-df.residual(m)+e[2];q<-qt(0.975,df);V<-summary(m)$cov.unscaled*ss/df\n` +
+    `se<-sqrt(diag(V));co<-cbind(cf,se,cf/se,2*pt(-abs(cf/se),df));pci<-function(p)cf[[p]]+c(-1,1)*q*sqrt(V[p,p])\n` +
     // A function of the coefficients and its CI by the delta method (central differences).
     `dl<-function(f){e<-f(cf);g<-sapply(names(cf),function(p){h<-1e-6*max(1,abs(cf[[p]]));a<-cf;b<-cf;a[[p]]<-a[[p]]+h;b[[p]]<-b[[p]]-h;(f(a)-f(b))/(2*h)});` +
     `s<-sqrt(drop(t(g)%*%V[names(cf),names(cf)]%*%g));c(e,e-q*s,e+q*s)}\n` +
     // S (a 5PL's asymmetry) is above 0: its CI is taken on its log, so it stays there.
     `ci<-cbind(co[,1]-q*co[,2],co[,1]+q*co[,2]);if("S"%in%rownames(co))ci["S",]<-co["S",1]*exp(c(-1,1)*q*co["S",2]/co["S",1])\n` +
-    `v<-c(r2=if(inherits(m,"lm"))s$r.squared else 1-ss/sum((y-mean(y))^2),df=df,ss=ss,syx=sqrt(ss/df),n=length(y),` +
+    `v<-c(r2=1-ss/(sum(w*(y-sum(w*y)/sum(w))^2)+e[1]),df=df,ss=ss,syx=sqrt(ss/df),n=sum(w),` +
     `setNames(as.vector(t(cbind(co,ci))),` +
     `paste0(rep(c("b_","se_","t_","pv_","lo_","hi_"),nrow(co)),rep(seq_len(nrow(co))-1,each=6)))${d ? "," + d : ""})\n` +
     `setNames(v,paste0(k,names(v)))}`
@@ -342,13 +346,23 @@ export async function runNonlinearRegression(
 
   const ySets = many ? fitted.map((y) => y!) : [yCol, ...(other ? [other] : [])];
   const sets = ySets.map((y) => ({ name: y.name, ...points(xCol, y, spec) }));
+  // A table of summaries: each data set's means, weighted by their N (xy/summaries.ts).
+  const weights = ySets.map((y, i) => weightsOf(y, xCol, sets[i].rows));
+  const lack = weights.find((w) => typeof w === "string");
+  if (lack) return { error: lack };
+  if (params?.rout && weights.some(Boolean))
+    return {
+      error: "Finding outliers needs the values themselves: a table of summaries holds each data set's mean, SD and N.",
+    };
   const nParams = spec.terms.length;
-  for (const s of sets) {
-    if (s.x.length < nParams + 1) {
+  for (const [i, s] of sets.entries()) {
+    const w = weights[i] as Weights | undefined;
+    const count = w ? w.w.reduce((a, b) => a + b, 0) : s.x.length;
+    if (count < nParams + 1) {
       const scope = spec.positiveX ? " with X > 0" : "";
       return {
         error:
-          `Not enough complete points${scope} in “${s.name}” (${s.x.length}) to fit this curve; ` +
+          `Not enough complete ${w ? "values" : "points"}${scope} in “${s.name}” (${count}) to fit this curve; ` +
           `need at least ${nParams + 1}.`,
       };
     }
@@ -368,7 +382,12 @@ export async function runNonlinearRegression(
   // ROUT: each data set's outliers found, then left out of its least-squares fit.
   const rout = Boolean(params?.rout) && !other;
   const data =
-    sets.map((s, i) => `x${i}<-${rVec(s.x)};y${i}<-${rVec(s.y)}`).join(";") +
+    sets
+      .map((s, i) => {
+        const w = weights[i] as Weights | undefined;
+        return `x${i}<-${rVec(s.x)};y${i}<-${rVec(s.y)};w${i}<-${w ? rVec(w.w) : "NULL"};e${i}<-${rVec(w?.e ?? [0, 0])}`;
+      })
+      .join(";") +
     (rout
       ? `\n${R_ROUT_CURVE}\n` +
         sets
@@ -383,13 +402,13 @@ export async function runNonlinearRegression(
   const interpolate = unknowns.length
     ? `\n${R_INTERP}\nyu<-sapply(list(${unknownYs.map(rVec).join(",")}),mean)\n` +
       `ix<-interp(m,yu,${lo},${hi},${rBool(spec.positiveX === true)})\n` +
-      `c(out(m,y0,""),setNames(yu,paste0("iy_",seq_along(yu)-1)),ix${logX ? ',setNames(10^ix,sub("ix","ic",names(ix)))' : ""})`
-    : `\nout(m,y0,"")`;
+      `c(out(m,y0,"",w0,e0),setNames(yu,paste0("iy_",seq_along(yu)-1)),ix${logX ? ',setNames(10^ix,sub("ix","ic",names(ix)))' : ""})`
+    : `\nout(m,y0,"",w0,e0)`;
   // Several data sets: each fitted on its own; one that can't be leaves the others be.
   const eachFit =
-    sets.map((_, i) => `m${i}<-tryCatch(fit(x${i},y${i}),error=function(e)NULL)`).join("\n") +
-    `\nc(${sets.map((_, i) => `if(is.null(m${i}))c(s${i}_failed=1) else out(m${i},y${i},"s${i}_")`).join(",")})`;
-  const fitting = many ? eachFit : `m<-fit(x0,y0)${interpolate}`;
+    sets.map((_, i) => `m${i}<-tryCatch(fit(x${i},y${i},w${i}),error=function(e)NULL)`).join("\n") +
+    `\nc(${sets.map((_, i) => `if(is.null(m${i}))c(s${i}_failed=1) else out(m${i},y${i},"s${i}_",w${i},e${i})`).join(",")})`;
+  const fitting = many ? eachFit : `m<-fit(x0,y0,w0)${interpolate}`;
   const rCode = other
     ? `${fit}\n${data}\n${comparison(spec, params!.compare ?? "ec50")}`
     : `${fit}\n${data}\n${rout ? `c({\n${fitting}\n},routs)` : fitting}`;
@@ -500,7 +519,7 @@ export async function runNonlinearRegression(
         ]
       : [],
     fit: { sets: sets.map((s) => s.name), rows: fitRows },
-    groups: (await describe([xCol, ...ySets.map(asGroup)])).groups,
+    groups: await describeXY(xCol, ySets),
     notes:
       `Least-squares fit ("${MODEL_LABEL[model]}") of ${sets.map((s) => `“${s.name}”`).join(" and ")} on “${xCol.name}”. ` +
       `95% CIs are asymptotic (from each parameter's standard error${spec.terms.includes("S") ? "; the asymmetry S's, on its log" : ""}).` +
@@ -541,16 +560,17 @@ function comparison(spec: ModelSpec, compare: "ec50" | "all"): string {
   // may converge only from there); the best of the fits that converge is kept.
   const reduced =
     compare === "all"
-      ? "m<-fit(c(x0,x1),c(y0,y1))"
-      : `x<-c(x0,x1);y<-c(y0,y1);g<-rep(1:2,c(length(x0),length(x1)));c0<-coef(m0);c1<-coef(m1)\n` +
+      ? "m<-fit(c(x0,x1),c(y0,y1),c(w0,w1))"
+      : `x<-c(x0,x1);y<-c(y0,y1);w<-c(w0,w1);g<-rep(1:2,c(length(x0),length(x1)));c0<-coef(m0);c1<-coef(m1)\n` +
         `ms<-lapply(c(mean(c(c0[["${midpoint}"]],c1[["${midpoint}"]])),c0[["${midpoint}"]],c1[["${midpoint}"]]),` +
-        `function(s)tryCatch(nls(y~${indexed},start=list(${start},${midpoint}=s),control=nls.control(maxiter=200)),error=function(e)NULL))\n` +
+        `function(s)tryCatch(nls(y~${indexed},start=list(${start},${midpoint}=s),weights=w,control=nls.control(maxiter=200)),error=function(e)NULL))\n` +
         `ms<-Filter(Negate(is.null),ms);if(!length(ms))stop("no fit with a shared midpoint")\n` +
         `m<-ms[[which.min(sapply(ms,function(f)sum(residuals(f)^2)))]]`;
   return (
-    `m0<-fit(x0,y0);m1<-fit(x1,y1)\n${reduced}\n` +
-    `ssf<-sum(residuals(m0)^2)+sum(residuals(m1)^2);dff<-df.residual(m0)+df.residual(m1)\n` +
-    `ssr<-sum(residuals(m)^2);dfr<-df.residual(m);Fc<-((ssr-ssf)/(dfr-dff))/(ssf/dff)\n` +
-    `c(out(m0,y0,"a_"),out(m1,y1,"b_"),F=Fc,dfn=dfr-dff,dfd=dff,p=pf(Fc,dfr-dff,dff,lower.tail=FALSE))`
+    `m0<-fit(x0,y0,w0);m1<-fit(x1,y1,w1)\n${reduced}\n` +
+    // The scatter around a table of summaries' means is in both models (`e`).
+    `ssf<-deviance(m0)+deviance(m1)+e0[1]+e1[1];dff<-df.residual(m0)+df.residual(m1)+e0[2]+e1[2]\n` +
+    `ssr<-deviance(m)+e0[1]+e1[1];dfr<-df.residual(m)+e0[2]+e1[2];Fc<-((ssr-ssf)/(dfr-dff))/(ssf/dff)\n` +
+    `c(out(m0,y0,"a_",w0,e0),out(m1,y1,"b_",w1,e1),F=Fc,dfn=dfr-dff,dfd=dff,p=pf(Fc,dfr-dff,dff,lower.tail=FALSE))`
   );
 }

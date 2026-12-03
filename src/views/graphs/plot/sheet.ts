@@ -95,7 +95,7 @@ export function useAxisResize(size: Size, zoom: number, commit: (size: Size) => 
 export function dragTitleGap(
   el: HTMLElement,
   e: React.MouseEvent,
-  axis: "x" | "y",
+  axis: "x" | "y" | "y2",
   gap: number,
   limits: Limits,
   zoom: number,
@@ -107,7 +107,8 @@ export function dragTitleGap(
   let moved = false;
   trackPointer(
     (ev) => {
-      const away = axis === "x" ? ev.clientY - start : start - ev.clientX;
+      // Away from its axis: down from X, left of the left Y axis, right of the right one.
+      const away = axis === "x" ? ev.clientY - start : axis === "y" ? start - ev.clientX : ev.clientX - start;
       moved ||= Math.abs(away) > 3;
       const now = clamp(Math.round(gap + away / zoom), limits);
       if (now !== next) void setTitleGap(el, axis, (next = now));

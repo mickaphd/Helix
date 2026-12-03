@@ -6,6 +6,7 @@ import { hasXColumn, type TableData, type TableType } from "../../store/types";
 import type { TableMove } from "../../store/references";
 import type { MenuItems } from "../../native";
 import { isGrouped, leadOf } from "../../lib/dataset";
+import { pointKeyOf } from "../../lib/columns";
 import {
   convertCommaDecimals,
   deleteColumns,
@@ -15,12 +16,25 @@ import {
   insertRows,
   isRangeExcluded,
   rowsDeleted,
+  rowLimit,
   rowsInserted,
   toggleExcluded,
   type Range,
 } from "./table-data";
 
 export type MenuZone = "cell" | "row" | "column";
+
+/** The keys of the points the cells of `range` are, as the graphs key them: a value's cell
+ *  its point; a row title's (or an XY table's X) the points of its row. */
+export function pointKeysIn(data: TableData, type: TableType, range: Range): string[] {
+  const lead = hasXColumn(type) ? 2 : 1;
+  const keys: string[] = [];
+  for (let r = range.r0; r <= range.r1; r++)
+    data.columns.forEach((name, c) => {
+      if (c >= lead && (range.c0 < lead || (c >= range.c0 && c <= range.c1))) keys.push(pointKeyOf(name, r));
+    });
+  return keys;
+}
 
 type Item = MenuItems[number];
 
@@ -36,12 +50,17 @@ interface MenuContext {
   /** Applies an edit, named for Undo. */
   update: (next: TableData, label: string, move?: TableMove) => void;
   rename: (column: number) => void;
+  /** Pastes the clipboard's values turned over (rows ↔ columns) from the cell clicked;
+   *  none when the clipboard holds no values. */
+  pasteTransposed?: () => void;
   /** Names the columns from the clipboard's text, from this one rightwards. */
   pasteNames: (column: number) => void;
   /** Shows a grouped table's Groups panel. */
   showGroups: () => void;
   /** A table computed from another: copying alone. */
   locked?: boolean;
+  /** The style of the selected cells' points in the table's graphs (a submenu). */
+  pointStyle: Item;
 }
 
 export function gridMenu({
@@ -52,8 +71,10 @@ export function gridMenu({
   update,
   rename,
   pasteNames,
+  pasteTransposed,
   showGroups,
   locked,
+  pointStyle,
 }: MenuContext): MenuItems {
   if (locked) return [{ item: "Copy" }];
   const grouped = isGrouped(data);
@@ -70,9 +91,14 @@ export function gridMenu({
     { item: "Cut" },
     { item: "Copy" },
     { item: "Paste" },
+    // What was copied or cut, turned over: a column of values becomes a row, and back.
+    ...(pasteTransposed ? [{ text: "Paste Transposed", accelerator: "CmdOrCtrl+T", action: pasteTransposed }] : []),
+    SEPARATOR,
+    pointStyle,
   ];
 
-  if (zone !== "column") {
+  // A table of one row (a Column table of summaries) takes no other.
+  if (zone !== "column" && rowLimit(data, type) === Infinity) {
     items.push(
       SEPARATOR,
       {

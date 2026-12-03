@@ -9,7 +9,7 @@ import type { PlotShape } from "../drawings/drawings";
 import { movedText } from "./texts";
 import { keysOf } from "./selection";
 
-export interface PlotHandlers {
+interface PlotHandlers {
   /** A point clicked, by key; `add`: with ⌘ or ⇧. False when the view doesn't pick it (a
    *  drawing tool in hand): the click then counts as one that hit nothing. */
   click: (key: string, add: boolean) => boolean;

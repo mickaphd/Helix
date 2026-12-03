@@ -74,7 +74,8 @@ export function analyzedOf(
       return make((result.outlierGroups ?? []).map((g) => ({ name: g.group, n: g.points })));
     case "two-way-anova": {
       const rows = table.titles.filter((_, r) =>
-        table.columns.some((c) => c.set !== undefined && described.some((g) => g.name === c.set) && c.byRow[r] != null),
+        // A table of summaries' data set is one column, named for it.
+        table.columns.some((c) => described.some((g) => g.name === (c.set ?? c.name)) && c.byRow[r] != null),
       ).length;
       return make(described, "list", `${rows} rows`);
     }

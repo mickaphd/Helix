@@ -2,7 +2,7 @@
 // focuses the window holding it, fills a blank front window, or opens a cascaded new one),
 // the session reopened at the next launch, and quitting, each window asking about its
 // unsaved changes.
-use crate::macos::add_delegate_method;
+use crate::macos::{add_delegate_method, set_title_bar};
 use objc2::runtime::{AnyObject, Imp, Sel};
 use serde::Serialize;
 use std::{
@@ -152,15 +152,21 @@ pub fn take_opening(window: WebviewWindow, projects: State<Projects>) -> Option<
     projects.0.lock().unwrap().openings.remove(window.label())
 }
 
-/// The window's project file, its unsaved-changes dot (in the close button), and
-/// whether it is blank.
+/// The window's title, its project file, its unsaved-changes dot (in the close button),
+/// and whether it is blank.
 #[tauri::command]
-pub fn set_document(window: WebviewWindow, projects: State<Projects>, path: Option<String>, edited: bool, blank: bool) {
-    if let Ok(ns_window) = window.ns_window() {
-        let ns_window = ns_window.cast::<AnyObject>();
-        unsafe {
-            let _: () = objc2::msg_send![ns_window, setDocumentEdited: edited];
-        }
+pub fn set_document(
+    app: AppHandle,
+    window: WebviewWindow,
+    projects: State<Projects>,
+    title: String,
+    path: Option<String>,
+    edited: bool,
+    blank: bool,
+) {
+    let template = app.config().app.windows.iter().find(|w| w.label == "project");
+    if let Some(at) = template.and_then(|w| w.traffic_light_position.as_ref()) {
+        set_title_bar(&window, &title, edited, (at.x, at.y));
     }
     let mut projects = projects.0.lock().unwrap();
     if !projects.openings.contains_key(window.label()) {

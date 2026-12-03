@@ -164,9 +164,13 @@ const DESCRIPTIVE_ROWS: [string, (g: GroupDescriptives) => React.ReactNode][] = 
   ["Maximum", (g) => num(g.max)],
   ["Range", (g) => num(g.range)],
 ];
+/** Those a table of summaries gives (no values: no order, no logarithms). */
+const SUMMARY_ROWS = DESCRIPTIVE_ROWS.slice(0, 5);
 
 export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
   const headlineP = headline(result.stats);
+  // Computed from a table of summaries: each group's mean, SD and N, no median.
+  const fromSummaries = result.groups.length > 0 && result.groups.every((g) => g.median == null);
   // Comparisons of means give their 95% CI (adjusted as their P is); ranks don't.
   const withCi = result.comparisons?.some((c) => c.low !== undefined) ?? false;
   const showP = headlineP != null && !Number.isNaN(headlineP);
@@ -454,7 +458,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
           <Table
             title="Descriptive statistics"
             columns={[{ label: "" }, ...groups.map((g) => ({ label: g.name, numeric: true }))]}
-            rows={DESCRIPTIVE_ROWS.map(([label, of]) => [label, ...groups.map(of)])}
+            rows={(fromSummaries ? SUMMARY_ROWS : DESCRIPTIVE_ROWS).map(([label, of]) => [label, ...groups.map(of)])}
           />
         ) : (
           <Table
@@ -464,10 +468,17 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
               { label: "Mean", numeric: true },
               { label: "SD", numeric: true },
               { label: "SEM", numeric: true },
-              { label: "Median", numeric: true },
+              ...(fromSummaries ? [] : [{ label: "Median", numeric: true }]),
               { label: "N", numeric: true },
             ]}
-            rows={groups.map((g) => [g.name, num(g.mean), num(g.sd), num(g.sem), num(g.median), g.n])}
+            rows={groups.map((g) => [
+              g.name,
+              num(g.mean),
+              num(g.sd),
+              num(g.sem),
+              ...(fromSummaries ? [] : [num(g.median)]),
+              g.n,
+            ])}
           />
         ))}
 

@@ -82,7 +82,7 @@ it doesn't.
 | One-way ANOVA | `aov` | Assumes equal SDs. R² is eta squared; Cohen's f is √(eta² / (1 − eta²)). |
 | Lognormal one-way ANOVA (or Welch's) | the same, on the logarithms | Values must be above 0. The ANOVA and its comparisons (any of those below) run on the logarithms; each group's geometric mean is reported, and each comparison is a ratio of geometric means with its CI, both exponentiated. Checked to be the ANOVA of a ln-transformed table. |
 | Welch's ANOVA | `oneway.test` | Doesn't assume equal SDs. Needs 2 values per group, not all identical. |
-| — Tukey | `TukeyHSD` | Every pair; Tukey-Kramer when group sizes differ. |
+| — Tukey | written in R (`ptukey`) | Every pair; Tukey-Kramer when group sizes differ. Checked against `TukeyHSD`. |
 | — Bonferroni, Šidák, Holm-Šidák, Fisher's LSD | written in R (`pt`, `p.adjust`) | Every pair, or only the pairs chosen (the correction then counts those alone), on the pooled SD. Šidák 1 − (1 − p)^m, Holm-Šidák the same step-down over the ordered P values, Fisher's LSD uncorrected. Checked against `pairwise.t.test` and these formulas. |
 | — Dunnett | written in R | Each group against a control, on the ANOVA's residual mean square. Single-step and exact: the distribution of the largest of the correlated t statistics (Dunnett, 1955) is integrated numerically on fixed Gauss-Legendre and Gauss-Hermite nodes (to 1e-10), not simulated. Checked against Dunnett's published critical values. |
 | — Games-Howell | written in R (`ptukey`) | After Welch's ANOVA, every pair: each pair's Welch t and degrees of freedom, against the studentized range. |
@@ -172,6 +172,36 @@ Computed with R's survival package.
 | Hazard ratio (two groups) | from `survdiff` | Mantel-Haenszel and log-rank estimates, each with its 95% CI. |
 | Pairwise comparisons (3 groups or more) | the same test on each pair | Holm, Benjamini-Hochberg or none. |
 | Cox proportional hazards regression | `coxph`, `cox.zph` | Efron's method for ties, Wald 95% CIs, likelihood ratio, Wald and score tests, concordance, and the proportional hazards test. A model that didn't converge says so; a group without any event is refused (no ratio to a hazard of 0). |
+
+## Tables of summaries
+
+A Column, Grouped or XY table can hold each data set as its mean, its SD or SEM, and its N,
+chosen when the table is made. An SD is taken from a SEM as SEM × √N; N must be a whole
+number of 2 or more (1 or more on an XY table, where a single value needs no SD). On a
+Column table of summaries, the tests that need nothing more are
+offered, each computed in R from these numbers by its textbook formulas, then reported as on
+values: descriptive statistics (N, mean, SD, SEM, the mean's t-based 95% CI); the unpaired
+t test and Welch's t test, with Cohen's d, Hedges' g and the F test of equal variances; the
+one-way ANOVA and Welch's ANOVA, with every comparison above. On a Grouped table of
+summaries, each cell (a group at a row) is its mean, SD and N: the ordinary two-way ANOVA
+(its sums of squares are computed from the cells' counts, means and scatter, as on values),
+with every comparison of the ordinary design, and unpaired multiple t tests (Welch's, or on
+one SD pooled across the rows). On an XY table of summaries, each data set is its mean, SD and
+N at each X: a regression or a curve fits the means, each weighted by its N, then adds the
+scatter around them, Σ (N − 1) × SD², to its sum of squares and Σ N − (the number of means) to
+its degrees of freedom, which gives exactly the fit of the values, each one a point (the same
+line or curve, standard errors, CIs, R², P values, derived values and interpolated unknowns).
+So are offered the linear regression (`lm`, weighted), Pearson's correlation of X and each Y
+data set (its P the slope's, its CI `cor.test`'s), the nonlinear regression with the
+comparison of two dose-response curves (`nls`, weighted), the interpolation of a standard
+curve, and the area under the curve (of the means); the regression line a graph draws is
+weighted the same way. Tests needing the values themselves (paired, repeated measures, rank,
+lognormal, Spearman's correlation, correlations of Y data sets with each other, outliers)
+aren't offered. Normality can't be tested on summaries; equal SDs are checked by Bartlett's
+test, from each SD and N. Checked: every test and comparison, from the means and SDs (or SEMs)
+and Ns of the reference Column, Grouped and XY tables (unbalanced, with replicates), gives the
+results of the same test on their values (to 1e-9; a curve to 1e-5, where `nls` stops
+converging: polished, both fits agree to 1e-9).
 
 ## Transformed tables
 

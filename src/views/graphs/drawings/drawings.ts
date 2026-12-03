@@ -161,8 +161,8 @@ export function previewUpdate(
 /** A place on the plot area, in its px; and the conversions from values of the axes to px
  *  and back, which the view gives (Plotly knows them once it has drawn). */
 export type Px = { x: number; y: number };
-export type ToPx = (x: number, y: number) => Px;
-export type FromPx = (p: Px) => { x: number; y: number };
+type ToPx = (x: number, y: number) => Px;
+type FromPx = (p: Px) => { x: number; y: number };
 
 /** How near a line a press picks it, in px. */
 const NEAR = 6;

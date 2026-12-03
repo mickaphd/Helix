@@ -1,8 +1,9 @@
 // What a web page can't do on its own on macOS: the Dock's recent projects, the accent
 // color, the clipboard's text for a command of Helix's own, the spinning wheel, links
-// opened in the browser, and Helix's own menu pictures kept visible.
+// opened in the browser, Helix's own menu pictures kept visible, and the title bar.
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-use std::ffi::CStr;
+use objc2_foundation::{NSPoint, NSRect};
+use std::ffi::{CStr, CString};
 use tauri::{AppHandle, WebviewWindow};
 
 /// `text` as an NSString.
@@ -167,5 +168,49 @@ pub fn show_menu_pictures() {
         let name = ns_string(c"NSMenuDidAddItemNotification");
         let center: *mut AnyObject = objc2::msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
         let _: () = objc2::msg_send![center, addObserver: delegate, selector: objc2::sel!(helixMenuItemAdded:), name: name, object: std::ptr::null_mut::<AnyObject>()];
+    }
+}
+
+/// The window's title and its unsaved-changes dot, each set only when it changes. Either
+/// puts the traffic lights back where AppKit keeps them, and Tauri moves them back only at
+/// the next redraw (they jumped on each ⌘S): so they are placed again at once, `at` (x, y in
+/// points: `trafficLightPosition`), as Tauri places them.
+pub fn set_title_bar(window: &WebviewWindow, title: &str, edited: bool, (x, y): (f64, f64)) {
+    let Ok(ns_window) = window.ns_window() else { return };
+    let title = CString::new(title.replace('\0', "")).unwrap_or_default();
+    unsafe {
+        let ns_window = ns_window.cast::<AnyObject>();
+        let title = ns_string(&title);
+        let shown: *mut AnyObject = objc2::msg_send![ns_window, title];
+        let same: bool = objc2::msg_send![shown, isEqualToString: title];
+        let was: bool = objc2::msg_send![ns_window, isDocumentEdited];
+        if same && was == edited {
+            return;
+        }
+        if !same {
+            let _: () = objc2::msg_send![ns_window, setTitle: title];
+        }
+        if was != edited {
+            let _: () = objc2::msg_send![ns_window, setDocumentEdited: edited];
+        }
+        // Close, minimize and zoom (NSWindowButton 0, 1, 2), and the title bar holding them.
+        let buttons: [*mut AnyObject; 3] = [0usize, 1, 2].map(|b| objc2::msg_send![ns_window, standardWindowButton: b]);
+        if buttons.iter().any(|b| b.is_null()) {
+            return;
+        }
+        let holder: *mut AnyObject = objc2::msg_send![buttons[0], superview];
+        let bar: *mut AnyObject = objc2::msg_send![holder, superview];
+        let close: NSRect = objc2::msg_send![buttons[0], frame];
+        let minimize: NSRect = objc2::msg_send![buttons[1], frame];
+        let window_frame: NSRect = objc2::msg_send![ns_window, frame];
+        let mut bar_frame: NSRect = objc2::msg_send![bar, frame];
+        bar_frame.size.height = close.size.height + y;
+        bar_frame.origin.y = window_frame.size.height - bar_frame.size.height;
+        let _: () = objc2::msg_send![bar, setFrame: bar_frame];
+        let step = minimize.origin.x - close.origin.x;
+        for (i, button) in buttons.into_iter().enumerate() {
+            let frame: NSRect = objc2::msg_send![button, frame];
+            let _: () = objc2::msg_send![button, setFrameOrigin: NSPoint::new(x + i as f64 * step, frame.origin.y)];
+        }
     }
 }

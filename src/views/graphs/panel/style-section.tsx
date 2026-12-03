@@ -40,13 +40,66 @@ export function styleControls(context: SectionContext): React.ReactNode {
   const own = ownStyle(context);
   const lines = linesGroup(context);
   const errors = errorsGroup(context);
-  return own || lines || errors ? (
+  const fit = fitGroup(context);
+  return own || lines || errors || fit ? (
     <>
       {own}
       {lines}
       {errors}
+      {fit}
     </>
   ) : null;
+}
+
+/** A regression's line or a fitted curve, while drawn: its thickness, dashes and color,
+ *  then its 95% band's fill and color, while drawn. */
+function fitGroup({ graphType, options, set, analyses }: SectionContext) {
+  const chosen = graphType === "xy-scatter" && analyses.find((a) => a.id === options.regAnalysisId);
+  if (!chosen) return null;
+  const linear = chosen.analysisType === "linear-regression";
+  const band = linear && options.regShowBand;
+  if (!options.regShowLine && !band) return null;
+  const palette = paletteOf(options);
+  return (
+    <Group title="Fit">
+      {options.regShowLine && (
+        <>
+          <ThicknessRow
+            label="Thickness"
+            value={options.fitWidth}
+            limits={GRAPH_LIMITS.fitWidth}
+            onChange={(fitWidth) => set({ fitWidth })}
+          />
+          <DashRow value={options.fitDash ?? (linear ? "dash" : "solid")} onChange={(fitDash) => set({ fitDash })} />
+          <ColorRow
+            label="Color"
+            palette={palette}
+            color={options.fitColor}
+            same="Same as Series"
+            onChange={(color) => set({ fitColor: color === SAME_AS_FILL ? undefined : color })}
+          />
+        </>
+      )}
+      {band && (
+        <>
+          <PercentRow
+            label="Band fill"
+            help="How opaque the 95% band is."
+            value={options.bandFill}
+            limits={GRAPH_LIMITS.bandFill}
+            onChange={(bandFill) => set({ bandFill })}
+          />
+          <ColorRow
+            label="Band color"
+            palette={palette}
+            color={options.bandColor}
+            same="Same as Line"
+            onChange={(color) => set({ bandColor: color === SAME_AS_FILL ? undefined : color })}
+          />
+        </>
+      )}
+    </Group>
+  );
 }
 
 /** The fill and outline of a graph's shapes: bars, boxes, violins, areas, slices. */
@@ -122,17 +175,20 @@ function linesGroup({ graphType, options, set }: SectionContext) {
         <>
           <Toggle
             label="Show censored ticks"
+            help="A tick on the curve where a subject left the study without the event (censored)."
             checked={options.survivalShowCensors}
             onChange={(survivalShowCensors) => set({ survivalShowCensors })}
           />
           <Toggle
             label="Show 95% CI band"
+            help="Each curve's 95% confidence band, lightly shaded."
             checked={options.survivalShowBand}
             onChange={(survivalShowBand) => set({ survivalShowBand })}
           />
           {options.xScale === "linear" && (
             <Toggle
               label="Show number at risk"
+              help="Under the plot, how many subjects of each group are still followed at each tick of X."
               checked={options.survivalAtRisk}
               onChange={(survivalAtRisk) => set({ survivalAtRisk })}
             />
@@ -145,13 +201,13 @@ function linesGroup({ graphType, options, set }: SectionContext) {
 
 /** Error bars (and the center line drawn with them): thickness, caps, color, and
  *  which way they go. */
-function errorsGroup({ graphType, options, set, replicates }: SectionContext) {
-  // An XY graph draws error bars around its replicates' centers.
+function errorsGroup({ graphType, options, set, replicates, summary }: SectionContext) {
+  // An XY graph draws error bars around its replicates' centers, or its summaries' means.
   const xyErrors =
     replicates &&
     (graphType === "xy-bar" ||
       graphType === "xy-area" ||
-      (graphType === "xy-scatter" && options.xyReplicates === "mean"));
+      (graphType === "xy-scatter" && (summary || options.xyReplicates === "mean")));
   const bars = (WITH_ERROR_BARS.has(graphType) || xyErrors) && options.error !== "none";
   const line = WITH_CENTER_LINE.has(graphType);
   if (!bars && !line) return null;
@@ -166,6 +222,7 @@ function errorsGroup({ graphType, options, set, replicates }: SectionContext) {
       {bars && (
         <Stepper
           label="Caps (px)"
+          help="The width of the short line at each error bar's end."
           value={options.errorCaps}
           {...GRAPH_LIMITS.errorCaps}
           step={1}
@@ -182,6 +239,7 @@ function errorsGroup({ graphType, options, set, replicates }: SectionContext) {
       {bars && (
         <Choice
           label="Direction"
+          help="Error bars on both sides of each center, or on one side only."
           value={options.errorDirection}
           onChange={(errorDirection) => set({ errorDirection })}
           items={[
@@ -207,6 +265,7 @@ function ownStyle(context: SectionContext): React.ReactNode {
   const gap = (
     <PercentRow
       label="Gap"
+      help="The space between bars side by side, as a percent of a bar's width."
       value={options.barGap}
       limits={GRAPH_LIMITS.barGap}
       onChange={(barGap) => set({ barGap })}
@@ -217,6 +276,7 @@ function ownStyle(context: SectionContext): React.ReactNode {
   const groups = (
     <Choice
       label="Groups"
+      help="Interleaved: each row's groups side by side. Separated: each group's rows together."
       value={options.groupLayout}
       onChange={(groupLayout) => set({ groupLayout })}
       items={[
@@ -242,6 +302,7 @@ function ownStyle(context: SectionContext): React.ReactNode {
             "Box",
             <Choice
               label="Whiskers"
+              help="Min to Max: from the smallest value to the largest. Tukey: to the furthest values within 1.5 × IQR of the box, the values beyond drawn as points."
               value={options.whiskers}
               onChange={(whiskers) => set({ whiskers })}
               items={[
@@ -349,7 +410,8 @@ function ownStyle(context: SectionContext): React.ReactNode {
           {graphType === "volcano" && (
             <Group title="Labels">
               <Stepper
-                label="Labeled genes"
+                label="Labeled points"
+                help="How many significant points, the most significant first, show their names on the graph."
                 value={options.volcanoLabelCount}
                 {...GRAPH_LIMITS.volcanoLabelCount}
                 step={5}

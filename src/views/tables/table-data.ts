@@ -9,7 +9,7 @@
 // Excluded cells ("row,col" keys) follow the cells around: structural edits remap
 // them so they stay attached to their values. (Graphs follow on their own: see
 // store/references.ts.)
-import type { TableData, TableType } from "../../store/types";
+import type { Summary, TableData, TableType } from "../../store/types";
 import { seriesKeyOf } from "../../lib/columns";
 import { isGrouped, leadOf } from "../../lib/dataset";
 
@@ -61,14 +61,34 @@ export function newTable(type: TableType, count: number): TableData {
   return { columns: ["Title", ...freshColumnNames(["Title"], type, count)], rows: [] };
 }
 
-/** A grouped table's sub-column names: "A:Y1", "A:Y2"… for each group key. */
-const subColumns = (keys: string[], replicates: number) =>
-  keys.flatMap((key) => Array.from({ length: replicates }, (_, r) => `${key}:Y${r + 1}`));
+/** The sub-columns of a data set of summaries, in their order. */
+export const summaryColumns = (summary: Summary) => ["Mean", summary === "sd" ? "SD" : "SEM", "N"];
 
-export function newGroupedTable(groups: number, replicates: number): TableData {
+/** A grouped table's sub-column names for each group key: "A:Y1", "A:Y2"…, or a table of
+ *  summaries' "A:Mean", "A:SD", "A:N". */
+const subColumns = (keys: string[], replicates: number, summary?: Summary) =>
+  keys.flatMap((key) =>
+    (summary ? summaryColumns(summary) : Array.from({ length: replicates }, (_, r) => `Y${r + 1}`)).map(
+      (sub) => `${key}:${sub}`,
+    ),
+  );
+
+/** A new table of `groups` groups of sub-columns after `lead` (the Title, and an XY table's
+ *  X): `replicates` each, or a table of summaries' three. */
+export function newGroupedTable(groups: number, replicates: number, lead = ["Title"], summary?: Summary): TableData {
   const keys = Array.from({ length: groups }, (_, g) => columnLetter(g));
-  return { columns: ["Title", ...subColumns(keys, replicates)], rows: [], groups, replicates };
+  return {
+    columns: [...lead, ...subColumns(keys, replicates, summary)],
+    rows: [],
+    groups,
+    replicates,
+    ...(summary && { summary }),
+  };
 }
+
+/** How many rows a table holds at most: a Column table of summaries, one (each data set's
+ *  Mean, SD and N); others, any number. */
+export const rowLimit = (data: TableData, type: TableType) => (type === "column" && data.summary ? 1 : Infinity);
 
 // ── Annotation remapping ───────────────────────────────────────────────
 
@@ -90,7 +110,8 @@ function remapExcluded(data: TableData, fn: (r: number, c: number) => [number, n
  * Adds rows as needed, and columns too unless the table is grouped (whose
  * columns come from its group structure). `type` names any new columns.
  */
-export function writeBlock(data: TableData, r: number, c: number, block: Cell[][], type: TableType): TableData {
+export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][], type: TableType): TableData {
+  const block = cells.slice(0, Math.max(0, rowLimit(data, type) - r));
   const blockWidth = block.reduce((w, row) => Math.max(w, row.length), 0);
   const needCols = isGrouped(data) ? 0 : c + blockWidth - data.columns.length;
   const columns = needCols > 0 ? [...data.columns, ...freshColumnNames(data.columns, type, needCols)] : data.columns;
@@ -107,6 +128,12 @@ export function writeBlock(data: TableData, r: number, c: number, block: Cell[][
     return row;
   });
   return { ...data, columns, rows };
+}
+
+/** `block` turned over: its rows become columns and its columns rows (Paste Transposed). */
+export function transposed(block: Cell[][]): Cell[][] {
+  const width = block.reduce((w, row) => Math.max(w, row.length), 0);
+  return Array.from({ length: width }, (_, j) => block.map((row) => row[j] ?? null));
 }
 
 /** How many of `block`'s columns, written from column `c`, a grouped table has no room
@@ -308,12 +335,13 @@ export function regroupTable(
   replicates: number,
   type: "grouped" | "xy" = "grouped",
 ): TableData {
-  // An XY table's X stays before its data sets.
+  // An XY table's X stays before its data sets; a table of summaries' have their three.
   const lead = type === "xy" ? 2 : 1;
+  const subs = data.summary ? 3 : replicates;
   const keys = [...new Set(data.columns.slice(lead).map(seriesKeyOf))].slice(0, groups);
   // A new group takes the letter of its place (C for the third), or the next free one.
   for (let i = keys.length; keys.length < groups; i++) if (!keys.includes(columnLetter(i))) keys.push(columnLetter(i));
-  const columns = [...data.columns.slice(0, lead), ...subColumns(keys, replicates)];
+  const columns = [...data.columns.slice(0, lead), ...subColumns(keys, subs, data.summary)];
   const from = columns.map((name, c) => (c < lead ? c : data.columns.indexOf(name)));
   const to = (c: number) => (c < lead ? c : columns.indexOf(data.columns[c]));
   return {
@@ -321,7 +349,7 @@ export function regroupTable(
     columns,
     rows: data.rows.map((row) => from.map((c) => (c < 0 ? null : (row[c] ?? null)))),
     groups,
-    replicates,
+    replicates: subs,
     excluded: remapExcluded(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
     widths: widthsOf(data.widths, columns),
   };
@@ -362,21 +390,14 @@ export function replicateXY(data: TableData, replicates: number): { data: TableD
 }
 
 /** Whether regrouping to these counts deletes a value (a group or sub-column beyond them holding one). */
-export function regroupLoses(data: TableData, groups: number, replicates: number): boolean {
-  const kept = new Set(regroupTable(data, groups, replicates).columns);
+export function regroupLoses(
+  data: TableData,
+  groups: number,
+  replicates: number,
+  type: "grouped" | "xy" = "grouped",
+): boolean {
+  const kept = new Set(regroupTable(data, groups, replicates, type).columns);
   return data.columns.some((name, c) => !kept.has(name) && data.rows.some((row) => row[c]));
-}
-
-/** Stored cells whose text contains `query` (any case), row by row. */
-export function findCells(data: TableData, query: string): { r: number; c: number }[] {
-  const q = query.toLowerCase();
-  const found: { r: number; c: number }[] = [];
-  data.rows.forEach((row, r) =>
-    row.forEach((cell, c) => {
-      if (cell?.toLowerCase().includes(q)) found.push({ r, c });
-    }),
-  );
-  return found;
 }
 
 /** Sets column `c`'s width, or (undefined) lets it fit its content again. */

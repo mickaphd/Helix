@@ -1,17 +1,17 @@
 // Host for a graph node: reads the parent table (lib/dataset.ts), draws the chart
 // with Plotly on a sheet (exactly the exported image), and shows the Format panel. It
-// assembles; each concern lives apart: what the user does on the plot (plot/plot-events.ts),
-// the sheet's zoom and its size dragged by an axis (plot/sheet.ts), Plotly itself
-// (plot/plotly.ts), what the table's analyses draw on it (overlays/), what is drawn by hand
-// (drawings/).
+// assembles; each concern lives apart: what it draws of its table (use-graph-data.ts),
+// what the user does on the plot (plot/plot-events.ts), the sheet's zoom and its size
+// dragged by an axis (plot/sheet.ts), Plotly itself (plot/plotly.ts), what the table's
+// analyses draw on it (overlays/), what is drawn by hand (drawings/).
 import * as React from "react";
+import { useFound } from "../../store/use-search";
 import { cn } from "../../ui/controls";
 import { WithInspector } from "../../components/inspector";
 import {
   clamp,
   DEFAULT_GRAPH_OPTIONS,
   GRAPH_LIMITS,
-  hasXColumn,
   SAME_AS_FILL,
   type GraphOptions,
   type Drawing,
@@ -21,19 +21,17 @@ import {
 } from "../../store/types";
 import type { LinearRegressionParams, LogisticRegressionParams, NonlinearRegressionParams } from "../../stats/types";
 import { useProjectStore } from "../../store/use-project-store";
-import { groupsOf, isGrouped, readTable, splitXY, xyProblem, type Column } from "../../lib/dataset";
+import { isGrouped, splitXY } from "../../lib/dataset";
 import { paletteOf } from "../../lib/palettes";
-import { computeGroupedDEG } from "../../lib/deg";
 import { useAnalysis } from "../analyses/use-analysis";
-import { addToLayout, axisKind, choosableSets, GRAPHS, graphSeries, hasValueAxis, plotColumns, settingsAxis } from ".";
+import { addToLayout, GRAPHS, hasValueAxis, settingsAxis } from ".";
 import { addFittedCurves, addLogisticCurve } from "./overlays/fitted-curve";
 import { FormatPanel } from "./panel/format-panel";
 import { copyGraphImage, saveGraphImage } from "./plot/graph-export";
-import { fitLabels, marginsFor, onAxis, refLineParts } from "./plot/layouts";
+import { fitLabels, marginsFor, onAxis, refLineParts, withTitle } from "./plot/layouts";
 import { INK, paintOf } from "./plot/paint";
 import { MOVABLE } from "./plot/texts";
-import { rowValues } from "./plot/rows";
-import { withCaps } from "./plot/traces";
+import { pointsOverAxes, withCaps } from "./plot/traces";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
 import {
   aroundAxes,
@@ -64,9 +62,9 @@ import { addSignificance, deriveComparisons, GROUPED_STARS, starsFit } from "./o
 import { bracketAt, dragBracket } from "./overlays/bracket-drag";
 import { drawnKeys, drawnStyle, picked, pointLabels, resizePoints, selectionRing, stylePoints } from "./plot/selection";
 import { chooseSelectionStyle } from "./panel/style-menus";
-import { genesNamed, volcanoAxes, volcanoPair } from "./types/volcano";
+import { genesNamed } from "./types/volcano";
 import { placed, titleCase } from "../../lib/format";
-import { tooManyBins } from "../../lib/histogram";
+import { useGraphData } from "./use-graph-data";
 
 // WebGL's resolution, which Plotly takes up to 4.
 const GL_RATIO = { min: 1, max: 4 };
@@ -99,10 +97,20 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // its place in the list (never saved, as the points picked).
   const [tool, setTool] = React.useState<DrawTool>("select");
   const [chosen, setChosen] = React.useState<number | null>(null);
+  // A search result found here: its drawing picked.
+  useFound(node.id, (target) => {
+    if (!("drawing" in target)) return;
+    setTool("select");
+    setChosen(target.drawing);
+  });
   // Asks the style bar for the picked drawing's words (a text just placed, a double-click).
   const [typing, setTyping] = React.useState(0);
+  // The settings of an axis title as drawn: horizontal bars keep their value axis's in y.
+  const titleKey = (of: "x" | "y" | "y2") => (of === "y2" ? "y2" : settingsAxis(type, of));
   // The title being typed in place, if one is.
   const [titleTyping, setTitleTyping] = React.useState<TitleTyping | null>(null);
+  // Each axis's title as drawn (by its settings key), so Text shows a title given by default.
+  const [drawnTitles, setDrawnTitles] = React.useState<Partial<Record<"x" | "y" | "y2", string>>>({});
   // The element Plotly last drew the graph into, once it has.
   const [plotEl, setPlotEl] = React.useState<PlotElement | null>(null);
   // The drawings' texts as Plotly last drew them: their outline's size.
@@ -134,82 +142,30 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const [margins, setMargins] = React.useState<Margins | null>(null);
   const [newLineAt, setNewLineAt] = React.useState(0);
 
-  // ── Data ─────────────────────────────────────────────────────────────
+  // What it draws of its table.
+  const {
+    dataset,
+    columns,
+    volcanoGroups,
+    volcanoColumns,
+    volcanoLeftOut,
+    choosable,
+    shownSets,
+    allSeries,
+    seriesNames,
+    buildOptions,
+    atValues,
+    horizontal,
+    axes,
+    scaled,
+    logDrawn,
 
-  const dataset = data ? readTable(data) : null;
-  const columns = React.useMemo(
-    () => (dataset && parent?.tableType ? plotColumns(dataset, type, options, parent.tableType) : []),
-    [dataset, type, options.center, options.xVariable, options.yVariable, options.sets?.join("\n"), parent?.tableType],
-  );
-  // A graph of a table with an X needs numbers in X and in a Y column, and says which it lacks;
-  // a survival curve, one column per group (each row a subject, or a count), never replicates.
-  const xyLack =
-    type === "survival" && parent?.data && isGrouped(parent.data)
-      ? "Each group needs one column of event codes or survivor counts, not replicates."
-      : family === "xy" && parent?.tableType && hasXColumn(parent.tableType) && dataset
-        ? xyProblem(dataset.columns)
-        : undefined;
-
-  // A volcano on a grouped table: Helix computes the DEGs between two of its groups
-  // (per-row Welch t test + BH FDR) and plots them, read like any other table.
-  const volcanoGroups =
-    family === "volcano" && parent?.tableType === "grouped" && dataset
-      ? groupsOf(dataset.numeric).map((g) => g.name)
-      : undefined;
-  const volcanoColumns = React.useMemo(() => {
-    if (!volcanoGroups || !data) return columns;
-    const [a, b] = volcanoPair(volcanoGroups, options);
-    const deg = a && b && a !== b ? computeGroupedDEG(data, a, b, options.volcanoEffect) : [];
-    // One row per table row, so a gene keeps its row's number (its key, see volcano.ts).
-    const rows: (string | null)[][] = data.rows.map(() => []);
-    for (const d of deg) rows[d.row] = [null, d.label, String(d.log2FC), String(d.p), String(d.padj)];
-    return readTable({ columns: ["Title", "Gene", "Log2 FC", "P", "FDR"], rows }).columns;
-  }, [columns, data, volcanoGroups?.join("\n"), options.volcanoGroupA, options.volcanoGroupB, options.volcanoEffect]);
-  // The rows of a grouped table holding values of the two groups that gave no gene.
-  const volcanoLeftOut = React.useMemo(() => {
-    if (!volcanoGroups || !dataset) return 0;
-    const pair = volcanoPair(volcanoGroups, options);
-    const held = groupsOf(dataset.numeric)
-      .filter((g) => pair.includes(g.name))
-      .flatMap((g) => g.columns);
-    const rows = new Set(held.flatMap((c) => c.rows));
-    return rows.size - (volcanoColumns.find((c) => c.name === "Log2 FC")?.values.length ?? 0);
-  }, [dataset, volcanoColumns, volcanoGroups?.join("\n"), options.volcanoGroupA, options.volcanoGroupB]);
-
-  // The table's series, whose places give their colors, and those shown (the data sets the
-  // graph chose), one row each in the Series section.
-  const choosable = dataset && parent?.tableType ? choosableSets(type, dataset, parent.tableType) : [];
-  const shownSets = choosable.length ? options.sets : undefined;
-  const allSeries = data && parent?.tableType ? graphSeries(type, data, parent.tableType, options) : [];
-  const seriesNames = shownSets ? allSeries.filter((n) => shownSets.includes(n)) : allSeries;
-  // The data sets it shows that are left in the table: none, and it says so.
-  const setsGone = shownSets && !shownSets.some((n) => choosable.includes(n));
-
-  // The grouped volcano maps the computed DEG columns (P values) onto its axes; an XY
-  // table's X is its X column.
-  const buildOptions = volcanoGroups
-    ? {
-        ...options,
-        volcanoLabel: "Gene",
-        volcanoX: "Log2 FC",
-        volcanoY: options.volcanoSignificance === "fdr" ? "FDR" : "P",
-        volcanoYIsPValue: true,
-      }
-    : family === "volcano" && parent?.tableType === "xy"
-      ? { ...options, volcanoX: dataset?.columns[0]?.name }
-      : options;
-  // Its axes: connected lines' rows can stand at their titles' values when all are numbers.
-  const rowsAt = GRAPHS[type].placesRows ? rowValues(columns, dataset?.titles) : undefined;
-  const atValues = !!rowsAt;
-  const { horizontal } = GRAPHS[type];
-  const axes = GRAPHS[type].axes(options, atValues);
-  const scaled = {
-    x: axisKind(type, options, "x", atValues) === "scale",
-    y: axisKind(type, options, "y", atValues) === "scale",
-  };
-  // Which axes, as drawn, are on a log scale (horizontal bars draw their y keys across).
-  const logKeys = { x: scaled.x && options.xScale !== "linear", y: scaled.y && options.yScale !== "linear" };
-  const logDrawn = horizontal ? { x: logKeys.y, y: logKeys.x } : logKeys;
+    logLeftOut,
+    binsTooMany,
+    volcanoBelowZero,
+    lack,
+    hasData,
+  } = useGraphData(type, options, parent);
   // Drawings picked, moved and resized with the pointer in hand.
   const edit = useDrawingEdit({
     el: plotEl,
@@ -222,40 +178,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
     fontSize: options.fontSize,
     sizes,
   });
-  // What a graph can't draw, said in its Format panel: values at or under 0 on a log axis
-  // (X: only a numeric one, an XY table's first column or the rows' values), a volcano's P
-  // values under 0.
-  const atOrUnder0 = (cols: Column[]) => cols.reduce((n, c) => n + c.values.filter((v) => v <= 0).length, 0);
-  const logLeftOut = {
-    x: logKeys.x ? (rowsAt ? rowsAt.filter((v) => v != null && v <= 0).length : atOrUnder0(columns.slice(0, 1))) : 0,
-    // A histogram's Y counts values: an empty bin is simply not drawn.
-    y: logKeys.y && family !== "histogram" ? atOrUnder0(family === "xy" ? columns.slice(1) : columns) : 0,
-  };
-  const binsTooMany =
-    family === "histogram" &&
-    tooManyBins(
-      columns.flatMap((c) => c.values),
-      options.binWidth,
-    );
-  const volcanoY =
-    family === "volcano" && !volcanoGroups
-      ? volcanoAxes(
-          volcanoColumns.filter((c) => c.values.length > 0),
-          volcanoColumns,
-          buildOptions,
-        ).y
-      : undefined;
-  const volcanoBelowZero = volcanoY?.values.filter((p) => p < 0).length ?? 0;
-  // A volcano whose chosen column is gone says so, and draws no other in its place.
-  const gone = family === "volcano" ? volcanoAxes([], volcanoColumns, buildOptions).gone : undefined;
-  const lack =
-    xyLack ??
-    (gone !== undefined
-      ? `The column “${gone}” is no longer in the table.`
-      : setsGone
-        ? "None of the data sets this graph shows is left in the table: choose some in its Data section."
-        : undefined);
-  const hasData = !lack && columns.some((c) => c.values.length > 0);
 
   // The figure's traces as last drawn, without the selection ring.
   const [drawn, setDrawn] = React.useState<unknown[]>([]);
@@ -277,7 +199,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const firstSelected = selected.values().next().value;
   const firstStyle = firstSelected === undefined ? undefined : styleOf(firstSelected);
 
-  // The genes named in the Find gene field become the selection; returns the names no gene has.
+  // The genes named in the Find by name field become the selection; returns the names no gene has.
   const findGenes = (query: string) => {
     const { keys, missing } = genesNamed(volcanoColumns, buildOptions, query, dataset?.titles);
     setSelected(new Set(keys));
@@ -349,7 +271,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       };
       if (title.of === "plot") typeIn();
       else {
-        const gap = settingsAxis(type, title.of) === "x" ? "xTitleGap" : "yTitleGap";
+        const gap = `${titleKey(title.of)}TitleGap` as const;
         dragTitleGap(plotEl, e, title.of, options[gap], GRAPH_LIMITS[gap], zoom, (g) => set({ [gap]: g }), typeIn);
       }
       return true;
@@ -430,6 +352,14 @@ export function GraphView({ node }: { node: ProjectNode }) {
       const paint = paintOf(options, allSeries.length, allSeries);
       const fig = GRAPHS[type].build(volcanoColumns, buildOptions, paint, dataset?.titles);
       fig.data = withCaps(fig.data, options);
+      const titles = Object.fromEntries(
+        (["x", "y", "y2"] as const).map((of) => {
+          const axis = fig.layout[`${of === "y2" ? "yaxis2" : `${of}axis`}`] as
+            { title?: { text?: string } } | undefined;
+          return [titleKey(of), axis?.title?.text ?? ""];
+        }),
+      );
+      setDrawnTitles((was) => (JSON.stringify(was) === JSON.stringify(titles) ? was : titles));
       if (stars && options.sigAnalysisId)
         addSignificance(fig, columns, type, options, comparisons ?? [], dataset?.titles);
       if (type === "xy-scatter" && curveParams) {
@@ -443,6 +373,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         if (curveFit && x && y && options.regShowLine)
           addLogisticCurve(fig, x, y, ys, curveFit, options.regShowEquation, options, paint);
       } else if (type === "xy-scatter" && regNode) addRegression(fig, columns, options, regParams, paint);
+      pointsOverAxes(fig);
       // The points' names are part of the figure (the volcano places its own, among the
       // genes it names); the selection ring only of the view.
       const labels =
@@ -452,7 +383,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
               ...label,
               // A text sits at the log10 of its place on a log axis.
               x: scaled.x ? onAxis(label.x, options.xScale) : label.x,
-              y: scaled.y ? onAxis(label.y, options.yScale) : label.y,
+              y:
+                label.yref === "y2"
+                  ? onAxis(label.y, options.y2Scale)
+                  : scaled.y
+                    ? onAxis(label.y, options.yScale)
+                    : label.y,
             }));
       addToLayout(fig, { annotations: labels });
       if (hasValueAxis(family) && options.refLines?.length) addToLayout(fig, refLineParts(options, !!horizontal));
@@ -470,7 +406,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       if (mode !== undefined) Object.assign(fig.layout, { dragmode: mode, newshape: NEW_SHAPE });
       await Plotly.react(
         el,
-        ring ? [...fig.data, ring] : fig.data,
+        [...fig.data, ...ring],
         { ...fig.layout, ...size },
         { displayModeBar: false, scrollZoom: false, doubleClick: false, plotGlPixelRatio: glRatio, edits: MOVABLE },
       );
@@ -536,11 +472,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
   return (
     <WithInspector
       title={node.name}
-      tag={titleCase(GRAPHS[type].label)}
+      tags={[titleCase(GRAPHS[type].label)]}
       node={node}
       settings={
         <FormatPanel
           graphId={node.id}
+          drawnTitles={drawnTitles}
           newLineAt={newLineAt}
           allSeries={allSeries}
           sets={choosable}
@@ -569,6 +506,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
           atValues={atValues}
           binsTooMany={binsTooMany}
           replicates={parent?.tableType === "xy" && Boolean(parent.data && isGrouped(parent.data))}
+          summary={Boolean(parent?.data?.summary)}
           onFindGenes={findGenes}
           numericNames={dataset?.numeric.map((c) => c.name) ?? []}
           allNames={dataset?.columns.map((c) => c.name) ?? []}
@@ -625,8 +563,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       done={(text) => {
                         setTitleTyping(null);
                         if (text === null || text === titleTyping.text) return;
-                        const of = titleTyping.of === "plot" ? "plot" : settingsAxis(type, titleTyping.of);
-                        set(of === "plot" ? { title: text } : of === "x" ? { xLabel: text } : { yLabel: text });
+                        const of = titleTyping.of;
+                        set(of === "plot" ? { title: text } : withTitle(options, titleKey(of), text));
                       }}
                     />
                   )}

@@ -38,6 +38,10 @@ import {
   type TagColor,
   TRANSFORMS,
   Z_WITHIN,
+  SUMMARIES,
+  SUMMARY_TABLES,
+  isOneOf,
+  type TableType,
 } from "../store/types";
 import {
   type AnalysisParams,
@@ -59,11 +63,11 @@ import {
 } from "../stats/types";
 import { NAMED_COLORS, mix, paletteNamed, savedPalette } from "./palettes";
 import { TABLES } from "../views/tables";
-import { GRAPHS, GRAPH_OPTIONS_BY_TABLE } from "../views/graphs";
+import { GRAPHS, graphOptions } from "../views/graphs";
 import { ANALYSES } from "../stats";
 import { isGrouped } from "./dataset";
 import { seriesKeyOf } from "./columns";
-import { regroupTable } from "../views/tables/table-data";
+import { regroupTable, summaryColumns } from "../views/tables/table-data";
 import { transformTable } from "./transform";
 
 export const PROJECT_FILE_EXTENSION = "hlx";
@@ -129,7 +133,7 @@ const NODE_KEYS = Object.keys({
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
 const DATA_KEYS = Object.keys({
-  columns: 1, rows: 1, groups: 1, replicates: 1, excluded: 1,
+  columns: 1, rows: 1, groups: 1, replicates: 1, summary: 1, excluded: 1,
   widths: 1, freezeTitle: 1,
 } satisfies Record<keyof TableData, 1>);
 
@@ -140,14 +144,15 @@ type OptionalOption = {
 // prettier-ignore
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", binWidth: "number",
+  y2Min: "number", y2Max: "number", y2Step: "number", y2Sets: "texts", noTitles: "texts",
   sigAnalysisId: "text", sigPairs: "texts", regAnalysisId: "text", xVariable: "text", yVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text",
   palette: "palette", series: "styles", points: "pointStyles",
-  outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
+  outlineColor: "color", pointOutlineColor: "color", errorColor: "color", fitColor: "color", bandColor: "color", fitDash: "dash",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // Options whose text is the user's (titles, column names), not a choice from a list.
-const FREE_TEXT_OPTIONS = new Set(["title", "xLabel", "yLabel"]);
+const FREE_TEXT_OPTIONS = new Set(["title", "xLabel", "yLabel", "y2Label"]);
 
 // Every graph option offering choices has its list, and every number its limits.
 type ChoiceOption = {
@@ -338,7 +343,9 @@ const READ_OPTION = {
   refLines: readRefLines,
   drawings: readDrawings,
   color: (v: unknown) => (isHex(v) ? v : undefined),
+  dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
 };
+const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 
 /** Colors a table kept for its graphs before Helix 1.0.3: its series' and its cells'. */
 type TableColors = { series?: Record<string, PaletteColor>; cells?: Record<string, PaletteColor> };
@@ -357,6 +364,19 @@ function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColo
     beyond += cells.slice(columns.length).filter((c) => c !== null).length;
     return cells.slice(0, columns.length);
   });
+  const lead = type === "xy" ? 2 : 1;
+  // A table of summaries: a Column, Grouped or XY table's data sets of Mean, SD (or SEM) and
+  // N, every column after the lead one of these ("A:Mean"…; one missing is put back below);
+  // else the table holds values, its columns as they are. A Column table's holds one row.
+  const kind = lower(d.summary);
+  const summary =
+    SUMMARY_TABLES.includes(type as TableType) &&
+    isOneOf(SUMMARIES, kind) &&
+    isCount(d.groups) &&
+    isCount(d.replicates) &&
+    columns.length > lead &&
+    columns.slice(lead).every((c) => summaryColumns(kind).some((sub) => c.endsWith(`:${sub}`)));
+  if (summary && type === "column") for (const row of rows.splice(1)) beyond += row.filter((c) => c !== null).length;
   const onCell = (k: unknown): k is string => {
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;
@@ -367,23 +387,24 @@ function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColo
         Object.entries(d.widths).filter(([name, w]) => columns.includes(name) && isFiniteNumber(w) && w > 0),
       )
     : {};
-  // Groups of sub-columns: a Grouped table's, or an XY table's data sets of replicates (after X).
-  const grouping = (type === "grouped" || type === "xy") && isCount(d.groups) && isCount(d.replicates);
+  // Groups of sub-columns: a Grouped table's, an XY table's data sets of replicates (after
+  // X), or a table of summaries'.
+  const grouping = summary || ((type === "grouped" || type === "xy") && isCount(d.groups) && isCount(d.replicates));
   let data = defined({
     ...d,
     columns,
     rows,
     groups: grouping ? d.groups : undefined,
     replicates: grouping ? d.replicates : undefined,
+    summary: summary ? kind : undefined,
     excluded: excluded.length ? excluded : undefined,
     widths: Object.keys(widths).length ? (widths as Record<string, number>) : undefined,
     freezeTitle: d.freezeTitle === true || undefined,
   } as TableData);
-  const lead = type === "xy" ? 2 : 1;
   if (isGrouped(data) && columns.length > lead) {
     const groups = [...new Set(columns.slice(lead).map(seriesKeyOf))];
     const replicates = Math.max(...groups.map((g) => columns.slice(lead).filter((c) => seriesKeyOf(c) === g).length));
-    if (groups.length !== data.groups || replicates !== data.replicates)
+    if (groups.length !== data.groups || replicates !== data.replicates || summary)
       data = defined(regroupTable(data, groups.length, replicates, type === "xy" ? "xy" : "grouped"));
   }
   return { data, colors: { series: colors(seriesColors), cells: colors(pointColors) }, beyond };
@@ -595,9 +616,13 @@ export function parseProjectFile(
       if (!node.graphOptions!.palette) colorsFromHelix1(node, tableColors[node.parentId!]?.series);
       pointsFromCells(node, tableColors[node.parentId!]?.cells);
     }
-    const tableType = nodeOf(node.parentId)?.tableType;
+    const table = nodeOf(node.parentId);
+    const tableType = table?.tableType;
     if (node.type !== "graph" || !node.graphType || !tableType) continue;
-    if (isIn(GRAPHS, node.graphType) && !GRAPH_OPTIONS_BY_TABLE[tableType].some((o) => o.value === node.graphType)) {
+    if (
+      isIn(GRAPHS, node.graphType) &&
+      !graphOptions(tableType, table!.data?.summary).some((o) => o.value === node.graphType)
+    ) {
       issues.push({
         message: `Graph “${node.name}” isn't a chart Helix offers for a ${TABLES[tableType].label} table.`,
       });

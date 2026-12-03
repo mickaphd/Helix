@@ -1,5 +1,6 @@
 // How a graph paints its series (`Paint`): colors, fills, patterns, outlines, points.
 import {
+  isDotted,
   SAME_AS_FILL,
   type FillPattern,
   type GraphOptions,
@@ -26,6 +27,9 @@ export interface Paint {
   pattern: (key: string, index: number) => { shape: string; fgcolor: string; bgcolor: string } | undefined;
   /** Its error bars of `errors` (Plotly's `error_y` or `error_x`; none where null). */
   errorBars: (key: string, index: number, errors: (number | null)[]) => Record<string, unknown>;
+  /** Its fitted line or curve (`dash`: unless chosen) and the 95% band's fill. */
+  fit: (key: string, index: number, dash: LineDash) => { color: string; width: number; dash: LineDash };
+  band: (key: string, index: number) => string;
   /** Its mean or median line, drawn like its error bars (Plotly's `line`). */
   centerLine: (key: string, index: number) => { color: string; width: number };
   /** The fill of its bars, boxes, violins and areas. */
@@ -121,6 +125,12 @@ export function paintOf(options: GraphOptions, count: number, order?: string[]):
       };
     },
     centerLine: (key, index) => ({ color: errorColor(key, index), width: options.errorWidth }),
+    fit: (key, index, dash) => ({
+      color: options.fitColor ?? color(key, index),
+      width: options.fitWidth,
+      dash: options.fitDash ?? dash,
+    }),
+    band: (key, index) => withOpacity(options.bandColor ?? options.fitColor ?? color(key, index), options.bandFill),
     fill,
     dot: (key, index) => withOpacity(color(key, index), options.pointFill),
     shape,
@@ -142,13 +152,22 @@ export function paintOf(options: GraphOptions, count: number, order?: string[]):
   };
 }
 
+// A dotted shape is open: Plotly draws its ring and dot in the marker's color, at the
+// outline's thickness, so they take the point's own color, unfaded, at 1.5 px at least.
+const markerColor = (shape: PointShape, color: string, fill: number) =>
+  isDotted(shape) ? color : withOpacity(color, fill);
+const markerLine = (shape: PointShape, outline: number) => (isDotted(shape) ? Math.max(outline, 1.5) : outline);
+
 /** A series' point marker: its fill, shape, size and outline. */
-export const seriesMarker = (paint: Paint, key: string, index: number) => ({
-  color: paint.dot(key, index),
-  size: paint.size,
-  symbol: paint.shape(key),
-  line: { color: paint.outlineColor(paint.color(key, index)), width: paint.outline },
-});
+export function seriesMarker(paint: Paint, key: string, index: number) {
+  const [color, shape] = [paint.color(key, index), paint.shape(key)];
+  return {
+    color: isDotted(shape) ? color : paint.dot(key, index),
+    size: paint.size,
+    symbol: shape,
+    line: { color: paint.outlineColor(color), width: markerLine(shape, paint.outline) },
+  };
+}
 
 /** A series' individual points, each (`pointKeys[i]`) with its own style — Plotly's
  *  marker color, size, symbol and outline accept a same-length array — and its key, so
@@ -158,10 +177,14 @@ export function seriesPoints(paint: Paint, key: string, index: number, pointKeys
   return {
     customdata: pointKeys,
     marker: {
-      color: styles.map((s) => withOpacity(s.color, s.fill)),
+      color: styles.map((s) => markerColor(s.shape, s.color, s.fill)),
       size: styles.map((s) => s.size),
       symbol: styles.map((s) => s.shape),
-      line: { color: styles.map((s) => s.outlineColor), width: styles.map((s) => s.outline) },
+      line: { color: styles.map((s) => s.outlineColor), width: styles.map((s) => markerLine(s.shape, s.outline)) },
     },
   };
 }
+
+/** Each of `sets` with the color it is drawn in (its place among them, as `paint` places it). */
+export const seriesColors = (sets: { name: string }[], paint: Paint) =>
+  sets.map((s, i) => ({ name: s.name, color: paint.color(s.name, i) }));

@@ -14,6 +14,10 @@
   --desk: rgb(0 0 0 / 0.05); /* around a graph's sheet */
   --edge: rgb(0 0 0 / 0.25); /* around a color mark, so a white one shows (a black one in dark) */
   --sheet-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.08);
+  /* The sidebar's icons: a table, an analysis, a graph (macOS's green, purple, orange) */
+  --table: #28a745;
+  --analysis: #a550d9;
+  --graph: #f08c00;
 }
 
 /* The window's appearance: the system's, or View ▸ Appearance (which sets the window's). */
@@ -29,6 +33,9 @@
     --desk: rgb(0 0 0 / 0.3);
     --edge: rgb(255 255 255 / 0.55);
     --sheet-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 4px 18px rgb(0 0 0 / 0.5);
+    --table: #32d74b;
+    --analysis: #bf5af2;
+    --graph: #ff9f0a;
     color-scheme: dark;
   }
 }
@@ -48,6 +55,9 @@
   --color-excluded: var(--excluded);
   --color-desk: var(--desk);
   --color-edge: var(--edge);
+  --color-table: var(--table);
+  --color-analysis: var(--analysis);
+  --color-graph: var(--graph);
   --shadow-sheet: var(--sheet-shadow);
 
   --text-small: 11px;
@@ -111,7 +121,7 @@
 }
 /* A click on a title types it in; an axis title is dragged away from its axis or toward it
  * (sheet.ts). Plotly lets the pointer through its titles: they take it. */
-.js-plotly-plot :is(.g-gtitle, .g-xtitle, .g-ytitle) text {
+.js-plotly-plot :is(.g-gtitle, .g-xtitle, .g-ytitle, .g-y2title) text {
   pointer-events: all;
 }
 .js-plotly-plot .g-gtitle text {
@@ -120,7 +130,7 @@
 .js-plotly-plot .g-xtitle text {
   cursor: ns-resize !important;
 }
-.js-plotly-plot .g-ytitle text {
+.js-plotly-plot :is(.g-ytitle, .g-y2title) text {
   cursor: ew-resize !important;
 }
 

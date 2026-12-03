@@ -3,8 +3,11 @@
 // line's dashes, an outline's color, the selected points' style. Each line shows what
 // it picks, drawn here as a picture.
 import {
+  GRAPH_CHOICES,
   GRAPH_LIMITS,
+  isDotted,
   PALETTE_KINDS,
+  undotted,
   SAME_AS_FILL,
   type FillPattern,
   type GraphPalette,
@@ -68,22 +71,33 @@ function strip(palette: GraphPalette, chosen: boolean): Picture {
   });
 }
 
-/** Each point shape as an SVG path in a 36 × 36 box: drawn in the menus and the panel. */
-export const SHAPE_PATHS: Record<PointShape, string> = {
+/** Each point shape as an SVG path in a 36 × 36 box (a dotted one its ring's, drawn
+ *  round `SHAPE_DOT`): drawn in the menus and the panel. */
+const PATHS: Partial<Record<PointShape, string>> = {
   circle: "M30 18A12 12 0 1 1 6 18A12 12 0 1 1 30 18Z",
   square: "M8 8H28V28H8Z",
   diamond: "M18 4L32 18L18 32L4 18Z",
   "triangle-up": "M18 5L31 29H5Z",
   "triangle-down": "M5 7H31L18 31Z",
 };
-const SHAPES = Object.keys(SHAPE_PATHS) as PointShape[];
+const SHAPES = GRAPH_CHOICES.pointShape;
+export const SHAPE_PATHS = Object.fromEntries(SHAPES.map((s) => [s, PATHS[undotted(s)]!])) as Record<
+  PointShape,
+  string
+>;
+export const SHAPE_DOT = "M21 18A3 3 0 1 1 15 18A3 3 0 1 1 21 18Z";
 
-/** `shape` filled with `color`, ringed when chosen. */
+/** `shape` in `color` (filled, or a ring round a dot), ringed when chosen. */
 function mark(color: string, shape: PointShape, chosen: boolean): Picture {
   return picture(HEIGHT, (g) => {
     const path = new Path2D(SHAPE_PATHS[shape]);
     g.fillStyle = color;
-    g.fill(path);
+    if (isDotted(shape)) {
+      g.strokeStyle = color;
+      g.lineWidth = 3;
+      g.stroke(path);
+      g.fill(new Path2D(SHAPE_DOT));
+    } else g.fill(path);
     outline(g, chosen, path);
   });
 }
@@ -100,7 +114,10 @@ const swatch = (c: string, current: string, pick: (color: string) => void) => ({
 
 /** Menu lines picking each shape, drawn in `color`. */
 const shapeItems = (color: string, current: PointShape, pick: (shape: PointShape) => void) =>
-  SHAPES.map((shape) => ({ text: "", icon: mark(color, shape, shape === current), action: () => pick(shape) }));
+  SHAPES.flatMap((shape, i) => [
+    ...(isDotted(shape) && !isDotted(SHAPES[i - 1]) ? [separator] : []),
+    { text: "", icon: mark(color, shape, shape === current), action: () => pick(shape) },
+  ]);
 
 /** Each line's dashes in a 36-pixel picture: on and off lengths. */
 export const DASH_ARRAYS: Record<LineDash, number[]> = { solid: [], dash: [7, 4], dot: [2, 4], dashdot: [7, 3, 2, 3] };
@@ -302,23 +319,26 @@ export const chooseColor = (
   pick: (color: string) => void,
 ) => popupMenu(colorItems(palette, current, same, pick));
 
+/** A point's style as the points' menu shows it (the first point's). */
+interface ShownPointStyle {
+  color: string;
+  shape: PointShape;
+  size: number;
+  fill: number;
+  outline: number;
+  outlineColor: string;
+  label: boolean;
+}
+type PointActions = { style: (style: PointStyle) => void; resize: (by: number) => void; reset: () => void };
+
 /** The selected points' menu, in the Selected points section's order: their color,
  *  shape, size, fill and outline color (as `current`, the first one's), their names
- *  shown or not, and a reset. */
-export function chooseSelectionStyle(
-  palette: GraphPalette,
-  current: {
-    color: string;
-    shape: PointShape;
-    size: number;
-    fill: number;
-    outline: number;
-    outlineColor: string;
-    label: boolean;
-  },
-  act: { style: (style: PointStyle) => void; resize: (by: number) => void; reset: () => void },
-) {
-  return popupMenu([
+ *  shown or not, and a reset. A table's cells offer it too (Point Style). */
+export const chooseSelectionStyle = (palette: GraphPalette, current: ShownPointStyle, act: PointActions) =>
+  popupMenu(pointStyleItems(palette, current, act));
+
+export function pointStyleItems(palette: GraphPalette, current: ShownPointStyle, act: PointActions) {
+  return [
     {
       text: "Color",
       items: swatchesOf(palette).map((c) => swatch(c, current.color, (color) => act.style({ color }))),
@@ -350,7 +370,7 @@ export function chooseSelectionStyle(
     },
     separator,
     { text: "Reset Style", action: act.reset },
-  ]);
+  ];
 }
 
 /** Points' shape, drawn in `color` (every point's: a neutral gray). */

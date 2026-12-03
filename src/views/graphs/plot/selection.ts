@@ -12,7 +12,8 @@ import { pointName, textWidth } from "./texts";
 type PerPoint<T> = T | T[];
 interface PointsTrace {
   x: number[];
-  y: number[];
+  y: (number | null)[];
+  yaxis?: string;
   customdata?: unknown;
   marker?: {
     color?: PerPoint<string>;
@@ -25,24 +26,34 @@ interface PointsTrace {
 const RING = "selection"; // the ring trace's `meta`, which export leaves out
 const at = <T>(v: PerPoint<T> | undefined, i: number, fallback: T) => (Array.isArray(v) ? v[i] : (v ?? fallback));
 
-/** Every keyed point the figure draws: where, and how (its color, and apart its fill's opacity). */
+/** Every keyed point the figure draws: where, and how (its color, and apart its fill's
+ *  opacity). A point beyond a range typed (no Y) isn't drawn. */
 function drawnPoints(data: unknown[]) {
   return (data as PointsTrace[]).flatMap((t) =>
     Array.isArray(t.customdata)
-      ? (t.customdata as string[]).map((key, i) => ({
-          key,
-          x: t.x[i],
-          y: t.y[i],
-          style: {
-            color: hexOf(at(t.marker?.color, i, INK)),
-            size: at(t.marker?.size, i, 7),
-            shape: at(t.marker?.symbol, i, "circle" as PointShape),
-            fill: opacityOf(at(t.marker?.color, i, INK)),
-            outline: at(t.marker?.line?.width, i, 0),
-          },
-        }))
+      ? (t.customdata as string[]).flatMap((key, i) => {
+          const y = t.y[i];
+          return y == null ? [] : [point(t, key, i, y)];
+        })
       : [],
   );
+}
+
+/** Point `i` of trace `t`, keyed `key`, at `y`. */
+function point(t: PointsTrace, key: string, i: number, y: number) {
+  return {
+    key,
+    x: t.x[i],
+    y,
+    axis: t.yaxis ?? "y",
+    style: {
+      color: hexOf(at(t.marker?.color, i, INK)),
+      size: at(t.marker?.size, i, 7),
+      shape: at(t.marker?.symbol, i, "circle" as PointShape),
+      fill: opacityOf(at(t.marker?.color, i, INK)),
+      outline: at(t.marker?.line?.width, i, 0),
+    },
+  };
 }
 
 /** How the figure draws the point `key`, if it does. */
@@ -60,20 +71,25 @@ export const keysOf = (points: { customdata?: unknown }[]) =>
 export const picked = (selected: ReadonlySet<string>, keys: string[], add: boolean): ReadonlySet<string> =>
   new Set(add ? [...selected, ...keys] : keys);
 
-/** A ring in `color` round each selected point, over the rest; none when nothing is. */
-export function selectionRing(data: unknown[], selected: ReadonlySet<string>, color: string) {
+/** The rings round the selected points, in the accent color: one trace per Y axis they
+ *  are read on (a right axis's points ringed on it). None when nothing is selected. */
+export function selectionRing(data: unknown[], selected: ReadonlySet<string>, color: string): unknown[] {
   const ringed = drawnPoints(data).filter((p) => selected.has(p.key));
-  if (!ringed.length) return null;
-  return {
-    type: "scatter",
-    mode: "markers",
-    x: ringed.map((p) => p.x),
-    y: ringed.map((p) => p.y),
-    marker: { symbol: "circle-open", size: ringed.map((p) => p.style.size + 8), color, line: { width: 2, color } },
-    hoverinfo: "skip",
-    showlegend: false,
-    meta: RING,
-  };
+  return [...new Set(ringed.map((p) => p.axis))].map((axis) => {
+    const on = ringed.filter((p) => p.axis === axis);
+    return {
+      type: "scatter",
+      mode: "markers",
+      x: on.map((p) => p.x),
+      y: on.map((p) => p.y),
+      yaxis: axis,
+      cliponaxis: false,
+      marker: { symbol: "circle-open", size: on.map((p) => p.style.size + 8), color, line: { width: 2, color } },
+      hoverinfo: "skip",
+      showlegend: false,
+      meta: RING,
+    };
+  });
 }
 
 /** A figure's traces without the selection ring: what gets exported. */
@@ -112,6 +128,20 @@ export function resizePoints(
   return Object.keys(next).length ? next : undefined;
 }
 
+/** `points` with each of `keys` made `by` pixels bigger (or smaller) than its own size,
+ *  else `size` (the graph's): how a table's menu resizes points it doesn't see drawn. */
+export function growPoints(
+  points: Record<string, PointStyle> | undefined,
+  keys: Iterable<string>,
+  by: number,
+  size: number,
+) {
+  const next = { ...points };
+  for (const key of keys)
+    next[key] = { ...next[key], size: clamp((next[key]?.size ?? size) + by, GRAPH_LIMITS.pointSize) };
+  return Object.keys(next).length ? next : undefined;
+}
+
 /** The names of the points that show theirs (`label`): each its row's title, else
  *  "Row N", just right of it or where it was moved. */
 export function pointLabels(
@@ -127,6 +157,6 @@ export function pointLabels(
       const { row } = parsePointKey(p.key);
       const text = titles[row]?.trim() || `Row ${row + 1}`;
       const offset = points?.[p.key]?.labelOffset ?? { x: p.style.size / 2 + 3 + textWidth(text, textSize) / 2, y: 0 };
-      return pointName(p.key, p.x, p.y, text, offset, p.style.size, textSize);
+      return pointName(p.key, p.x, p.y, text, offset, p.style.size, textSize, p.axis);
     });
 }

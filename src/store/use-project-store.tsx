@@ -5,13 +5,16 @@
 import * as React from "react";
 
 import {
+  DEFAULT_GRAPH_OPTIONS,
   NODE_NAMES,
   type NodeType,
   type ProjectNode,
   type TableData,
+  type Summary,
   type TableType,
   type GraphType,
   type GraphOptions,
+  type PointStyle,
   type TagColor,
   type Transform,
 } from "./types";
@@ -19,6 +22,7 @@ import { TRANSFORM_NAMES, transformTable } from "../lib/transform";
 import type { AnalysisParams, AnalysisPickerValue, AnalysisType } from "../stats/types";
 import { TABLES } from "../views/tables";
 import { GRAPHS, newGraphOptions } from "../views/graphs";
+import { growPoints, stylePoints } from "../views/graphs/plot/selection";
 import { ANALYSES } from "../stats";
 import { followTable, type TableMove } from "./references";
 
@@ -78,9 +82,13 @@ type Action =
   | { type: "setActive"; id: string | null }
   | { type: "rename"; id: string; name: string }
   | { type: "remove"; id: string }
+  /** A copy of an item, after it: `copies` gives each item copied its copy's id (a table's
+   *  analyses and graphs too, when they are copied with it). */
+  | { type: "duplicate"; id: string; copies: Record<string, string> }
   /** `label` names the edit in the Edit menu; `move`: what it renamed or moved. */
   | { type: "updateTable"; id: string; data: TableData; label: string; move?: TableMove }
   | { type: "updateGraph"; id: string; options: GraphOptions; at: number }
+  | { type: "stylePoints"; tableId: string; keys: string[]; style: PointStyle | null; by?: number }
   | { type: "setNotes"; id: string; notes: string; at: number }
   | { type: "setTags"; id: string; tags: TagColor[] }
   | { type: "undo" }
@@ -212,6 +220,44 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         state.activeNodeId && remove.has(state.activeNodeId) ? (rootOrder[0] ?? null) : state.activeNodeId;
       return { ...state, nodes, rootOrder, childOrder, activeNodeId, isDirty: true };
     }
+    case "duplicate": {
+      const source = state.nodes[action.id];
+      const id = action.copies[action.id];
+      if (!source || !id) return state;
+      const pid = source.parentId;
+      const siblings = pid === null ? state.rootOrder : (state.childOrder[pid] ?? []);
+      // "Tumor volume copy", "Tumor volume copy 2"…, as the Finder names copies.
+      const taken = siblings.map((s) => state.nodes[s]?.name ?? "");
+      const nodes = { ...state.nodes, [id]: { ...source, id, name: uniqueName(`${source.name} copy`, taken) } };
+      const after = siblings.indexOf(source.id) + 1;
+      const placed = [...siblings.slice(0, after), id, ...siblings.slice(after)];
+      if (pid !== null)
+        return { ...state, nodes, childOrder: { ...state.childOrder, [pid]: placed }, activeNodeId: id, isDirty: true };
+      // A table's analyses and graphs copied with it keep their names; its graphs draw the
+      // copies' analyses (their stars, their fits), so of the copy's data.
+      const children = (state.childOrder[source.id] ?? []).filter((c) => action.copies[c]);
+      const copyOf = (c: string | undefined) => (c === undefined ? undefined : (action.copies[c] ?? c));
+      for (const c of children) {
+        const child = state.nodes[c];
+        const o = child.graphOptions;
+        nodes[action.copies[c]] = {
+          ...child,
+          id: action.copies[c],
+          parentId: id,
+          ...(o && {
+            graphOptions: { ...o, sigAnalysisId: copyOf(o.sigAnalysisId), regAnalysisId: copyOf(o.regAnalysisId) },
+          }),
+        };
+      }
+      return {
+        ...state,
+        nodes,
+        rootOrder: placed,
+        childOrder: { ...state.childOrder, [id]: children.map((c) => action.copies[c]) },
+        activeNodeId: id,
+        isDirty: true,
+      };
+    }
     case "updateTable": {
       const node = state.nodes[action.id];
       if (!node || node.type !== "table") return state;
@@ -246,6 +292,20 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         nodes: { ...state.nodes, [action.id]: { ...node, graphOptions: action.options } },
         isDirty: true,
       };
+    }
+    case "stylePoints": {
+      // The points of `keys` styled (or grown `by` pixels) in every graph of the table.
+      const graphs = (state.childOrder[action.tableId] ?? []).filter((id) => state.nodes[id]?.type === "graph");
+      if (!graphs.length || !action.keys.length) return state;
+      const nodes = { ...state.nodes };
+      for (const id of graphs) {
+        const options = { ...DEFAULT_GRAPH_OPTIONS, ...nodes[id].graphOptions };
+        const points = action.by
+          ? growPoints(options.points, action.keys, action.by, options.pointSize)
+          : stylePoints(options.points, action.keys, action.style);
+        nodes[id] = { ...nodes[id], graphOptions: { ...options, points } };
+      }
+      return { ...state, nodes, isDirty: true };
     }
     case "setNotes": {
       const node = state.nodes[action.id];
@@ -330,8 +390,10 @@ const UNDOABLE = new Set<Action["type"]>([
   "create",
   "rename",
   "remove",
+  "duplicate",
   "updateTable",
   "updateGraph",
+  "stylePoints",
   "setNotes",
   "setTags",
   "reorderRoot",
@@ -348,10 +410,14 @@ function changeName(action: Action): string {
       return "Rename";
     case "remove":
       return "Delete";
+    case "duplicate":
+      return "Duplicate";
     case "updateTable":
       return action.label;
     case "updateGraph":
       return "Format Change";
+    case "stylePoints":
+      return "Point Style";
     case "setNotes":
       return "Notes";
     case "setTags":
@@ -394,7 +460,8 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
 interface ProjectActions {
   /** The project as it is now, for an action to look at (never to draw from). */
   get: () => ProjectState;
-  createTable: (tableType: TableType) => void;
+  /** A new table of `tableType`: of values, or of `summary`s. */
+  createTable: (tableType: TableType, summary?: Summary) => void;
   /** A table computed from `from`'s values (Transform or Normalize). */
   createTransformed: (from: string, transform: Omit<Transform, "from">) => void;
   /** Returns the new analysis's id. */
@@ -402,11 +469,15 @@ interface ProjectActions {
   createGraph: (parentId: string, graphType: GraphType) => void;
   setActiveNode: (id: string | null) => void;
   renameNode: (id: string, name: string) => void;
+  /** A copy of an item, right after it; a table's with its analyses and graphs if `withChildren`. */
+  duplicateNode: (id: string, withChildren?: boolean) => void;
   removeNode: (id: string) => void;
   /** `label` names the edit for Undo ("Paste"); `move`: the columns or groups it renamed
    *  and the rows it moved, which the table's analyses and graphs then follow. */
   updateTable: (id: string, data: TableData, label: string, move?: TableMove) => void;
   updateGraph: (id: string, options: GraphOptions) => void;
+  /** Styles the points of `keys` (or grows them `by` pixels) in every graph of table `tableId`. */
+  stylePoints: (tableId: string, keys: string[], style: PointStyle | null, by?: number) => void;
   /** An item's note (empty: none). */
   setNotes: (id: string, notes: string) => void;
   /** An item's tags (none: no tag). */
@@ -477,7 +548,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const actions = React.useMemo<ProjectActions>(
     () => ({
       get: () => latest.current,
-      createTable: (tableType) =>
+      createTable: (tableType, summary) =>
         dispatch({
           type: "create",
           node: {
@@ -486,7 +557,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
             name: "Table",
             parentId: null,
             tableType,
-            data: TABLES[tableType].defaultData(),
+            data: TABLES[tableType].defaultData(summary),
           },
         }),
       createTransformed: (from, how) => {
@@ -538,8 +609,14 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setActiveNode: (id) => dispatch({ type: "setActive", id }),
       renameNode: (id, name) => dispatch({ type: "rename", id, name }),
       removeNode: (id) => dispatch({ type: "remove", id }),
+      duplicateNode: (id, withChildren) => {
+        const { nodes, childOrder } = latest.current;
+        const copied = [id, ...(withChildren ? (childOrder[id] ?? []) : [])].filter((c) => nodes[c]);
+        dispatch({ type: "duplicate", id, copies: Object.fromEntries(copied.map((c) => [c, genId(nodes[c].type)])) });
+      },
       updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
       updateGraph: (id, options) => dispatch({ type: "updateGraph", id, options, at: Date.now() }),
+      stylePoints: (tableId, keys, style, by) => dispatch({ type: "stylePoints", tableId, keys, style, by }),
       setNotes: (id, notes) => dispatch({ type: "setNotes", id, notes, at: Date.now() }),
       setTags: (id, tags) => dispatch({ type: "setTags", id, tags }),
       openSelector: (selector) => dispatch({ type: "openSelector", selector }),

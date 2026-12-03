@@ -12,8 +12,8 @@ import { useLayout } from "./store/use-layout";
 import { removeWithConfirm, type DocumentActions } from "./store/use-document";
 import { NODE_NAMES, type GraphType, type NodeType } from "./store/types";
 import { TABLE_TYPE_OPTIONS } from "./views/tables";
-import { ANALYSIS_OPTIONS_BY_TABLE } from "./views/analyses";
-import { GRAPH_OPTIONS_BY_TABLE } from "./views/graphs";
+import { analysisOptions } from "./views/analyses";
+import { graphOptions } from "./views/graphs";
 import { useStartAnalysis } from "./views/analyses/use-analysis-launcher";
 import { SECTIONS } from "./views/graphs/panel/format-panel";
 
@@ -26,7 +26,8 @@ const savedTheme = (): Theme =>
 /** Text-editing commands go to a focused text field natively, everything else to the
  *  table grid (whose idle input, marked `data-grid-idle`, doesn't count as a text field).
  *  Undo and Redo go to the field being typed in, else to the project (the store). */
-export type EditCommand = "delete" | "select-all" | "fill-down" | "exclude" | "find" | "find-next" | "find-previous";
+export type EditCommand =
+  "paste-transposed" | "delete" | "select-all" | "fill-down" | "exclude" | "find" | "find-next" | "find-previous";
 const TEXT_COMMANDS: EditCommand[] = ["delete", "select-all"];
 
 /** Where the keyboard is: a text field, the data grid, or elsewhere. */
@@ -42,6 +43,52 @@ function edit(command: EditCommand) {
   } else {
     window.dispatchEvent(new CustomEvent<EditCommand>("helix:edit", { detail: command }));
   }
+}
+
+// Edit ▸ Special Characters: superscripts and subscripts are Unicode's own characters
+// (mm³, CO₂), so they read the same everywhere (grid, menus, graphs, files); a character
+// without one stays as it is.
+const SUPERSCRIPTS = pairs(
+  "0123456789+-−=()abcdefghijklmnoprstuvwxyzABDEGHIJKLMNOPRTUVW",
+  "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂ",
+);
+const SUBSCRIPTS = pairs("0123456789+-−=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ");
+function pairs(from: string, to: string): Record<string, string> {
+  const into = [...to];
+  return Object.fromEntries([...from].map((c, i) => [c, into[i]]));
+}
+// The Greek letters science writes most, then its symbols (µ, the micro sign units take),
+// each with its name.
+// prettier-ignore
+const GREEK = [
+  ["α", "Alpha"], ["β", "Beta"], ["γ", "Gamma"], ["δ", "Delta"], ["ε", "Epsilon"], ["η", "Eta"],
+  ["θ", "Theta"], ["κ", "Kappa"], ["λ", "Lambda"], ["π", "Pi"], ["ρ", "Rho"], ["σ", "Sigma"],
+  ["τ", "Tau"], ["φ", "Phi"], ["χ", "Chi"], ["ψ", "Psi"], ["ω", "Omega"],
+  null, ["Δ", "Capital Delta"], ["Σ", "Capital Sigma"], ["Ω", "Capital Omega"],
+] as const;
+// prettier-ignore
+const SYMBOLS = [
+  ["µ", "Micro"], ["±", "Plus or Minus"], ["×", "Times"], ["°", "Degree"],
+  ["≤", "Less Than or Equal To"], ["≥", "Greater Than or Equal To"],
+] as const;
+
+/** The text field typed in (a grid cell too: its idle field starts typing), if any. */
+const textField = () => {
+  const el = document.activeElement;
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+};
+/** Types `text` in the text field, as the keyboard would (its Undo, its edit). */
+const insert = (text: string) => textField() && document.execCommand("insertText", false, text);
+/** A menu line typing character `c`, named. */
+const character = ([c, name]: readonly [string, string]) => ({ text: `${c}\t${name}`, action: () => insert(c) });
+/** The selected characters as superscripts or subscripts, selected still. */
+function retype(map: Record<string, string>) {
+  const field = textField();
+  const [from, to] = [field?.selectionStart ?? 0, field?.selectionEnd ?? 0];
+  if (!field || from === to) return;
+  const text = [...field.value.slice(from, to)].map((c) => map[c] ?? c).join("");
+  document.execCommand("insertText", false, text);
+  field.setSelectionRange(from, from + text.length);
 }
 
 export function useAppMenu(doc: DocumentActions) {
@@ -96,6 +143,7 @@ export function useAppMenu(doc: DocumentActions) {
     };
   }, []);
   const tableType = activeTableId ? nodes[activeTableId]?.tableType : undefined;
+  const summary = activeTableId ? nodes[activeTableId]?.data?.summary : undefined;
   const hasTable = activeTableId !== null;
   const tableCount = Object.values(nodes).filter((n) => n.type === "table").length;
   // A graph's Format panel shown, whose sections the View menu folds.
@@ -106,6 +154,26 @@ export function useAppMenu(doc: DocumentActions) {
     const run = (fn: (l: typeof latest.current, tableId: string) => void) => () => {
       const tableId = latest.current.store.activeTableId;
       if (tableId) fn(latest.current, tableId);
+    };
+
+    // Each menu duplicates what it makes, the item selected when it is of its kind: a table
+    // alone, or with its analyses and graphs.
+    const duplicateItem = (type: NodeType) => {
+      const enabled = activeNode?.type === type;
+      const duplicate = (withChildren: boolean) => () => {
+        const { activeNode, duplicateNode } = latest.current.store;
+        if (activeNode?.type === type) duplicateNode(activeNode.id, withChildren);
+      };
+      return type === "table"
+        ? {
+            text: `Duplicate ${NODE_NAMES.table}`,
+            enabled,
+            items: [
+              { text: "Table Only", action: duplicate(false) },
+              { text: "Table, Analyses and Graphs", action: duplicate(true) },
+            ],
+          }
+        : { text: `Duplicate ${NODE_NAMES[type]}`, enabled, action: duplicate(false) };
     };
 
     // Each menu deletes what it makes: the item selected, when it is of its kind (the last
@@ -169,6 +237,12 @@ export function useAppMenu(doc: DocumentActions) {
           { item: "Cut" },
           { item: "Copy" },
           { item: "Paste" },
+          {
+            text: "Paste Transposed",
+            accelerator: "CmdOrCtrl+T",
+            enabled: hasTable,
+            action: () => edit("paste-transposed"),
+          },
           sep,
           { text: "Delete", enabled: hasTable, action: () => edit("delete") },
           { text: "Select All", accelerator: "CmdOrCtrl+A", action: () => edit("select-all") },
@@ -176,12 +250,22 @@ export function useAppMenu(doc: DocumentActions) {
           sep,
           { text: "Exclude / Include", accelerator: "CmdOrCtrl+E", enabled: hasTable, action: () => edit("exclude") },
           sep,
-          { text: "Find…", accelerator: "CmdOrCtrl+F", enabled: hasTable, action: () => edit("find") },
-          { text: "Find Next", accelerator: "CmdOrCtrl+G", enabled: hasTable, action: () => edit("find-next") },
+          {
+            text: "Special Characters",
+            items: [
+              { text: "Superscript", accelerator: "Ctrl+CmdOrCtrl+=", action: () => retype(SUPERSCRIPTS) },
+              { text: "Subscript", accelerator: "Ctrl+CmdOrCtrl+-", action: () => retype(SUBSCRIPTS) },
+              sep,
+              { text: "Greek Letters", items: GREEK.map((c) => (c ? character(c) : sep)) },
+              { text: "Symbols", items: SYMBOLS.map(character) },
+            ],
+          },
+          sep,
+          { text: "Find…", accelerator: "CmdOrCtrl+F", action: () => edit("find") },
+          { text: "Find Next", accelerator: "CmdOrCtrl+G", action: () => edit("find-next") },
           {
             text: "Find Previous",
             accelerator: "CmdOrCtrl+Shift+G",
-            enabled: hasTable,
             action: () => edit("find-previous"),
           },
         ],
@@ -200,6 +284,7 @@ export function useAppMenu(doc: DocumentActions) {
             action: () => latest.current.store.createTable(o.value),
           })),
           sep,
+          duplicateItem("table"),
           deleteItem("table"),
         ],
       },
@@ -214,11 +299,12 @@ export function useAppMenu(doc: DocumentActions) {
           },
           sep,
           // A test with questions asks before running: "…".
-          ...(tableType ? ANALYSIS_OPTIONS_BY_TABLE[tableType] : []).map((o) => ({
+          ...(tableType ? analysisOptions(tableType, summary) : []).map((o) => ({
             text: o.value === "transform" || WIZARDS[o.value] ? `${o.label}…` : o.label,
             action: run((l, id) => l.startAnalysis(id, o.value)),
           })),
           sep,
+          duplicateItem("analysis"),
           deleteItem("analysis"),
         ],
       },
@@ -232,11 +318,12 @@ export function useAppMenu(doc: DocumentActions) {
             action: run((l, id) => l.store.openSelector({ kind: "new-graph", tableId: id })),
           },
           sep,
-          ...(tableType ? GRAPH_OPTIONS_BY_TABLE[tableType] : []).map((o) => ({
+          ...(tableType ? graphOptions(tableType, summary) : []).map((o) => ({
             text: o.label,
             action: run((l, id) => l.store.createGraph(id, o.value as GraphType)),
           })),
           sep,
+          duplicateItem("graph"),
           deleteItem("graph"),
         ],
       },
@@ -280,6 +367,7 @@ export function useAppMenu(doc: DocumentActions) {
   }, [
     focused,
     tableType,
+    summary,
     hasTable,
     activeNode?.type,
     tableCount,

@@ -6,7 +6,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getVersion, setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { Image } from "@tauri-apps/api/image";
-import { Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
+import { CheckMenuItem, Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
+import { emit, listen } from "@tauri-apps/api/event";
 import { message, save } from "@tauri-apps/plugin-dialog";
 import type { RVector } from "./stats/webr";
 
@@ -111,8 +112,7 @@ export async function serveR(evaluate: (code: string) => Promise<RVector>) {
  *  its unsaved changes (the dot in the close button), and whether it is blank. */
 export function setDocument(title: string, path: string | null, edited: boolean, blank: boolean) {
   if (!isNative) return;
-  void win().setTitle(title);
-  void invoke("set_document", { path, edited, blank });
+  void invoke("set_document", { title, path, edited, blank });
 }
 
 /** Recent projects (newest first), also listed by macOS in the Dock icon's menu. */
@@ -234,29 +234,113 @@ export function onDrop(handler: (paths: string[]) => void) {
 
 export type MenuItems = NonNullable<MenuOptions["items"]>;
 
-// Menus made here live in the shell until closed, even once replaced: each one is
-// closed when it's done with, or they would pile up until Helix quits.
-let menuBar: (Menu | Submenu)[] = [];
-// One menu bar is installed at a time, in the order asked: an earlier one, slower to
-// build, never ends up over a later one.
-let installing: Promise<void> = Promise.resolve();
+// The menu bar is made once, then changed in place: macOS redraws it, a flash across the
+// screen, only when the menus themselves are replaced, as when another window (or the
+// engine) set its own, which it tells every window. A menu whose items keep their kinds
+// and order gets its items' words, states and shortcuts set one by one; one whose items
+// changed gets them anew. An item's action is found by its place at the moment it is
+// chosen, so it is always the latest.
+type Spec = {
+  text?: string;
+  item?: unknown;
+  items?: Spec[];
+  action?: () => void;
+  enabled?: boolean;
+  checked?: boolean;
+  accelerator?: string;
+};
+type Live = { menu: Menu; specs: Spec[]; shown: boolean };
+let live: Live | null = null;
+const MENU_BAR = "menu-bar";
+if (isNative)
+  void listen<string>(MENU_BAR, ({ payload }) => {
+    if (live && payload !== win().label) live.shown = false;
+  });
+const actions = new Map<string, () => void>();
+// One menu bar is set at a time, in the order asked: an earlier one, slower, never ends up
+// over a later one. Context menus wait their turn too: while one is open Tauri holds its
+// menus' lock, so a menu bar changed then would wait on it forever (Helix hung).
+let menuWork: Promise<void> = Promise.resolve();
+const inTurn = (work: () => Promise<void>) => (menuWork = menuWork.then(work, work));
 
-/** Installs the app's menu bar: `menus`, then Window and Help, which macOS fills with
- *  the open windows and its menu search. */
+/** What can't change in place: its kind, its predefined item, its items' shapes. */
+const shape = (s: Spec): string =>
+  s.item !== undefined
+    ? `item ${JSON.stringify(s.item)} ${s.text ?? ""}`
+    : s.items
+      ? `menu(${s.items.map(shape).join(",")})`
+      : s.checked === undefined
+        ? "text"
+        : "check";
+const sameShapes = (a: Spec[], b: Spec[]) => a.length === b.length && a.every((s, i) => shape(s) === shape(b[i]));
+
+/** `items` as made, their actions found at `path` when chosen. */
+const routed = (items: Spec[], path: string): Spec[] =>
+  items.map((s, i) => {
+    const at = `${path}/${i}`;
+    if (s.items) return { ...s, items: routed(s.items, at) };
+    return s.action ? { ...s, action: () => actions.get(at)?.() } : s;
+  });
+function keepActions(items: Spec[], path: string) {
+  items.forEach((s, i) => {
+    if (s.items) keepActions(s.items, `${path}/${i}`);
+    else if (s.action) actions.set(`${path}/${i}`, s.action);
+  });
+}
+
+/** Menu `menu`, showing `before`, made to show `after`. */
+async function update(menu: Menu | Submenu, before: Spec[], after: Spec[], path: string) {
+  if (!sameShapes(before, after)) {
+    for (const old of await menu.items()) {
+      await menu.remove(old);
+      void old.close();
+    }
+    return menu.append(routed(after, path) as never);
+  }
+  const items = await menu.items();
+  for (const [i, s] of after.entries()) {
+    const was = before[i];
+    const item = items[i] as Submenu & CheckMenuItem;
+    if (s.item !== undefined) continue;
+    if (s.text !== was.text) await item.setText(s.text ?? "");
+    if ((s.enabled ?? true) !== (was.enabled ?? true)) await item.setEnabled(s.enabled ?? true);
+    if (s.items) await update(item, was.items!, s.items, `${path}/${i}`);
+    else {
+      if (s.checked !== undefined && s.checked !== was.checked) await item.setChecked(s.checked);
+      if (s.accelerator !== was.accelerator) await item.setAccelerator(s.accelerator ?? null);
+    }
+  }
+}
+
+/** Sets the app's menu bar: `menus`, then Window and Help, which macOS fills with the open
+ *  windows and its menu search. */
 export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): Promise<void> {
   if (!isNative) return Promise.resolve();
+  const specs = [
+    ...(menus as Spec[]),
+    { text: "Window", items: windowItems as Spec[] },
+    { text: "Help", items: helpItems as Spec[] },
+  ];
   const install = async () => {
-    const windows = await Submenu.new({ text: "Window", items: windowItems });
-    const help = await Submenu.new({ text: "Help", items: helpItems });
-    const menu = await Menu.new({ items: [...menus, windows, help] });
+    actions.clear();
+    keepActions(specs, "");
+    const titles = (all: Spec[]) => all.map((s) => s.text).join("\n");
+    if (live?.shown && titles(live.specs) === titles(specs)) {
+      const menus = await live.menu.items();
+      for (const [i, s] of specs.entries()) await update(menus[i] as Submenu, live.specs[i].items!, s.items!, `/${i}`);
+      live.specs = specs;
+      return;
+    }
+    const menu = await Menu.new({ items: routed(specs, "") as never });
     await menu.setAsAppMenu();
+    const [windows, help] = (await menu.items()).slice(-2) as Submenu[];
     await windows.setAsWindowsMenuForNSApp();
     await help.setAsHelpMenuForNSApp();
-    const replaced = menuBar;
-    menuBar = [menu, windows, help];
-    for (const old of replaced) void old.close();
+    void live?.menu.close();
+    live = { menu, specs, shown: true };
+    void emit(MENU_BAR, win().label);
   };
-  return (installing = installing.then(install, install));
+  return inTurn(install);
 }
 
 /** A menu item's picture: RGBA pixels, shown 18 points high (36 pixels on Retina). */
@@ -305,8 +389,10 @@ export async function popupMenu(items: PopupItem[]) {
       }),
     ) as Promise<MenuItems>;
   };
-  const menu = await Menu.new({ items: await withImages(items) });
-  await menu.popup();
-  await menu.close();
-  for (const image of images) void image.close();
+  return inTurn(async () => {
+    const menu = await Menu.new({ items: await withImages(items) });
+    await menu.popup();
+    await menu.close();
+    for (const image of images) void image.close();
+  });
 }

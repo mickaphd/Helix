@@ -5,14 +5,16 @@ import type { Size } from "./sheet";
 import { withoutSelection } from "./selection";
 import { vectorTraces } from "./traces";
 import { largestAt, PX_PER_INCH, withDpi } from "../../../lib/image-dpi";
+import { encodeTiff } from "../../../lib/tiff";
 
-export type ExportFormat = "png" | "jpeg" | "svg";
+export type ExportFormat = "png" | "jpeg" | "tiff" | "svg";
 export const EXPORT_FORMATS: { value: ExportFormat; label: string }[] = [
   { value: "png", label: "PNG" },
   { value: "jpeg", label: "JPG" },
+  { value: "tiff", label: "TIFF" },
   { value: "svg", label: "SVG" },
 ];
-const EXTENSION: Record<ExportFormat, string> = { png: "png", jpeg: "jpg", svg: "svg" };
+const EXTENSION: Record<ExportFormat, string> = { png: "png", jpeg: "jpg", tiff: "tif", svg: "svg" };
 /** A raster image's resolution, in dots per inch (SVG has none). */
 export const RESOLUTIONS = ["150", "300", "600"] as const;
 export type Resolution = (typeof RESOLUTIONS)[number];
@@ -35,15 +37,29 @@ function tooLarge(size: Size, dpi: Resolution) {
 }
 
 /** The drawn graph as an image, without the selection ring, its points as sharp shapes;
- *  a raster one at `dpi`. */
+ *  a raster one at `dpi`. Plotly writes no TIFF: a TIFF takes the pixels of its PNG. */
 async function toImage(el: HTMLElement, size: Size, format: ExportFormat, dpi: Resolution) {
   const drawn = el as HTMLElement & { data: unknown[]; layout: object };
   const layout = format === "jpeg" ? { ...drawn.layout, ...WHITE } : drawn.layout;
   const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout };
   const scale = format === "svg" ? 1 : Number(dpi) / PX_PER_INCH;
-  const url = await (await loadPlotly()).toImage(figure, { format, ...size, scale });
+  const drawnAs = format === "tiff" ? "png" : format;
+  const url = await (await loadPlotly()).toImage(figure, { format: drawnAs, ...size, scale });
   const image = await (await fetch(url)).blob();
-  return format === "svg" ? image : withDpi(new Uint8Array(await image.arrayBuffer()), format, Number(dpi));
+  if (format === "svg") return image;
+  if (format === "tiff") return tiffOf(image, Number(dpi));
+  return withDpi(new Uint8Array(await image.arrayBuffer()), drawnAs as "png" | "jpeg", Number(dpi));
+}
+
+/** A PNG's pixels, exactly as drawn, as a TIFF at `dpi`. */
+async function tiffOf(png: Blob, dpi: number) {
+  const bitmap = await createImageBitmap(png, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  return encodeTiff(data, bitmap.width, bitmap.height, dpi);
 }
 
 export async function saveGraphImage(el: HTMLElement, size: Size, format: ExportFormat, dpi: Resolution, name: string) {

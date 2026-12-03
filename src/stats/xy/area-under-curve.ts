@@ -1,7 +1,8 @@
 // Area under the curve for an XY table: trapezoidal-rule AUC of each Y series against X,
 // measured from a horizontal baseline (Prism's "Baseline Y =", default 0), computed by R.
 import type { AnalysisOutcome, AreaUnderCurveParams, AreaUnderCurveRow, Column } from "../types";
-import { asGroup, describe, rVec } from "../column/base";
+import { rVec } from "../column/base";
+import { describeXY } from "./summaries";
 import { splitXY, xyProblem, xyRows } from "../../lib/dataset";
 import { evalNamedVector } from "../webr";
 
@@ -13,8 +14,8 @@ export async function runAreaUnderCurve(
   const { x: xCol, ys: yCols } = splitXY(columns);
   if (!xCol || yCols.length < 1) return { error: xyProblem(columns)! };
 
-  // Each series' points sorted by X, a row's replicates as their mean (by R); heights from
-  // the baseline, so area below it is negative.
+  // Each series' points sorted by X, a row's replicates as their mean (by R; a table of
+  // summaries' mean as typed); heights from the baseline, so area below it is negative.
   const rows = yCols.map((y) => xyRows(xCol, y));
   const means = (values: number[][]) => `sapply(list(${values.map(rVec).join(",")}),mean)`;
   const v = await evalNamedVector(
@@ -32,7 +33,7 @@ export async function runAreaUnderCurve(
     testType: "area-under-curve",
     subtitle: `Area under the curve (trapezoidal rule, baseline Y = ${baseline})`,
     stats: [],
-    groups: (await describe([xCol, ...yCols.map(asGroup)])).groups,
+    groups: await describeXY(xCol, yCols),
     notes:
       `Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = ${baseline}. ` +
       "Area below the baseline counts as negative. Points are sorted by X first, replicates as their mean; " +

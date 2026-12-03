@@ -1,7 +1,7 @@
 // What graphs draw of their data, shared: centers and error bars (with caps that go one
 // way), boxes and their whiskers, points spread out, and sharp shapes for export.
 import type { GraphOptions } from "../../../store/types";
-import { xyPoints, xyRows, type Column, type DataSet } from "../../../lib/dataset";
+import { pairUp, xyPoints, xyRows, type Column, type DataSet } from "../../../lib/dataset";
 import { pointKeyOf } from "../../../lib/columns";
 import { boxOf, maxOf, mean, median, minOf, sd, sem } from "../../../lib/summary";
 import { tCrit95 } from "../../../lib/student-t";
@@ -15,6 +15,7 @@ interface ErrorTrace {
   orientation?: string;
   width?: number;
   offsetgroup?: string;
+  yaxis?: string;
   error_x?: { array: number[]; color: string; thickness: number };
   error_y?: { array: number[]; color: string; thickness: number };
 }
@@ -52,6 +53,7 @@ export function withCaps(data: unknown[], options: GraphOptions): unknown[] {
       y: trace.y,
       [along]: tips,
       width: trace.width,
+      ...(trace.yaxis && { yaxis: trace.yaxis }), // a right axis's series: its caps on it too
       ...(bar ? { offsetgroup: group } : { mode: "markers" }),
       marker: { color: "rgba(0,0,0,0)" },
       [key]: { type: "data", array: tips.map(() => 0), color, thickness, width: options.errorCaps },
@@ -72,12 +74,13 @@ export const centerOf = (v: number[], center: GraphOptions["center"]) => (center
 export const centers = (cols: Column[], center: GraphOptions["center"]) => cols.map((c) => centerOf(c.values, center));
 
 /** A curve under the points (a fit, a regression's line or band's edge), never picked. */
-export const curveTrace = (x: number[], y: number[], line: object) => ({
+export const curveTrace = (x: number[], y: number[], line: object, axis: object = {}) => ({
   type: "scatter",
   mode: "lines",
   x,
   y,
   line,
+  ...axis,
   hoverinfo: "skip",
   showlegend: false,
 });
@@ -86,6 +89,15 @@ export const curveTrace = (x: number[], y: number[], line: object) => ({
 export const errorOf = (v: number[], kind: GraphOptions["error"]) =>
   kind === "sem" ? sem(v) : kind === "ci" ? (v.length < 2 ? 0 : tCrit95(v.length - 1) * sem(v)) : sd(v);
 
+/** The error of a table of summaries' data set at row `r`, from the SD and N typed there
+ *  (null: what it needs isn't typed). */
+export function spreadError({ spread }: Column, r: number, kind: GraphOptions["error"]): number | null {
+  const [s, n] = [spread!.sd[r], spread!.n[r]];
+  if (kind === "sd" || s == null) return s;
+  if (n == null || n < (kind === "ci" ? 2 : 1)) return null;
+  return (kind === "ci" ? tCrit95(n - 1) : 1) * (s / Math.sqrt(n));
+}
+
 /** A Y data set of an XY graph, as drawn: each value where X has one, keyed so it can be
  *  picked and styled; or, for replicates shown as their center (`xyReplicates`), each X's
  *  center (mean or median) and its error (none when error bars are off). */
@@ -93,7 +105,16 @@ export function xyDrawn(
   x: Column,
   set: DataSet,
   options: GraphOptions,
-): { x: number[]; y: number[]; keys?: string[]; errors?: number[] } {
+): { x: number[]; y: number[]; keys?: string[]; errors?: (number | null)[] } {
+  const [means] = set.columns;
+  if (means.spread) {
+    const rows = pairUp(x, means).rows;
+    return {
+      x: rows.map((r) => x.byRow[r]!),
+      y: rows.map((r) => means.byRow[r]!),
+      ...(options.error === "none" ? {} : { errors: rows.map((r) => spreadError(means, r, options.error)) }),
+    };
+  }
   if (set.columns.length === 1 || options.xyReplicates === "each") {
     const points = xyPoints(x, set);
     return { x: points.x, y: points.y, keys: points.rows.map((r, i) => pointKeyOf(points.columns[i], r)) };
@@ -162,7 +183,7 @@ export const boxPoints = (options: GraphOptions) =>
 
 /** Error magnitude per column (SD, SEM or 95% CI), or null when error is off. */
 export const errors = (cols: Column[], kind: GraphOptions["error"]) =>
-  kind === "none" ? null : cols.map((c) => errorOf(c.values, kind));
+  kind === "none" ? null : cols.map((c) => (c.spread ? spreadError(c, c.rows[0], kind) : errorOf(c.values, kind)));
 
 /** Deterministic jitter in [-0.15, 0.15] so points don't jump on option changes. */
 export const jitter = (col: number, i: number) => {
@@ -170,12 +191,31 @@ export const jitter = (col: number, i: number) => {
   return (s - Math.floor(s) - 0.5) * 0.3;
 };
 
-/** A column's individual points at its place `i` on the axis, jittered, each styled. */
+/** Where points at one place stand across it: each value its `jitters`' (within ± `half`),
+ *  except equal values, side by side, centered, about a point apart, so none hides another. */
+export function sideBySide(values: number[], jitters: number[], half = 0.15) {
+  const count = new Map<number, number>();
+  for (const v of values) count.set(v, (count.get(v) ?? 0) + 1);
+  const seen = new Map<number, number>();
+  return values.map((v, i) => {
+    const k = count.get(v)!;
+    if (k < 2) return jitters[i];
+    const j = seen.get(v) ?? 0;
+    seen.set(v, j + 1);
+    return (j - (k - 1) / 2) * Math.min(0.07, (2 * half) / (k - 1));
+  });
+}
+
+/** A column's individual points at its place `i` on the axis, spread across it, each styled. */
 export function columnPoints(paint: Paint, c: Column, i: number) {
+  const across = sideBySide(
+    c.values,
+    c.values.map((_, vi) => jitter(i, vi)),
+  );
   return {
     type: "scatter",
     mode: "markers",
-    x: c.values.map((_, vi) => i + jitter(i, vi)),
+    x: across.map((d) => i + d),
     y: c.values,
     ...seriesPoints(
       paint,
@@ -185,4 +225,57 @@ export function columnPoints(paint: Paint, c: Column, i: number) {
     ),
     hoverinfo: "y",
   };
+}
+
+/** A trace as `pointsOverAxes` reads it. */
+interface MarkersTrace {
+  type?: string;
+  mode?: string;
+  fill?: string;
+  x?: (number | null)[];
+  y?: (number | null)[];
+  xaxis?: string;
+  yaxis?: string;
+  cliponaxis?: boolean;
+}
+
+/** `fig` with its points drawn whole over the axes, as a figure shows them: a point at an
+ *  axis's end (100 on an axis to 100) or on an axis (0) is not cut in half, nor hidden
+ *  behind its line. Plotly cuts them at the plot's edge (`cliponaxis`) and draws the axes
+ *  over the traces; a graph of bars, areas or cells keeps its axes over them, its
+ *  baseline. A point beyond a range typed isn't drawn, as Plotly cut it away before. */
+export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, unknown> }) {
+  const traces = fig.data as MarkersTrace[];
+  // Where an axis's range ends, as its layout fixes it (in log10 on a log axis): none on its own.
+  const limits = (key: string) => {
+    const axis = fig.layout[key] as
+      { range?: number[]; type?: string; autorangeoptions?: { minallowed?: number; maxallowed?: number } } | undefined;
+    if (!axis) return undefined;
+    const [lo, hi] = axis.range ?? [axis.autorangeoptions?.minallowed, axis.autorangeoptions?.maxallowed];
+    if (lo == null && hi == null) return undefined;
+    const log = axis.type === "log";
+    return (v: number) => {
+      const at = log ? Math.log10(v) : v;
+      return (lo == null || at >= Math.min(lo, hi ?? lo)) && (hi == null || at <= Math.max(hi, lo ?? hi));
+    };
+  };
+  const axisKey = (ref: string | undefined, letter: "x" | "y") => `${letter}axis${(ref ?? letter).slice(1)}`;
+  fig.data = traces.map((t) => {
+    if (t.type !== "scatter" || !t.mode?.includes("markers")) return t;
+    const [inX, inY] = [limits(axisKey(t.xaxis, "x")), limits(axisKey(t.yaxis, "y"))];
+    const kept = (i: number) => {
+      const [x, y] = [t.x?.[i], t.y?.[i]];
+      return (x == null || !inX || inX(x)) && (y == null || !inY || inY(y));
+    };
+    const hidden = (t.y ?? []).some((_, i) => !kept(i));
+    return {
+      ...t,
+      cliponaxis: false,
+      ...(hidden && { y: t.y!.map((y, i) => (kept(i) ? y : null)) }),
+    };
+  });
+  const under = !traces.some((t) => t.type === "bar" || t.type === "heatmap" || (t.fill && t.fill !== "none"));
+  if (under)
+    for (const key of Object.keys(fig.layout))
+      if (/^[xy]axis\d*$/.test(key)) fig.layout[key] = { ...(fig.layout[key] as object), layer: "below traces" };
 }

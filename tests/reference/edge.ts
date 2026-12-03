@@ -173,7 +173,7 @@ c(worst=worst)`,
     rmAov.F,
   );
 
-  // The comparisons' 95% CIs: Tukey's are TukeyHSD's own, Bonferroni's the textbook's (the
+  // The comparisons' P values and 95% CIs: Tukey's are TukeyHSD's own, Bonferroni's the textbook's (the
   // t at 0.05 / 2m), and every CI leaves out 0 exactly when its P is under 0.05.
   const tukeyCi = await runAnalysis("anova", column, { posthoc: "tukey" } as AnalysisParams);
   const bonfCi = await runAnalysis("anova", column, { posthoc: "bonferroni" } as AnalysisParams);
@@ -183,13 +183,14 @@ c(worst=worst)`,
       `a<-aov(v~gr);t<-TukeyHSD(a)$gr;mse<-deviance(a)/df.residual(a);n<-lengths(G);m<-sapply(G,mean);k<-length(G);M<-k*(k-1)/2;` +
       `c(unlist(lapply(seq_len(k-1),function(i)unlist(lapply((i+1):k,function(j){r<-t[paste0(j,"-",i),];` +
       `h<-qt(1-0.05/(2*M),df.residual(a))*sqrt(mse*(1/n[i]+1/n[j]));` +
-      `setNames(c(-r[["upr"]],-r[["lwr"]],m[i]-m[j]-h,m[i]-m[j]+h),paste0(c("tl_","th_","bl_","bh_"),i-1,"_",j-1))})))))`,
+      `setNames(c(-r[["upr"]],-r[["lwr"]],r[["p adj"]],m[i]-m[j]-h,m[i]-m[j]+h),paste0(c("tl_","th_","tp_","bl_","bh_"),i-1,"_",j-1))})))))`,
   );
   const pairsOf = (r: typeof tukeyCi) => ("error" in r ? [] : (r.comparisons ?? []));
   pairsOf(tukeyCi).forEach((c, k) => {
     const [i, j] = [cols.findIndex((x) => x.name === c.group1), cols.findIndex((x) => x.name === c.group2)];
     close(`Tukey CI ${k} lower`, c.low, hsd[`tl_${i}_${j}`], 1e-6); // qtukey: R iterates to 1e-4
     close(`Tukey CI ${k} upper`, c.high, hsd[`th_${i}_${j}`], 1e-6);
+    close(`Tukey P ${k}`, c.p, hsd[`tp_${i}_${j}`], 1e-6);
   });
   pairsOf(bonfCi).forEach((c, k) => {
     const [i, j] = [cols.findIndex((x) => x.name === c.group1), cols.findIndex((x) => x.name === c.group2)];

@@ -2,12 +2,18 @@
 // Where TypeScript computes what R also computes, both must agree; and an analysis agrees
 // with R's own functions, and with the same result worked out apart.
 import { runAnalysis } from "../../src/stats";
-import { type AnalysisParams, DOSE_MODELS, NONLINEAR_MODELS, type NonlinearModel } from "../../src/stats/types";
+import {
+  type AnalysisParams,
+  type AnalysisType,
+  DOSE_MODELS,
+  NONLINEAR_MODELS,
+  type NonlinearModel,
+} from "../../src/stats/types";
 import { type TableData, hasXColumn, type TableType, type Transform } from "../../src/store/types";
 import { GRAPHS, newGraphOptions, plotColumns, type GraphFigure } from "../../src/views/graphs";
 import { errorOf } from "../../src/views/graphs/plot/traces";
 import { paintOf } from "../../src/views/graphs/plot/paint";
-import { pairUp, readTable, splitXY, xyPoints } from "../../src/lib/dataset";
+import { pairUp, readTable, splitXY, valuesAt, xyPoints } from "../../src/lib/dataset";
 import { bandAt, fitLinear } from "../../src/views/graphs/overlays/regression-overlay";
 import { computeGroupedDEG } from "../../src/lib/deg";
 import { tCrit95 } from "../../src/lib/student-t";
@@ -21,6 +27,7 @@ import { transformTable } from "../../src/lib/transform";
 import { parseCell } from "../../src/lib/numeric";
 import { addFittedCurves, evaluate as doseCurveAt, logisticAt } from "../../src/views/graphs/overlays/fitted-curve";
 import { positiveXOnly, R_ROUT_CURVE, rFit } from "../../src/stats/xy/nonlinear-regression";
+import { weightsOf, type Weights } from "../../src/stats/xy/summaries";
 import { evalNamedVector } from "../../src/stats/webr";
 import {
   table,
@@ -35,6 +42,7 @@ import {
   enzyme,
   doseUnknowns,
   xyReps,
+  doseReps,
   decayY,
   decayOutlier,
   shuttle,
@@ -886,11 +894,275 @@ async function transforms(out: string[]) {
   }
 }
 
+/** A table of summaries gives what its values give: each test computed from the means, SDs
+ *  (or SEMs) and Ns of the reference Column table, as on its values. */
+async function summaries(out: string[]) {
+  const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / x.length;
+  const sd = (x: number[]) => Math.sqrt(x.reduce((a, b) => a + (b - mean(x)) ** 2, 0) / (x.length - 1));
+  // A table's summaries: each data set's mean, SD (or SEM) and N, of all its values (a Column
+  // table's one row) or at each row (a grouped table's cells).
+  const summaryOf = (data: TableData, sem: boolean, perRow = false): TableData => {
+    const { sets, titles } = readTable(data);
+    const held = sets.filter((s) => s.columns.some((c) => c.values.length));
+    const of = (x: number[]) =>
+      x.length ? [mean(x), sd(x) / (sem ? Math.sqrt(x.length) : 1), x.length].map(String) : ["", "", ""];
+    return {
+      columns: ["Title", ...held.flatMap((s) => [`${s.name}:Mean`, `${s.name}:${sem ? "SEM" : "SD"}`, `${s.name}:N`])],
+      rows: perRow
+        ? titles.map((t, r) => [t ?? "", ...held.flatMap((s) => of(valuesAt(s.columns, r)))])
+        : [["", ...held.flatMap((s) => of(s.columns.flatMap((c) => c.values)))]],
+      groups: held.length,
+      replicates: 3,
+      summary: sem ? "sem" : "sd",
+    };
+  };
+  const same = (a: number | null | undefined, b: number | null | undefined) => a === b || near(a, b);
+  const two = (posthoc: string, posthocTarget: string, control?: string) =>
+    ({ design: "ordinary", posthoc, posthocTarget, ...(control ? { control } : {}) }) as AnalysisParams;
+  const cases: [TableData, boolean, AnalysisType, AnalysisParams][] = [
+    [column, false, "descriptive-statistics", {} as AnalysisParams],
+    ...(["two-sided", "less", "greater"] as const).flatMap((tails) =>
+      [true, false].map((equalVariance): [TableData, boolean, AnalysisType, AnalysisParams] => [
+        column,
+        false,
+        "compare-two-groups",
+        { paired: false, gaussian: true, equalVariance, ratio: false, tails },
+      ]),
+    ),
+    ...["none", "tukey", "dunnett", "bonferroni", "sidak", "holm-sidak", "fisher"].map(
+      (posthoc): [TableData, boolean, AnalysisType, AnalysisParams] => [
+        column,
+        false,
+        "anova",
+        { posthoc, control: "Low" } as AnalysisParams,
+      ],
+    ),
+    ...["none", "games-howell", "t3"].map((posthoc): [TableData, boolean, AnalysisType, AnalysisParams] => [
+      column,
+      false,
+      "anova",
+      { posthoc, equalSd: false } as AnalysisParams,
+    ]),
+    // The grouped table is unbalanced: C holds 2 values on Day 2.
+    ...[
+      two("none", "groups"),
+      two("tukey", "groups"),
+      two("tukey", "rows"),
+      two("dunnett", "groups", "A"),
+      two("dunnett", "rows", "Day 1"),
+      two("bonferroni", "rows"),
+      two("sidak", "groups"),
+      two("holm-sidak", "groups"),
+      two("fisher", "rows"),
+      two("games-howell", "groups"),
+    ].map((params): [TableData, boolean, AnalysisType, AnalysisParams] => [grouped, true, "two-way-anova", params]),
+    ...[false, true].flatMap((pooledSd) =>
+      (["holm", "fdr", "none"] as const).map((correction): [TableData, boolean, AnalysisType, AnalysisParams] => [
+        grouped,
+        true,
+        "multiple-t-tests",
+        { paired: false, gaussian: true, pooledSd, correction, sets: ["A", "C"] } as AnalysisParams,
+      ]),
+    ),
+  ];
+  // What summaries lack is said before R runs.
+  const lacking = (row: string[]) => ({ ...summaryOf(column, false), rows: [["", ...row]] });
+  const t = { paired: false, gaussian: true, equalVariance: true, ratio: false, tails: "two-sided" } as AnalysisParams;
+  for (const [what, data, type, params] of [
+    ["N of 1", lacking(["1", "1", "1", "2", "1", "3"]), "compare-two-groups", t],
+    ["no N", lacking(["1", "1", "", "2", "1", "3"]), "compare-two-groups", t],
+    ["no SD", lacking(["1", "", "3", "2", "1", "3"]), "descriptive-statistics", {}],
+    ["SDs of 0", lacking(["1", "0", "3", "2", "0", "3"]), "compare-two-groups", t],
+    ["an SD of 0 in Welch's", lacking(["1", "0", "3", "2", "1", "3", "4", "1", "3"]), "anova", { equalSd: false }],
+    ["a paired test", summaryOf(column, false), "compare-two-groups", { ...t, paired: true }],
+    [
+      "a repeated-measures two-way ANOVA",
+      summaryOf(grouped, false, true),
+      "two-way-anova",
+      { design: "repeated-measures", posthoc: "none", posthocTarget: "groups" },
+    ],
+    [
+      "paired multiple t tests",
+      summaryOf(grouped, false, true),
+      "multiple-t-tests",
+      { paired: true, gaussian: true, pooledSd: false, correction: "holm", sets: ["A", "B"] },
+    ],
+  ] as [string, TableData, AnalysisType, AnalysisParams][]) {
+    const r = await runAnalysis(type, data, params);
+    if (!("error" in r)) out.push(`Summaries, ${what}: no error said`);
+  }
+  for (const sem of [false, true])
+    for (const [data, perRow, type, params] of cases) {
+      const what = `${type} ${JSON.stringify(params)} on ${sem ? "SEMs" : "SDs"}`;
+      const [a, b] = await Promise.all([
+        runAnalysis(type, summaryOf(data, sem, perRow), params),
+        runAnalysis(type, data, params),
+      ]);
+      if ("error" in a || "error" in b) {
+        out.push(`Summaries, ${what}: ${"error" in a ? a.error : ""}${"error" in b ? b.error : ""}`);
+        continue;
+      }
+      for (const r of b.stats)
+        if (!same(statOf(a, r.label), r.value))
+          out.push(`Summaries, ${what}, ${r.label}: ${statOf(a, r.label)} vs. ${r.value}`);
+      b.groups.forEach((g, i) => {
+        const h = a.groups[i];
+        for (const key of ["mean", "sd", "sem", "n", "ciLow", "ciHigh"] as const)
+          if (!same(h?.[key], g[key])) out.push(`Summaries, ${what}, ${g.name}'s ${key}: ${h?.[key]} vs. ${g[key]}`);
+      });
+      b.comparisons?.forEach((c, k) => {
+        const d = a.comparisons?.[k];
+        if (!(same(d?.p, c.p) && same(d?.diff, c.diff) && same(d?.low, c.low) && same(d?.high, c.high)))
+          out.push(`Summaries, ${what}, ${c.group1} vs. ${c.group2}: ${JSON.stringify(d)} vs. ${JSON.stringify(c)}`);
+      });
+    }
+}
+
+/** An XY table of summaries gives what its values give: each regression, correlation, curve
+ *  and area computed from the means, SDs (or SEMs) and Ns at each X of an XY table of
+ *  replicates, as on its values; its regression line drawn as the values' is. */
+async function xySummaries(out: string[]) {
+  const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / x.length;
+  const sd = (x: number[]) => Math.sqrt(x.reduce((a, b) => a + (b - mean(x)) ** 2, 0) / (x.length - 1));
+  // Each data set's mean, SD (or SEM) and N at each row; a single value has no SD.
+  const summaryOf = (data: TableData, sem: boolean): TableData => {
+    const { sets, titles, columns } = readTable(data);
+    const ys = sets.slice(1);
+    const of = (x: number[]) =>
+      x.length
+        ? [mean(x), x.length > 1 ? sd(x) / (sem ? Math.sqrt(x.length) : 1) : "", x.length].map(String)
+        : ["", "", ""];
+    return {
+      columns: [
+        "Title",
+        columns[0].name,
+        ...ys.flatMap((s) => [`${s.name}:Mean`, `${s.name}:${sem ? "SEM" : "SD"}`, `${s.name}:N`]),
+      ],
+      rows: titles.map((t, r) => [
+        t ?? "",
+        columns[0].cells[r] ?? "",
+        ...ys.flatMap((s) => of(valuesAt(s.columns, r))),
+      ]),
+      groups: ys.length,
+      replicates: 3,
+      summary: sem ? "sem" : "sd",
+    };
+  };
+  // Two dose-response curves in triplicate: the second lower and flatter, its EC50 the same.
+  const R = readTable(doseReps).sets[1].columns;
+  const doseTwoReps = table(
+    ["Title", "X", "R:Y1", "R:Y2", "R:Y3", "S:Y1", "S:Y2", "S:Y3"],
+    doseReps.rows.map((row, r) => [
+      ...row.map((c) => c ?? ""),
+      ...R.map((c) => (c.byRow[r] == null ? "" : String(+(c.byRow[r]! * 0.8 + 3 + (r % 3) * 0.7).toFixed(2)))),
+    ]),
+    { groups: 2, replicates: 3 },
+  );
+  // Single values at some Xs (N = 1, no SD).
+  const xyOnes = {
+    ...xyReps,
+    rows: xyReps.rows.map((row, r) =>
+      r === 1 || r === 4 ? [...row.slice(0, 3), null, null, ...row.slice(5, 6), null, null] : row,
+    ),
+  };
+  const curve = (model: string, more: object = {}) => ({ model, ...more }) as AnalysisParams;
+  const cases: [string, TableData, AnalysisType, AnalysisParams][] = [
+    ...[false, true].flatMap((forceOrigin): [string, TableData, AnalysisType, AnalysisParams][] => [
+      ["xyReps", xyReps, "linear-regression", { forceOrigin } as AnalysisParams],
+      ["xyReps", xyReps, "linear-regression", { ys: ["A", "B"], forceOrigin } as AnalysisParams],
+    ]),
+    ["xyOnes", xyOnes, "linear-regression", { ys: ["A", "B"], forceOrigin: false } as AnalysisParams],
+    ["xyOnes", xyOnes, "correlation", { method: "pearson", mode: "x-vs-every-y" } as AnalysisParams],
+    ["xyOnes", xyOnes, "nonlinear-regression", curve("exponential-growth", { y: "A" })],
+    ["xyReps", xyReps, "correlation", { method: "pearson", mode: "x-vs-every-y" } as AnalysisParams],
+    ["xyReps", xyReps, "area-under-curve", { baseline: 1 } as AnalysisParams],
+    ["xyReps", xyReps, "nonlinear-regression", curve("quadratic", { ys: ["A", "B"] })],
+    ["xyReps", xyReps, "nonlinear-regression", curve("exponential-growth", { y: "A" })],
+    ["doseReps", doseReps, "nonlinear-regression", curve("sigmoidal-4pl-logx", { ecx: 80 })],
+    ["doseReps", doseReps, "nonlinear-regression", curve("asymmetric-5pl-logx")],
+    ["doseReps", doseReps, "nonlinear-regression", curve("sigmoidal-4pl-logx", { interpolate: true })],
+    [
+      "doseTwoReps",
+      doseTwoReps,
+      "nonlinear-regression",
+      curve("sigmoidal-4pl-logx", { y: "R", compareWith: "S", compare: "ec50" }),
+    ],
+    [
+      "doseTwoReps",
+      doseTwoReps,
+      "nonlinear-regression",
+      curve("agonist-3pl-logx", { y: "R", compareWith: "S", compare: "all" }),
+    ],
+  ];
+  // Every number of a result agrees (a line's to 1e-9; a curve's to 1e-5, where nls stops
+  // converging from where each starts: both polished, they agree to 1e-9), and every text but
+  // the notes and checks (which say the values aren't tested); summaries have no median.
+  const compare = (what: string, a: unknown, b: unknown, tol = 1e-9) => {
+    if (typeof b === "number") {
+      if (!(a === b || near(a as number, b, tol))) out.push(`XY summaries, ${what}: ${a} vs. ${b}`);
+    } else if (b && typeof b === "object") {
+      for (const key of Object.keys(b))
+        if (key !== "notes" && key !== "checks" && key !== "median")
+          compare(`${what}.${key}`, (a as Record<string, unknown>)?.[key], (b as Record<string, unknown>)[key], tol);
+    } else if (a !== b) out.push(`XY summaries, ${what}: ${JSON.stringify(a)} vs. ${JSON.stringify(b)}`);
+  };
+  for (const sem of [false, true])
+    for (const [name, data, type, params] of cases) {
+      const what = `${type} ${name} ${JSON.stringify(params)} on ${sem ? "SEMs" : "SDs"}`;
+      const [a, b] = await Promise.all([
+        runAnalysis(type, summaryOf(data, sem), params),
+        runAnalysis(type, data, params),
+      ]);
+      if ("error" in a || "error" in b)
+        out.push(`XY summaries, ${what}: ${"error" in a ? a.error : ""}${"error" in b ? b.error : ""}`);
+      else compare(what, a, b, type === "nonlinear-regression" ? 1e-5 : 1e-9);
+    }
+  // The regression line a graph draws: the values' line, band and fit.
+  const { x, ys } = splitXY(readTable(xyReps).columns);
+  const summed = splitXY(readTable(summaryOf(xyReps, false)).columns);
+  for (const forceOrigin of [false, true])
+    ys.forEach((y, i) => {
+      const p = xyPoints(x!, y);
+      const q = xyPoints(summed.x!, summed.ys[i]);
+      const w = weightsOf(summed.ys[i], summed.x!, q.rows) as Weights;
+      const [fa, fb] = [fitLinear(q.x, q.y, forceOrigin, w), fitLinear(p.x, p.y, forceOrigin)];
+      compare(`fitLinear ${y.name}${forceOrigin ? " through the origin" : ""}`, fa, fb);
+      compare(`bandAt ${y.name}`, bandAt(fa!, 2.5, "prediction"), bandAt(fb!, 2.5, "prediction"));
+    });
+  // What summaries lack is said before R runs; what needs the values is refused.
+  const lacking = (cells: string[]) => {
+    const data = summaryOf(xyReps, false);
+    return { ...data, rows: data.rows.map((row, r) => (r ? row : [...row.slice(0, 2), ...cells, ...row.slice(5)])) };
+  };
+  for (const [what, data, type, params] of [
+    ["no N", lacking(["1", "0.5", ""]), "linear-regression", { forceOrigin: false }],
+    ["an N of 2.5", lacking(["1", "0.5", "2.5"]), "nonlinear-regression", curve("quadratic")],
+    ["no SD", lacking(["1", "", "3"]), "correlation", { method: "pearson", mode: "x-vs-every-y" }],
+    ["Spearman", summaryOf(xyReps, false), "correlation", { method: "spearman", mode: "x-vs-every-y" }],
+    ["a matrix", summaryOf(xyReps, false), "correlation", { method: "pearson", mode: "matrix" }],
+    ["ROUT", summaryOf(xyReps, false), "nonlinear-regression", curve("quadratic", { rout: true })],
+  ] as [string, TableData, AnalysisType, AnalysisParams][]) {
+    const r = await runAnalysis(type, data, params);
+    if (!("error" in r)) out.push(`XY summaries, ${what}: no error said`);
+  }
+}
+
 /** Where TypeScript computes what R also computes, both agree; and an analysis agrees with
  *  R's own functions, and with the same result worked out apart. */
 export async function disagreements(): Promise<string[]> {
   const out: string[] = [];
-  for (const part of [regressions, curves, drawn, columnStats, anovas, survivalCurves, contingency, transforms])
+  for (const part of [
+    regressions,
+    curves,
+    drawn,
+    columnStats,
+    summaries,
+    xySummaries,
+    anovas,
+    survivalCurves,
+    contingency,
+    transforms,
+  ])
     await part(out);
   return out;
 }

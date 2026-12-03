@@ -4,7 +4,8 @@ import { deepStrictEqual, ok } from "node:assert/strict";
 import { GRAPH_LIMITS } from "../../src/store/types";
 
 import { largestAt, withDpi } from "../../src/lib/image-dpi";
-import { crc32 } from "node:zlib";
+import { crc32, inflateSync } from "node:zlib";
+import { encodeTiff } from "../../src/lib/tiff";
 import { check } from "./shared";
 
 check("an exported image stays within what a Mac can draw", () => {
@@ -88,4 +89,65 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ]);
+});
+
+check("a TIFF holds the pixels as drawn, its resolution, and its alpha only when some are see-through", async () => {
+  // Reads a TIFF back: its tags, and its strip inflated, the predictor undone.
+  const readTiff = (bytes: Uint8Array) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    deepStrictEqual([bytes[0], bytes[1], view.getUint16(2, true)], [0x49, 0x49, 42]);
+    const dir = view.getUint32(4, true);
+    const tags = new Map<number, number>();
+    for (let i = 0; i < view.getUint16(dir, true); i++) {
+      const e = dir + 2 + i * 12;
+      const type = view.getUint16(e + 2, true);
+      tags.set(view.getUint16(e, true), type === 3 ? view.getUint16(e + 8, true) : view.getUint32(e + 8, true));
+    }
+    const [width, height, samples] = [tags.get(256)!, tags.get(257)!, tags.get(277)!];
+    const offset = tags.get(273)!;
+    const raw = inflateSync(bytes.subarray(offset, offset + tags.get(279)!));
+    for (let y = 0; y < height; y++)
+      for (let i = samples; i < width * samples; i++)
+        raw[y * width * samples + i] += raw[y * width * samples + i - samples];
+    const res = tags.get(282)!;
+    return { width, height, samples, raw, tags, dpi: view.getUint32(res, true) / view.getUint32(res + 4, true) };
+  };
+  const pixels = (alpha: number) =>
+    new Uint8ClampedArray([
+      255,
+      0,
+      0,
+      255,
+      10,
+      200,
+      30,
+      255,
+      10,
+      200,
+      30,
+      alpha,
+      0,
+      0,
+      0,
+      255,
+      250,
+      250,
+      250,
+      255,
+      1,
+      2,
+      3,
+      255,
+    ]);
+  const opaque = readTiff(new Uint8Array(await (await encodeTiff(pixels(255), 3, 2, 300)).arrayBuffer()));
+  deepStrictEqual([opaque.width, opaque.height, opaque.samples, opaque.dpi], [3, 2, 3, 300]);
+  deepStrictEqual([opaque.tags.get(259), opaque.tags.get(317), opaque.tags.get(296)], [8, 2, 2]); // Deflate, predictor, inch
+  deepStrictEqual(
+    [...opaque.raw],
+    [...pixels(255)].filter((_, i) => i % 4 !== 3),
+  );
+  ok(!opaque.tags.has(338));
+  const clear = readTiff(new Uint8Array(await (await encodeTiff(pixels(0), 3, 2, 600)).arrayBuffer()));
+  deepStrictEqual([clear.samples, clear.dpi, clear.tags.get(338)], [4, 600, 2]);
+  deepStrictEqual([...clear.raw], [...pixels(0)]);
 });

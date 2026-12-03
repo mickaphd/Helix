@@ -15,8 +15,8 @@ import {
   groupPoints,
   separatedPositions,
 } from "../plot/rows";
-import { groupedBarLayout, groupedScatterLayout, CATEGORY_AXES } from "../plot/layouts";
-import { seriesMarker, seriesPoints, type Paint } from "../plot/paint";
+import { groupedBarLayout, groupedScatterLayout, CATEGORY_AXES, withRightAxis } from "../plot/layouts";
+import { seriesColors, seriesMarker, seriesPoints, type Paint } from "../plot/paint";
 
 /** Interleaved / stacked / horizontal bars: one bar trace per group, bar height =
  *  the group's center (mean/median) per row. Stacked bars omit error whiskers
@@ -124,7 +124,8 @@ function buildGroupedLines(
     };
   });
 
-  return { data, layout: groupedScatterLayout(options, labels, groups.length, undefined, !!values) };
+  const layout = groupedScatterLayout(options, labels, groups.length, undefined, !!values);
+  return withRightAxis({ data, layout }, options, seriesColors(groups, paint));
 }
 
 /** Interleaved scatter (individual values): every replicate as a jittered point,
@@ -256,6 +257,7 @@ export const groupedLines: GraphModule = {
   family: "grouped",
   axes: (options, rowValues) => ({ x: options.rowsAt === "values" && rowValues ? "scale" : "labels", y: "scale" }),
   placesRows: true,
+  rightAxis: true,
   points: () => true,
   lines: () => true,
   build: buildGroupedLines,

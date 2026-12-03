@@ -3,7 +3,18 @@
 // rows followed by analyses and graphs, names pasted, tables computed from another.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { serializeProjectFile } from "../../src/lib/project-file";
-import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type TableType, type TableData } from "../../src/store/types";
+import {
+  DEFAULT_GRAPH_OPTIONS,
+  type GraphOptions,
+  type GraphType,
+  type ProjectNode,
+  type TableType,
+  type TableData,
+} from "../../src/store/types";
+import { TABLES } from "../../src/views/tables";
+import { graphOptions, newGraphOptions } from "../../src/views/graphs";
+import { analysisOptions } from "../../src/views/analyses";
+import { tCrit95 } from "../../src/lib/student-t";
 import {
   columnsBeyond,
   deleteColumns,
@@ -14,6 +25,7 @@ import {
   replicateXY,
   rowsDeleted,
   rowsInserted,
+  transposed,
   writeBlock,
   pasteNames,
 } from "../../src/views/tables/table-data";
@@ -22,7 +34,7 @@ import { pairKey } from "../../src/lib/columns";
 import { readTable, splitXY, xyPoints } from "../../src/lib/dataset";
 import { makeInitialState, reducer } from "../../src/store/use-project-store";
 import { transformTable } from "../../src/lib/transform";
-import { check, read, table, analysis, graph, fileOf, grouped, treatments } from "./shared";
+import { check, read, table, analysis, graph, fileOf, figureOf, grouped, treatments } from "./shared";
 
 check("fewer sub-columns keep each value in its group", () => {
   const t = regroupTable(grouped(), 2, 2);
@@ -413,4 +425,170 @@ check("names pasted onto the columns, from a row or a column, rename them in one
   );
   // A group's name can't hold the ":" that parts it from its sub-columns.
   strictEqual("problem" in paste("Ctl:1", 1, grouped, "grouped"), true);
+});
+
+check("Paste Transposed writes what was copied turned over: a column becomes a row, and back", () => {
+  // Copied as a column (one value a line), even ragged, comes back a row; and the reverse.
+  deepStrictEqual(transposed([["1"], ["2"], ["3"]]), [["1", "2", "3"]]);
+  deepStrictEqual(transposed([["a", "b", "c"], ["d"]]), [
+    ["a", "d"],
+    ["b", null],
+    ["c", null],
+  ]);
+  deepStrictEqual(
+    transposed(
+      transposed([
+        ["a", "b"],
+        ["c", "d"],
+      ]),
+    ),
+    [
+      ["a", "b"],
+      ["c", "d"],
+    ],
+  );
+  // Pasted from a cell as any paste: columns added to the right as needed.
+  const pasted = writeBlock({ columns: ["Title", "A"], rows: [] }, 0, 1, transposed([["1"], ["2"], ["3"]]), "column");
+  deepStrictEqual([pasted.columns, pasted.rows], [["Title", "A", "B", "C"], [[null, "1", "2", "3"]]]);
+});
+
+check("Tables of summaries: each data set's Mean, SD or SEM and N, drawn and kept in files", () => {
+  // A Column table: one row, its data sets' Mean, SD and N; a paste beyond it is cut.
+  let column = TABLES.column.defaultData("sd");
+  deepStrictEqual(column.columns.slice(0, 4), ["Title", "A:Mean", "A:SD", "A:N"]);
+  column = writeBlock(column, 0, 1, [["12", "2", "8", "18", "3", "8"], ["99"]], "column");
+  strictEqual(column.rows.length, 1);
+  const read1 = readTable(column);
+  deepStrictEqual(
+    read1.numeric.map((c) => [c.name, c.values, c.spread]),
+    [
+      ["A", [12], { sd: [2], n: [8] }],
+      ["B", [18], { sd: [3], n: [8] }],
+    ],
+  );
+  // Its error bars: the SD, SEM or 95% CI from the SD and N typed.
+  const bars = (data: TableData, type: GraphType, error: GraphOptions["error"]) =>
+    (figureOf(type, data, { ...newGraphOptions(type), error }).data as { error_y?: { array: number[] } }[])
+      .flatMap((t) => t.error_y?.array ?? [])
+      .map((v) => Number(v.toFixed(6)));
+  deepStrictEqual(bars(column, "mean-error", "sd"), [2, 3]);
+  deepStrictEqual(
+    bars(column, "mean-error", "sem"),
+    [2, 3].map((s) => Number((s / Math.sqrt(8)).toFixed(6))),
+  );
+  deepStrictEqual(
+    bars(column, "mean-error", "ci"),
+    [2, 3].map((s) => Number(((tCrit95(7) * s) / Math.sqrt(8)).toFixed(6))),
+  );
+  // A SEM typed: the SD is SEM × √N.
+  const sem = writeBlock(TABLES.column.defaultData("sem"), 0, 1, [["10", "1", "9"]], "column");
+  deepStrictEqual(bars(sem, "mean-error", "sd"), [3]);
+  deepStrictEqual(bars(sem, "mean-error", "sem"), [1]);
+  // A Grouped table: each group's mean and error on each row; adding a group keeps its three.
+  let grouped = TABLES.grouped.defaultData("sd");
+  grouped = writeBlock(
+    grouped,
+    0,
+    0,
+    [
+      ["r1", "5", "1", "4", "7", "2", "4"],
+      ["r2", "6", "1", "4", "", "", ""],
+    ],
+    "grouped",
+  );
+  const fig = figureOf("grouped-bars", grouped, { ...newGraphOptions("grouped-bars"), error: "sd" });
+  deepStrictEqual(
+    (fig.data as { y: unknown[]; error_y: { array: unknown[] } }[]).map((t) => [t.y, t.error_y.array]),
+    [
+      [
+        [5, 6],
+        [1, 1],
+      ],
+      [
+        [7, null],
+        [2, NaN],
+      ],
+    ],
+  );
+  deepStrictEqual(regroupTable(grouped, 5, 3).columns.slice(-3), ["E:Mean", "E:SD", "E:N"]);
+  // An XY table: each X's mean and its error.
+  const xy = writeBlock(
+    TABLES.xy.defaultData("sem"),
+    0,
+    1,
+    [
+      ["0", "1", "0.5", "4"],
+      ["1", "3", "1", "4"],
+    ],
+    "xy",
+  );
+  const scatter = figureOf("xy-scatter", xy, { ...newGraphOptions("xy-scatter"), error: "sd" }).data[0] as {
+    x: number[];
+    y: number[];
+    error_y: { array: number[] };
+  };
+  deepStrictEqual(
+    [scatter.x, scatter.y, scatter.error_y.array],
+    [
+      [0, 1],
+      [1, 3],
+      [1, 2],
+    ],
+  );
+  // Only the graphs of a mean and its error, and the tests computed from summaries.
+  deepStrictEqual(
+    graphOptions("column", "sd").map((o) => o.value),
+    ["mean-error"],
+  );
+  deepStrictEqual(
+    (["column", "grouped", "xy"] as const).map((t) => analysisOptions(t, "sem").map((o) => o.value)),
+    [
+      ["descriptive-statistics", "compare-two-groups", "compare-many-groups"],
+      ["two-way-anova", "multiple-t-tests"],
+      ["correlation", "linear-regression", "area-under-curve", "nonlinear-regression", "interpolate"],
+    ],
+  );
+  // In a file: kept, in any case; a sub-column missing, put back; dropped (the columns kept
+  // as values) where a data set's aren't its Mean, SD and N.
+  const file = fileOf();
+  Object.assign(file.project.nodes.t1, { tableType: "column", data: { ...column, summary: "SD" } });
+  strictEqual(read(JSON.stringify(file)).project.nodes.t1.data!.summary, "sd");
+  file.project.nodes.t1.data = { ...column, columns: column.columns.slice(0, 3), summary: "sd" };
+  const repaired = read(JSON.stringify(file)).project.nodes.t1.data!;
+  deepStrictEqual([repaired.columns, repaired.replicates], [["Title", "A:Mean", "A:SD", "A:N"], 3]);
+  file.project.nodes.t1.data = {
+    columns: ["Title", "A:Y1", "A:Y2", "A:Y3"],
+    rows: [],
+    groups: 1,
+    replicates: 3,
+    summary: "sd",
+  };
+  const values = read(JSON.stringify(file)).project.nodes.t1.data!;
+  deepStrictEqual([values.summary, values.groups, values.columns.length], [undefined, undefined, 4]);
+  // Values announced as summaries, in groups that don't match their counts: kept as values.
+  file.project.nodes.t1 = { ...file.project.nodes.t1, tableType: "grouped" };
+  file.project.nodes.t1.data = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1"],
+    rows: [["", "1", "2", "3"]],
+    groups: 3,
+    replicates: 3,
+    summary: "sd",
+  };
+  const kept = read(JSON.stringify(file)).project.nodes.t1.data!;
+  deepStrictEqual(
+    [kept.summary, kept.columns.slice(0, 4), kept.rows[0].slice(0, 4)],
+    [undefined, ["Title", "A:Y1", "A:Y2", "B:Y1"], [null, "1", "2", "3"]],
+  );
+  // A Column table of summaries holds one row: those beyond are left out, and said.
+  file.project.nodes.t1 = { ...file.project.nodes.t1, tableType: "column" };
+  file.project.nodes.t1.data = {
+    ...column,
+    rows: [
+      ["", "5", "1", "3"],
+      ["", "6", "1", "3"],
+    ],
+    summary: "sd",
+  };
+  const one = read(JSON.stringify(file));
+  deepStrictEqual([one.project.nodes.t1.data!.rows.length, one.issues.length > 0], [1, true]);
 });

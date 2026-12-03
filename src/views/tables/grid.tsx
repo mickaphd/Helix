@@ -7,30 +7,35 @@
 // and a frozen Title column are sticky, so macOS moves them together with the
 // cells, in the same frame.
 import * as React from "react";
-import { clamp, type TableData, type TableType } from "../../store/types";
+import { clamp, DEFAULT_GRAPH_OPTIONS, SAME_AS_FILL, type TableData, type TableType } from "../../store/types";
+import { useProjectActions } from "../../store/use-project-store";
+import { paletteOf } from "../../lib/palettes";
+import { pointStyleItems } from "../graphs/panel/style-menus";
 import type { TableMove } from "../../store/references";
 import type { EditCommand } from "../../app-menu";
 import { parseCell } from "../../lib/numeric";
 import { excludedKey, seriesKeyOf } from "../../lib/columns";
 import { isGrouped, leadOf } from "../../lib/dataset";
 import { alert, clipboardText, popupMenu } from "../../native";
-import { XIcon } from "@phosphor-icons/react";
-import { cn, IconButton } from "../../ui/controls";
+import { useFound, useSearch } from "../../store/use-search";
+import { parseQuery } from "../../lib/search";
+import { cn } from "../../ui/controls";
 import { trackPointer } from "../../ui/pointer";
-import { gridMenu, type MenuZone } from "./grid-menu";
+import { gridMenu, pointKeysIn, type MenuZone } from "./grid-menu";
 import {
   columnsBeyond,
   dataEdge,
   fillRange,
-  findCells,
   freshColumnNames,
   parseTSV,
   pasteNames,
   renameColumn,
   renameGroup,
+  rowLimit,
   setColumnWidth,
   toTSV,
   toggleExcluded,
+  transposed,
   writeBlock,
   type Range,
 } from "./table-data";
@@ -106,6 +111,8 @@ function columnAt(xs: number[], x: number): number {
 }
 
 interface GridProps {
+  /** Its table's id: a search result found in it is shown (`useFound`). */
+  id: string;
   data: TableData;
   type: TableType;
   /** `label` names the edit for Undo ("Paste"); `move`: the columns or groups it renamed
@@ -120,7 +127,8 @@ interface GridProps {
 
 const LAYOUT_EDITS = new Set(["Column Width", "Keep Visible"]);
 
-export function Grid({ data, type, update: edit, showGroups, locked }: GridProps) {
+export function Grid({ id, data, type, update: edit, showGroups, locked }: GridProps) {
+  const { get, stylePoints } = useProjectActions();
   const update: GridProps["update"] = (next, label, move) => {
     if (!locked || LAYOUT_EDITS.has(label)) edit(next, label, move);
   };
@@ -139,7 +147,7 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
         : [...data.columns, ...freshColumnNames(data.columns, type, EXTRA_COLS)],
     [data.columns, grouped, lead, type],
   );
-  const nRows = data.rows.length + EXTRA_ROWS;
+  const nRows = Math.min(data.rows.length + EXTRA_ROWS, rowLimit(data, type));
   const nCols = headers.length;
   // A column being resized shows its new width live; the table stores it on release.
   const [resizing, setResizing] = React.useState<{ c: number; width: number } | null>(null);
@@ -155,7 +163,6 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
 
   const scrollerRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const findRef = React.useRef<HTMLInputElement>(null);
   const frozen = Boolean(data.freezeTitle);
   const [view, setView] = React.useState({ top: 0, left: 0, width: 800, height: 600 });
   const [sel, setSel] = React.useState<Selection>({ anchor: { r: 0, c: 1 }, focus: { r: 0, c: 1 } });
@@ -353,22 +360,40 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
         Array.from({ length: g.r1 - g.r0 + 1 }, () => Array(g.c1 - g.c0 + 1).fill(block[0][0])),
         "Paste",
       );
-    } else {
-      write(range.r0, range.c0, block, "Paste");
-      const beyond = columnsBeyond(data, range.c0, block);
-      if (beyond)
-        void alert(
-          "Some Values Weren't Pasted",
-          `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. ` +
-            (type === "xy"
-              ? "Add data sets or replicates in the Replicates panel, then paste again."
-              : "Add groups or sub-columns in the Groups panel, then paste again."),
-        );
-      setSel({
-        anchor: { r: range.r0, c: range.c0 },
-        focus: clampPoint({ r: range.r0 + block.length - 1, c: range.c0 + block[0].length - 1 }),
-      });
-    }
+    } else pasteBlock(block, range, "Paste");
+  };
+
+  /** Paste Transposed (⌘T, or the right-click menu): what was copied or cut, turned over,
+   *  from `g`'s top-left cell. */
+  const pasteTransposed = async (g: Range) => {
+    const text = locked ? null : await clipboardText();
+    if (text) pasteBlock(transposed(parseTSV(text)), g, "Paste Transposed");
+  };
+
+  /** Writes `block` from `g`'s top-left cell (named `label` for Undo), says what a grouped
+   *  table had no room for, and selects what was written. */
+  const pasteBlock = (block: (string | null)[][], g: Range, label: string) => {
+    write(g.r0, g.c0, block, label);
+    const beyond = columnsBeyond(data, g.c0, block);
+    const below = g.r0 + block.length - rowLimit(data, type);
+    if (below > 0)
+      void alert(
+        "Some Values Weren't Pasted",
+        `${below === 1 ? "1 row" : `${below} rows`} didn't fit: a Column table of summaries holds ` +
+          "each data set's on one row.",
+      );
+    else if (beyond)
+      void alert(
+        "Some Values Weren't Pasted",
+        `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. ` +
+          (type === "xy"
+            ? "Add data sets or replicates in the Replicates panel, then paste again."
+            : "Add groups or sub-columns in the Groups panel, then paste again."),
+      );
+    setSel({
+      anchor: { r: g.r0, c: g.c0 },
+      focus: clampPoint({ r: g.r0 + block.length - 1, c: g.c0 + block[0].length - 1 }),
+    });
   };
 
   /** Paste Column Names: the clipboard's row or column of names, from column `c` rightwards. */
@@ -389,14 +414,10 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
   React.useEffect(() => {
     const onEdit = (e: Event) => {
       const cmd = (e as CustomEvent<EditCommand>).detail;
-      const isFind = cmd.startsWith("find");
-      if (editing && !isFind) return;
-      if (isFind) finishEdit(false);
-      if (cmd === "find") query === null ? openFind() : closeFind();
-      else if (cmd === "find-next") findStep(1);
-      else if (cmd === "find-previous") findStep(-1);
-      else if (cmd === "select-all") setSel({ anchor: { r: 0, c: 0 }, focus: { r: lastRow, c: lastCol } });
+      if (editing) return;
+      if (cmd === "select-all") setSel({ anchor: { r: 0, c: 0 }, focus: { r: lastRow, c: lastCol } });
       else if (cmd === "fill-down") fillDown();
+      else if (cmd === "paste-transposed") void pasteTransposed(range);
       else if (cmd === "delete") clear(range);
       else if (cmd === "exclude") update(toggleExcluded(data, range), "Exclude / Include");
     };
@@ -404,31 +425,19 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
     return () => window.removeEventListener("helix:edit", onEdit);
   });
 
-  // ── Find ─────────────────────────────────────────────────────────────
+  // ── Search ───────────────────────────────────────────────────────────
 
-  const [query, setQuery] = React.useState<string | null>(null); // null: the find bar is closed
-  const matches = React.useMemo(() => (query ? findCells(data, query) : []), [data, query]);
-  const current = matches.findIndex((m) => m.r === active.r && m.c === active.c);
+  // The cells holding the text searched (its filters aside) are marked.
+  const { text: query } = parseQuery(useSearch()[0]);
 
-  const openFind = () => {
-    setQuery(query ?? "");
-    requestAnimationFrame(() => findRef.current?.select());
-  };
-  const closeFind = () => {
-    setQuery(null);
-    focusGrid();
-  };
-  /** Selects the next (1) or previous (-1) match after the active cell, wrapping around. */
-  const findStep = (dir: 1 | -1) => {
-    if (query === null) return openFind();
-    if (!matches.length) return;
-    const after = (m: Point) => m.r > active.r || (m.r === active.r && m.c > active.c);
-    const before = (m: Point) => m.r < active.r || (m.r === active.r && m.c < active.c);
-    const m =
-      dir === 1 ? (matches.find(after) ?? matches[0]) : (matches.findLast(before) ?? matches[matches.length - 1]);
-    setSel({ anchor: m, focus: m });
-    reveal(m);
-  };
+  // A search result found here: its cell (or column) selected and scrolled into view.
+  useFound(id, (target) => {
+    if (!("cell" in target)) return;
+    const { r, c } = target.cell;
+    finishEdit(false);
+    setSel({ anchor: { r, c }, focus: { r: target.column ? lastRow : r, c } });
+    reveal({ r, c });
+  });
 
   // ── Mouse ────────────────────────────────────────────────────────────
 
@@ -477,8 +486,10 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
     dragSelect(e, { r, c: 0 }, (ev) => ({ r: cellAt(ev).r, c: lastCol }), { r, c: lastCol });
   };
 
-  const showMenu = (e: React.MouseEvent, zone: MenuZone) => {
+  const showMenu = async (e: React.MouseEvent, zone: MenuZone) => {
     e.preventDefault();
+    // Whether the clipboard holds values, for Paste Transposed: else nothing to offer.
+    const text = locked ? null : await clipboardText();
     // Right-clicking outside the selection selects what was clicked first.
     const p = cellAt(e);
     let g = range;
@@ -499,10 +510,40 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
         update,
         rename: startRename,
         pasteNames: pasteNamesAt,
+        pasteTransposed: text ? () => void pasteTransposed(g) : undefined,
         showGroups,
         locked,
+        pointStyle: pointStyleOf(g),
       }),
     );
+  };
+
+  /** Point Style: the menu of a graph's selected points, for the points of the cells in
+   *  `g`, in every graph of the table (shown as the first graph draws the first one). */
+  const pointStyleOf = (g: Range) => {
+    const keys = pointKeysIn(data, type, g);
+    const { nodes, childOrder } = get();
+    const graph = (childOrder[id] ?? []).map((k) => nodes[k]).find((n) => n?.type === "graph");
+    if (!graph || !keys.length) return { text: "Point Style", enabled: false };
+    const options = { ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions };
+    const own = options.points?.[keys[0]] ?? {};
+    const current = {
+      color: own.color ?? "",
+      shape: own.shape ?? options.pointShape,
+      size: own.size ?? options.pointSize,
+      fill: own.fill ?? options.pointFill,
+      outline: own.outline ?? options.pointOutline,
+      outlineColor: own.outlineColor ?? options.pointOutlineColor ?? SAME_AS_FILL,
+      label: own.label ?? false,
+    };
+    return {
+      text: "Point Style",
+      items: pointStyleItems(paletteOf(options), current, {
+        style: (style) => stylePoints(id, keys, style),
+        resize: (by) => stylePoints(id, keys, {}, by),
+        reset: () => stylePoints(id, keys, null),
+      }),
+    };
   };
 
   /** Drag a header's right edge to resize its column; double-click it to fit the content. */
@@ -746,31 +787,6 @@ export function Grid({ data, type, update: edit, showGroups, locked }: GridProps
           </div>
         </div>
       </div>
-
-      {query !== null && (
-        <div className="absolute top-1 right-3 z-30 flex items-center gap-2 rounded-lg bg-surface px-2 py-1 shadow-md ring-1 ring-separator">
-          <input
-            ref={findRef}
-            autoFocus
-            placeholder="Find"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") findStep(e.shiftKey ? -1 : 1);
-              else if (e.key === "Escape") closeFind();
-              else return;
-              e.preventDefault();
-            }}
-            className="h-6 w-44 rounded-md bg-control px-2 text-regular outline-none"
-          />
-          <span className="w-16 text-small text-secondary tabular-nums">
-            {query && (matches.length ? `${current + 1 || "–"} of ${matches.length}` : "No results")}
-          </span>
-          <IconButton aria-label="Close Find" onClick={closeFind}>
-            <XIcon />
-          </IconButton>
-        </div>
-      )}
     </div>
   );
 }
@@ -790,7 +806,7 @@ function Cells({
 }: {
   data: TableData;
   excluded: Set<string>;
-  query: string | null;
+  query: string;
   xs: number[];
   r0: number;
   r1: number;
@@ -798,7 +814,7 @@ function Cells({
   c1: number;
   origin: number;
 }) {
-  const found = query?.toLowerCase();
+  const found = query.trim().toLowerCase();
   const cells: React.ReactNode[] = [];
   for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {

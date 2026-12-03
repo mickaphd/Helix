@@ -15,6 +15,7 @@ import {
   chooseSwatch,
   DASH_ARRAYS,
   PATTERN_PATHS,
+  SHAPE_DOT,
   SHAPE_PATHS,
 } from "./style-menus";
 import {
@@ -27,6 +28,7 @@ import {
   type GraphType,
   type Limits,
   type LineDash,
+  isDotted,
   type PointShape,
   type ProjectNode,
   type SeriesStyle,
@@ -92,8 +94,15 @@ const HALO = "[filter:drop-shadow(0_0_0.5px_var(--edge))_drop-shadow(0_0_0.5px_v
 /** A point shape, drawn as in the menus (a circle's 24 of the 30 shown). */
 function ShapeIcon({ shape, color }: { shape: PointShape; color: string }) {
   return (
-    <svg viewBox="3 3 30 30" className="size-5 shrink-0">
-      <path d={SHAPE_PATHS[shape]} fill={color} className="stroke-edge" strokeWidth={1.5} />
+    <svg viewBox="3 3 30 30" className={cn("size-5 shrink-0", isDotted(shape) && HALO)}>
+      {isDotted(shape) ? (
+        <>
+          <path d={SHAPE_PATHS[shape]} fill="none" stroke={color} strokeWidth={3} />
+          <path d={SHAPE_DOT} fill={color} />
+        </>
+      ) : (
+        <path d={SHAPE_PATHS[shape]} fill={color} className="stroke-edge" strokeWidth={1.5} />
+      )}
     </svg>
   );
 }
@@ -134,13 +143,6 @@ interface SeriesOffer {
   pattern?: boolean;
 }
 
-// The columns of the series' rows, in order, and what heads each.
-const COLUMNS = [
-  ["color", "Color"],
-  ["shape", "Shape"],
-  ["dash", "Line"],
-  ["pattern", "Pattern"],
-] as const;
 // Where the series' 1, 2 or 3 columns sit, on a stepper's columns (`STEPPER_COLUMNS`), so
 // they line up with the −/+ buttons below: the first on −, the last on +, a middle one on
 // the value.
@@ -155,19 +157,10 @@ function SeriesColumns({ cells }: { cells: React.ReactNode[] }) {
   return (
     <div className={STEPPER_COLUMNS}>
       {cells.map((cell, i) => (
-        <span key={i} className={cn("flex justify-center whitespace-nowrap", SLOTS[cells.length]?.[i])}>
+        <span key={i} className={cn("flex justify-center", SLOTS[cells.length]?.[i])}>
           {cell}
         </span>
       ))}
-    </div>
-  );
-}
-
-/** What each column of the series' rows sets, above them. */
-export function SeriesHeader({ offer }: { offer: SeriesOffer }) {
-  return (
-    <div className="flex items-center justify-end text-small text-secondary">
-      <SeriesColumns cells={COLUMNS.filter(([key]) => key === "color" || offer[key]).map(([, title]) => title)} />
     </div>
   );
 }
@@ -188,7 +181,8 @@ const PictureButton = ({ label, icon, onClick }: { label: string; icon: React.Re
 
 /** One series' name, then one button per thing it offers, each its own native menu:
  *  its color, then its points' shape, its line's dashes, its fill's pattern. Every
- *  series offers the same, so the buttons line up in columns under `SeriesHeader`. Only
+ *  series offers the same, so the buttons line up in columns, each saying what it sets on
+ *  hover (its help tag). Only
  *  the color is drawn in color: the others in gray, so the columns read apart (their
  *  menus show the series' color). */
 export function SeriesRow({
@@ -307,16 +301,19 @@ export function PercentRow({
   label,
   value,
   limits,
+  help,
   onChange,
 }: {
   label: string;
   value: number;
   limits: Limits;
+  help?: string;
   onChange: (v: number) => void;
 }) {
   return (
     <Stepper
       label={`${label} (%)`}
+      help={help}
       value={Math.round(value * 100)}
       min={limits.min * 100}
       max={limits.max * 100}
@@ -401,17 +398,19 @@ export function NumRow({
   label,
   value,
   required,
+  help,
   onChange,
 }: {
   label: string;
   value?: number;
   /** A number it must hold: left blank, the field shows it again. */
   required?: boolean;
+  help?: string;
   onChange: (v?: number) => void;
 }) {
   const shown = value === undefined ? "" : String(value);
   return (
-    <Row label={label}>
+    <Row label={label} help={help}>
       <Input
         // A new key when the value changes elsewhere (Reset, Undo) shows it.
         key={shown}
@@ -461,14 +460,16 @@ export function Choice<T extends string>({
   value,
   onChange,
   items,
+  help,
 }: {
   label: string;
   value: T;
   onChange: (v: T) => void;
   items: { value: T; label: string }[];
+  help?: string;
 }) {
   return (
-    <Row label={label}>
+    <Row label={label} help={help}>
       <Segmented value={value} onChange={onChange} options={items} />
     </Row>
   );
@@ -478,15 +479,17 @@ export function Toggle({
   label,
   checked,
   disabled,
+  help,
   onChange,
 }: {
   label: string;
   checked: boolean;
   disabled?: boolean;
+  help?: string;
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className={SETTING_LINE}>
+    <label className={SETTING_LINE} title={help}>
       <span className={cn("text-small text-secondary", disabled && "opacity-40")}>{label}</span>
       <Switch checked={checked} disabled={disabled} onChange={onChange} />
     </label>
@@ -499,16 +502,18 @@ export function ColumnSelectRow({
   value,
   names,
   allowNone,
+  help,
   onChange,
 }: {
   label: string;
   value?: string;
   names: string[];
   allowNone?: boolean;
+  help?: string;
   onChange: (v: string | undefined) => void;
 }) {
   return (
-    <Row label={label}>
+    <Row label={label} help={help}>
       <Select
         value={value ?? ""}
         onChange={(v) => onChange(v || undefined)}
@@ -547,7 +552,7 @@ export function SizeRow({
     />
   );
   return (
-    <Row label="Size (px)">
+    <Row label="Size (px)" help="The graph's size as exported, at 96 px per inch; dragging an axis sets it too.">
       <div className="flex items-center gap-1.5">
         {field("width", width)}
         <span className="text-small text-secondary">×</span>
@@ -577,13 +582,15 @@ export interface SectionContext {
   /** A volcano's P values under 0, which it can't draw. */
   volcanoBelowZero: number;
   /** The values at or under 0 a log axis can't show, on X and on Y. */
-  logLeftOut: { x: number; y: number };
+  logLeftOut: { x: number; y: number; y2: number };
   /** Every row holding data is titled by a number: connected lines can stand at them. */
   atValues: boolean;
   /** A histogram's typed bin width makes too many bins (its automatic ones are drawn). */
   binsTooMany: boolean;
   /** An XY table whose data sets hold replicates. */
   replicates: boolean;
+  /** A table of summaries: each data set's mean, its error from the SD and N typed. */
+  summary: boolean;
   numericNames: string[];
   allNames: string[];
   /** The chosen regression's failure, when it couldn't be fitted. */

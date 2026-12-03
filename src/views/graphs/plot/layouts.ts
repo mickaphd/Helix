@@ -52,6 +52,18 @@ const legendOf = (options: GraphOptions) => ({ x: 1.02, y: 1, xanchor: "left", .
 /** An axis's title, `gap` px from its tick labels; none without text. */
 const axisTitle = (text: string, gap: number) => (text ? { title: { text, standoff: gap } } : {});
 
+/** Axis `k`'s title: the one typed, else `auto` (its column's name…); none once deleted. */
+export const titleOf = (options: GraphOptions, k: "x" | "y" | "y2", auto = "") =>
+  options.noTitles?.includes(k) ? "" : options[`${k}Label`] || auto;
+
+/** The options titling axis `k` with `text`, as typed in its field or on the plot:
+ *  emptied, the axis has no title, not even the one it has by default. */
+export function withTitle(options: GraphOptions, k: "x" | "y" | "y2", text: string): Partial<GraphOptions> {
+  const others = (options.noTitles ?? []).filter((a) => a !== k);
+  const noTitles = text ? others : [...others, k];
+  return { [`${k}Label`]: text, noTitles: noTitles.length ? noTitles : undefined };
+}
+
 /** An axis's bounds as Plotly takes them (in its own units: log10 on a log axis): the
  *  range when both are set; else Plotly keeps auto-scaling the unset side while
  *  `autorangeoptions` holds the set one, so a Max (or a Min) typed alone takes effect. */
@@ -147,7 +159,7 @@ const valueXAxis = (options: GraphOptions, xName = "") => ({
   type: "linear",
   ...axisChrome(options),
   ...xAxisRange(options), // type "log" when X is on a log scale
-  ...axisTitle(options.xLabel || xName, options.xTitleGap),
+  ...axisTitle(titleOf(options, "x", xName), options.xTitleGap),
 });
 
 /** A power's tick label: written out from 0.000001 to 1000000 while short (8 characters
@@ -193,11 +205,12 @@ function logAxis(scale: "log10" | "log2", min?: number, max?: number): Record<st
   };
 }
 
-/** The value axis's scale and range: linear (from 0 when `zeroBase`, for bars), or log. */
-const yAxisRange = (options: GraphOptions, zeroBase?: boolean) =>
-  options.yScale === "linear"
-    ? axisRange(options.yMin, options.yMax, options.yStep, zeroBase)
-    : logAxis(options.yScale, options.yMin, options.yMax);
+/** A Y axis's scale and range from its own settings, the left one's (`y`: yScale, yMin…)
+ *  or the right one's (`y2`): linear (from 0 when `zeroBase`, for bars), or log. */
+function yAxisRange(options: GraphOptions, zeroBase?: boolean, k: "y" | "y2" = "y") {
+  const [scale, min, max, step] = [options[`${k}Scale`], options[`${k}Min`], options[`${k}Max`], options[`${k}Step`]];
+  return scale === "linear" ? axisRange(min, max, step, zeroBase) : logAxis(scale, min, max);
+}
 const xAxisRange = (options: GraphOptions, zeroBase?: boolean) =>
   options.xScale === "linear"
     ? axisRange(options.xMin, options.xMax, options.xStep, zeroBase)
@@ -208,7 +221,7 @@ const xAxisRange = (options: GraphOptions, zeroBase?: boolean) =>
 const valueYAxis = (options: GraphOptions, zeroBase?: boolean, yName = "") => ({
   ...axisChrome(options),
   ...yAxisRange(options, zeroBase),
-  ...axisTitle(options.yLabel || yName, options.yTitleGap),
+  ...axisTitle(titleOf(options, "y", yName), options.yTitleGap),
 });
 
 /** Where a label goes on an axis of this scale: Plotly places shapes and traces at
@@ -288,7 +301,7 @@ export function baseLayout(
       // Symmetric half-unit padding so categories never hug the Y axis (uniform across graph types).
       range: [-0.5, names.length - 0.5],
       ...axisChrome(options),
-      ...axisTitle(options.xLabel, options.xTitleGap),
+      ...axisTitle(titleOf(options, "x"), options.xTitleGap),
     },
     yaxis: valueYAxis(options, opts.zeroBase),
   };
@@ -313,7 +326,7 @@ export function heatmapLayout(options: GraphOptions, colNames: string[], rowName
       categoryarray: colNames,
       autotickangles: [0, 90],
       ...axisChrome(options),
-      ...axisTitle(options.xLabel, options.xTitleGap),
+      ...axisTitle(titleOf(options, "x"), options.xTitleGap),
     },
     yaxis: {
       type: "category",
@@ -321,7 +334,7 @@ export function heatmapLayout(options: GraphOptions, colNames: string[], rowName
       categoryarray: rowNames,
       autorange: "reversed",
       ...axisChrome(options),
-      ...axisTitle(options.yLabel, options.yTitleGap),
+      ...axisTitle(titleOf(options, "y"), options.yTitleGap),
     },
   };
 }
@@ -369,7 +382,7 @@ export function groupedBarLayout(
         }
       : { type: "category", autotickangles: [0, 90] }),
     ...axisChrome(options),
-    ...axisTitle(options.xLabel, options.xTitleGap),
+    ...axisTitle(titleOf(options, "x"), options.xTitleGap),
   };
   return {
     ...chromeLayout(options),
@@ -405,8 +418,83 @@ export function groupedScatterLayout(
               )),
           range: separated ? separated.range : [-0.5, labels.length - 0.5],
           ...axisChrome(options),
-          ...axisTitle(options.xLabel, options.xTitleGap),
+          ...axisTitle(titleOf(options, "x"), options.xTitleGap),
         },
     yaxis: valueYAxis(options),
+  };
+}
+
+/** What a trace of data set `name` adds to be read on the right Y axis, when it is. */
+export const onRight = (options: GraphOptions, name: string) => (options.y2Sets?.includes(name) ? { yaxis: "y2" } : {});
+
+/** An axis drawn in `color`: its line, ticks, numbers and title, so a reader sees which
+ *  data set it is read for. */
+const inColor = (axis: Record<string, unknown>, color: string) => ({
+  ...axis,
+  linecolor: color,
+  tickcolor: color,
+  tickfont: { color },
+  ...(axis.title ? { title: { ...(axis.title as object), font: { color } } } : {}),
+});
+
+/** `fig` with a right Y axis for the data sets of `y2Sets` it draws (`series`: each one it
+ *  draws, by name, with its color), if any: their traces read against it, its own title,
+ *  scale and range (`zeroBase`: from 0, for bars). Each axis then holding one data set
+ *  takes its color. Bars keep their places side by side across both axes (`offsetgroup`),
+ *  and the legend, unless moved by hand, goes above the plot, the right being the axis's. */
+export function withRightAxis(
+  fig: GraphFigure,
+  options: GraphOptions,
+  series: { name: string; color: string }[],
+  zeroBase?: boolean,
+): GraphFigure {
+  const right = new Set(series.filter((s) => options.y2Sets?.includes(s.name)).map((s) => s.name));
+  if (!right.size) return fig;
+  let bar = 0;
+  const data = fig.data.map((trace) => {
+    const t = trace as { name?: string; type?: string };
+    return {
+      ...t,
+      ...(t.name !== undefined && right.has(t.name) ? { yaxis: "y2" } : {}),
+      ...(t.type === "bar" ? { offsetgroup: String(bar++) } : {}),
+    };
+  });
+  const sole = (onRightAxis: boolean) => {
+    const on = series.filter((s) => right.has(s.name) === onRightAxis);
+    return on.length === 1 ? on[0].color : undefined;
+  };
+  const [leftColor, rightColor] = [sole(false), sole(true)];
+  const yaxis2 = {
+    ...axisChrome(options),
+    tickmode: "auto", // its own round ticks: Plotly would line them up with the left axis's
+    ...yAxisRange(options, zeroBase, "y2"),
+    ...axisTitle(titleOf(options, "y2"), options.y2TitleGap),
+    overlaying: "y",
+    side: "right",
+  };
+  const yaxis = fig.layout.yaxis as Record<string, unknown>;
+  // Bars on two axes: Plotly ranges X for one axis's bars alone, cutting the others off at
+  // the ends; X then runs half a step past the first and last X (a linear one not typed).
+  const xs = [...new Set(data.filter((t) => t.type === "bar").flatMap((t) => (t as { x?: number[] }).x ?? []))]
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const gaps = xs.slice(1).map((x, i) => x - xs[i]);
+  const half = (gaps.length ? Math.min(...gaps) : 1) / 2;
+  const xaxis = fig.layout.xaxis as Record<string, unknown>;
+  const barsRange =
+    xs.length && options.xScale === "linear" && options.xMin == null && options.xMax == null
+      ? { range: [xs[0] - half, xs.at(-1)! + half] }
+      : {};
+  return {
+    data,
+    layout: {
+      ...fig.layout,
+      xaxis: { ...xaxis, ...barsRange },
+      yaxis: leftColor ? inColor(yaxis, leftColor) : yaxis,
+      yaxis2: rightColor ? inColor(yaxis2, rightColor) : yaxis2,
+      ...(options.legend
+        ? {}
+        : { legend: { orientation: "h", x: 0.5, xanchor: "center", y: 1.02, yanchor: "bottom" } }),
+    },
   };
 }

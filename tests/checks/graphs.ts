@@ -39,9 +39,9 @@ import {
   lettersFit,
 } from "../../src/views/graphs/overlays/significance-overlay";
 import { addNote, movedText } from "../../src/views/graphs/plot/texts";
-import { refLineParts } from "../../src/views/graphs/plot/layouts";
+import { refLineParts, titleOf, withTitle } from "../../src/views/graphs/plot/layouts";
 import { paintOf, visibleOutline } from "../../src/views/graphs/plot/paint";
-import { withCaps } from "../../src/views/graphs/plot/traces";
+import { pointsOverAxes, sideBySide, withCaps } from "../../src/views/graphs/plot/traces";
 import { drawnStyle, pointLabels } from "../../src/views/graphs/plot/selection";
 import { examplesFor, matched, type Matched } from "../../src/views/graphs/panel/match-graph";
 import type { OutlineNode } from "../../src/store/use-project-store";
@@ -476,6 +476,15 @@ check("Match Another Graph… takes only what is ticked, series in order", () =>
   // Unticked or out of reach: ranges, titles, and points styled in another table.
   deepStrictEqual([options.yMax, options.title, options.points], [undefined, "", undefined]);
   ok(matched({ ...target, table: "t1" }, example, ["styled"]).points);
+  // Its layout (Draw as, Show bars…), from a graph of its own type only.
+  const bars = graph("individual", "t2", ["A"], { bars: true, showPoints: false });
+  const dots = graph("individual", "t1", ["Vehicle"], {});
+  const laid = matched(dots, bars, ["layout"]);
+  deepStrictEqual([laid.bars, laid.showPoints], [true, false]);
+  strictEqual(
+    matched(target, { ...example, options: { ...example.options, kind: "violin" } }, ["layout"]).kind,
+    target.options.kind,
+  );
   // A heatmap keeps its gradient when the example's palette is categorical.
   const heat = graph("heatmap", "t2", [], {});
   deepStrictEqual(matched(heat, example, ["colors"]).palette, heat.options.palette);
@@ -731,3 +740,114 @@ check(
     });
   },
 );
+
+check("a right Y axis takes the data sets ticked, its own settings, and the color of its one data set", () => {
+  const xy = {
+    columns: ["Title", "Hours", "Plasma", "Occupancy", "Other"],
+    rows: [
+      [null, "0", "90", "0", "5"],
+      [null, "2", "30", "80", "6"],
+      [null, "4", "10", "60", "7"],
+    ],
+  };
+  type Fig = { data: { name?: string; yaxis?: string; offsetgroup?: string }[]; layout: Record<string, any> };
+  const draw = (type: GraphType, over: Partial<GraphOptions>) =>
+    figureOf(type, xy, { ...newGraphOptions(type), ...over }) as unknown as Fig;
+  // None ticked: no right axis.
+  ok(!draw("xy-scatter", {}).layout.yaxis2);
+  const fig = draw("xy-scatter", { y2Sets: ["Occupancy"], y2Label: "Occupancy (%)", y2Max: 100, y2Scale: "linear" });
+  deepStrictEqual(
+    fig.data.map((t) => [t.name, t.yaxis ?? "y"]),
+    [
+      ["Plasma", "y"],
+      ["Occupancy", "y2"],
+      ["Other", "y"],
+    ],
+  );
+  const right = fig.layout.yaxis2;
+  deepStrictEqual(
+    [right.overlaying, right.side, right.tickmode, right.title.text],
+    ["y", "right", "auto", "Occupancy (%)"],
+  );
+  deepStrictEqual(right.autorangeoptions, { maxallowed: 100 });
+  // Its one data set's color on the right; two on the left keep the axes' ink.
+  const paint = paintOf(newGraphOptions("xy-scatter"), 3);
+  deepStrictEqual([right.linecolor, right.tickfont.color], [paint.color("Occupancy", 1), paint.color("Occupancy", 1)]);
+  strictEqual(fig.layout.yaxis.linecolor, "#111827");
+  // The legend goes above the plot, unless moved by hand.
+  strictEqual(fig.layout.legend.orientation, "h");
+  strictEqual(
+    draw("xy-scatter", { y2Sets: ["Occupancy"], legend: { x: 0.8, y: 0.9 } }).layout.legend.orientation,
+    undefined,
+  );
+  // A log right axis; bars side by side across both axes, X ranged to hold them all.
+  strictEqual(draw("xy-scatter", { y2Sets: ["Occupancy"], y2Scale: "log10" }).layout.yaxis2.type, "log");
+  const bars = draw("xy-bar", { y2Sets: ["Occupancy"] });
+  deepStrictEqual(
+    bars.data.map((t) => t.offsetgroup),
+    ["0", "1", "2"],
+  );
+  deepStrictEqual(bars.layout.xaxis.range, [-1, 5]);
+  // A graph without one ignores a file's right axis.
+  ok(!draw("qq-plot", { y2Sets: ["Occupancy"] }).layout.yaxis2);
+  // In the file: names only, and renamed with their column.
+  const file = fileOf();
+  Object.assign(file.project.nodes.g1.graphOptions, { y2Sets: ["Y1", 3], y2Scale: "ln", y2TitleGap: 99 });
+  const read1 = read(JSON.stringify(file)).project.nodes.g1;
+  deepStrictEqual(
+    [read1.graphOptions!.y2Sets, read1.graphOptions!.y2Scale, read1.graphOptions!.y2TitleGap],
+    [undefined, "linear", 40],
+  );
+  file.project.nodes.g1.graphOptions.y2Sets = ["Y1"];
+  const node = read(JSON.stringify(file)).project.nodes.g1;
+  deepStrictEqual(followTable(node, { renamed: { Y1: "Dose" } }, []).graphOptions!.y2Sets, ["Dose"]);
+});
+
+check("points are drawn whole over the axes; one beyond a range typed isn't drawn", () => {
+  const fig = {
+    data: [
+      { type: "scatter", mode: "markers", x: [0, 1, 2], y: [0, 100, 120] },
+      { type: "scatter", mode: "lines", x: [0, 2], y: [0, 120] },
+    ],
+    layout: { xaxis: {}, yaxis: { range: [0, 100], autorange: false } } as Record<string, unknown>,
+  };
+  pointsOverAxes(fig);
+  const [points, line] = fig.data as { cliponaxis?: boolean; y: (number | null)[] }[];
+  deepStrictEqual([points.cliponaxis, points.y, line.cliponaxis], [false, [0, 100, null], undefined]);
+  strictEqual((fig.layout.yaxis as { layer?: string }).layer, "below traces");
+  // Bars keep their baseline over them.
+  const bars = { data: [{ type: "bar", x: [0], y: [1] }, ...fig.data], layout: { yaxis: {} } };
+  pointsOverAxes(bars);
+  strictEqual((bars.layout.yaxis as { layer?: string }).layer, undefined);
+});
+
+check("equal values stand side by side, centered; the others keep their jitter", () => {
+  const across = sideBySide([0, 5, 0, 0, 100, 100], [0.1, 0.11, 0.12, 0.13, 0.14, -0.1]);
+  deepStrictEqual(
+    across.map((d) => +d.toFixed(3)),
+    [-0.07, 0.11, 0, 0.07, -0.035, 0.035],
+  );
+  // Many stay within the place's room.
+  ok(sideBySide(Array(20).fill(1), Array(20).fill(0), 0.06).every((d) => Math.abs(d) <= 0.06 + 1e-12));
+});
+
+check("an axis titled by default shows its title until it is deleted", () => {
+  const o = { ...DEFAULT_GRAPH_OPTIONS };
+  strictEqual(titleOf(o, "y", "Volume"), "Volume");
+  const deleted = { ...o, ...withTitle(o, "y", "") };
+  deepStrictEqual([titleOf(deleted, "y", "Volume"), deleted.noTitles], ["", ["y"]]);
+  const typed = { ...deleted, ...withTitle(deleted, "y", "Size") };
+  deepStrictEqual([titleOf(typed, "y", "Volume"), typed.noTitles], ["Size", undefined]);
+});
+
+check("a fit's line and band take Style's Fit settings, else their data set's color", () => {
+  const plain = paintOf({ ...DEFAULT_GRAPH_OPTIONS }, 1, ["A"]);
+  const own = paintOf(
+    { ...DEFAULT_GRAPH_OPTIONS, fitWidth: 3, fitDash: "dot", fitColor: "#ff0000", bandFill: 0.2 },
+    1,
+    ["A"],
+  );
+  deepStrictEqual(plain.fit("A", 0, "dash"), { color: plain.color("A", 0), width: 1.5, dash: "dash" });
+  deepStrictEqual(own.fit("A", 0, "dash"), { color: "#ff0000", width: 3, dash: "dot" });
+  strictEqual(own.band("A", 0), "rgba(255,0,0,0.2)");
+});

@@ -25,13 +25,13 @@ type View = "notes" | "settings";
  *  shown, in the toolbar when it's hidden. */
 export function WithInspector({
   title,
-  tag,
+  tags,
   node,
   settings,
   children,
 }: {
   title: string;
-  tag?: string;
+  tags: string[];
   node: ProjectNode;
   settings?: React.ReactNode;
   children: React.ReactNode;
@@ -54,7 +54,7 @@ export function WithInspector({
   return (
     <div className="flex h-full">
       <div className="flex min-w-0 flex-1 flex-col">
-        <Toolbar title={title} tag={tag} actions={!open && buttons} />
+        <Toolbar title={title} tags={tags} actions={!open && buttons} />
         {children}
       </div>
       <SidePanel
@@ -149,11 +149,13 @@ export function Section({
   );
 }
 
-/** A stacked label + control row. The label names the controls for VoiceOver. */
-export function Row({ label, children }: { label: string; children: React.ReactNode }) {
+/** A setting: its name, then its control (the name names the controls for VoiceOver).
+ *  `help`, what it does, said on hover (macOS's help tag), for a setting whose name doesn't
+ *  say it all. */
+export function Row({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
   const id = React.useId();
   return (
-    <div role="group" aria-labelledby={id} className="flex flex-col gap-1">
+    <div role="group" aria-labelledby={id} title={help} className="flex flex-col gap-1">
       <span id={id} className="text-small text-secondary">
         {label}
       </span>
@@ -177,6 +179,7 @@ export function Stepper({
   min,
   max,
   step,
+  help,
   onChange,
 }: {
   label: string;
@@ -184,12 +187,13 @@ export function Stepper({
   min: number;
   max: number;
   step: number;
+  help?: string;
   onChange: (v: number) => void;
 }) {
   const round = (n: number) => Math.round(n / step) * step;
   const name = label.replace(/ \(.*\)$/, "").toLowerCase(); // for VoiceOver, without its unit
   return (
-    <div className={SETTING_LINE}>
+    <div className={SETTING_LINE} title={help}>
       <span className="text-small text-secondary">{label}</span>
       <div className={STEPPER_COLUMNS}>
         <Button

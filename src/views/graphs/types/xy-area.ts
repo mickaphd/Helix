@@ -3,9 +3,9 @@
 import type { GraphOptions } from "../../../store/types";
 import type { GraphModule, GraphFigure } from "..";
 import { splitXY, type Column } from "../../../lib/dataset";
-import { emptyXY, XY_AXES, xyLayout } from "../plot/layouts";
+import { emptyXY, withRightAxis, XY_AXES, xyLayout } from "../plot/layouts";
 import { xyDrawn } from "../plot/traces";
-import type { Paint } from "../plot/paint";
+import { seriesColors, type Paint } from "../plot/paint";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
   const { x: xCol, ys } = splitXY(columns);
@@ -30,7 +30,8 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     };
   });
 
-  return { data, layout: xyLayout(options, xCol.name, ys.length, { zeroBase: true }) };
+  const layout = xyLayout(options, xCol.name, ys.length, { zeroBase: true });
+  return withRightAxis({ data, layout }, options, seriesColors(ys, paint), true);
 }
 
 export const xyArea: GraphModule = {
@@ -39,5 +40,6 @@ export const xyArea: GraphModule = {
   axes: XY_AXES,
   defaults: { fill: 0.5, outline: 2 },
   patterns: () => true,
+  rightAxis: true,
   build,
 };

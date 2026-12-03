@@ -18,7 +18,6 @@ import {
   R_ADJUST,
   R_CRIT,
   R_PTUKEY,
-  tukeyPosthocStatements,
   type ColumnTestSpec,
   type Group,
 } from "./base";
@@ -45,6 +44,13 @@ dun<-function(t,l,df){r<-lims(df);s<-(r[2]-r[1])/2*GL$x+(r[1]+r[2])/2;ws<-(r[2]-
 w<-Reduce("*",lapply(seq_along(l),function(i)pnorm(outer(abs(t)*s,l[i]*GH$x,"-")/q[i])-pnorm(outer(-abs(t)*s,l[i]*GH$x,"-")/q[i])))
 pmin(1,pmax(0,1-sum(ws*(w%*%GH$w))))}`;
 
+/** Dunnett's control is gone, or holds no data. */
+const noControl = (p: AnovaParams) =>
+  `The control group${p.control ? ` “${p.control}”` : ""} holds no data. Create this analysis again to choose another.`;
+
+/** Welch's ANOVA, Games-Howell and T3 weigh each group by its own variance. */
+const ownVariances = (p: AnovaParams) => welch(p) || p.posthoc === "games-howell" || p.posthoc === "t3";
+
 /** The control group's index among `groups`, if the params name one there. */
 const controlOf = (groups: Group[], p: AnovaParams | undefined) => groups.findIndex((g) => g.name === p?.control);
 
@@ -60,10 +66,15 @@ function comparisons(groups: Group[], p: AnovaParams): { setup: string; values: 
   const diff = (i: number, j: number) => `m[${at(i)}]-m[${at(j)}]`;
   const pooledSetup = `${R_CRIT};mse<-a$"Mean Sq"[2];dfe<-a$Df[2]`;
   if (p.posthoc === "tukey") {
-    const ph = tukeyPosthocStatements(k);
+    // Tukey-Kramer, as TukeyHSD: each pair's studentized range on the ANOVA's mean square.
     return {
-      setup: `${pooledSetup};${ph.setup};cv<-crit(function(x)ptk(x*sqrt(2),${k},dfe))`,
-      values: [ph.assign, ...pairs.map(([i, j]) => ciAt(`${i}_${j}`, diff(i, j), pooled(i, j), "cv"))].join(","),
+      setup: `${pooledSetup};${R_PTUKEY};cv<-crit(function(x)ptk(x*sqrt(2),${k},dfe))`,
+      values: pairs
+        .flatMap(([i, j]) => [
+          `p_${i}_${j}=ptk(abs(${diff(i, j)})/${pooled(i, j)}*sqrt(2),${k},dfe)`,
+          ciAt(`${i}_${j}`, diff(i, j), pooled(i, j), "cv"),
+        ])
+        .join(","),
     };
   }
   if (isOneOf(PAIR_CORRECTIONS, p.posthoc)) {
@@ -117,22 +128,38 @@ function comparisons(groups: Group[], p: AnovaParams): { setup: string; values: 
   };
 }
 
+/** R: the one-way ANOVA after `setup`, which gives each group's N, mean and variance (`n`,
+ *  `m`, `s2`; of the logarithms for a lognormal ANOVA), the ANOVA's table (`a`, as aov's
+ *  summary) and, for Welch's, its test (`w`, as oneway.test's): from values or from summaries. */
+function anovaFrom(setup: string, groups: Group[], params: AnovaParams | undefined): string {
+  const p = { ...DEFAULTS, ...params };
+  const main = welch(p)
+    ? `r<-c(F=unname(w$statistic),dfn=unname(w$parameter[1]),dfd=unname(w$parameter[2]),p=w$p.value)`
+    : `r<-c(F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"));r["f"]<-sqrt(r["eta2"]/(1-r["eta2"]))`;
+  const geometric = lognormal(p) ? `;r<-c(r,setNames(exp(m),paste0("gm",0:${groups.length - 1})))` : "";
+  if (p.posthoc === "none") return `${setup};${main}${geometric};r`;
+  const ph = comparisons(groups, p);
+  if (!lognormal(p)) return `${setup};${main}\n${ph.setup}\nc(r,${ph.values})`;
+  const ratios = anovaSpec.pairs!(groups, p).map(([i, j]) => `r_${i}_${j}=exp(m[${i + 1}]-m[${j + 1}])`);
+  return (
+    `${setup};${main}${geometric}\n${ph.setup}\nout<-c(r,${ph.values},${ratios.join(",")});` +
+    `ci<-grep("^(lo|hi)_",names(out));out[ci]<-exp(out[ci]);out`
+  );
+}
+
 export const anovaSpec: ColumnTestSpec<AnovaParams> = {
   testType: "anova",
   minGroups: 3,
-  // Welch's ANOVA, Games-Howell and T3 weigh each group by its own variance.
   check: (columns, params) => {
     const p = { ...DEFAULTS, ...params };
     const groups = dataGroups(columns);
-    if (p.posthoc === "dunnett" && !groups.some((g) => g.name === p.control)) {
-      return `The control group${p.control ? ` “${p.control}”` : ""} holds no data. Create this analysis again to choose another.`;
-    }
+    if (p.posthoc === "dunnett" && !groups.some((g) => g.name === p.control)) return noControl(p);
     if (lognormal(p))
       for (const g of groups) {
         const v = g.values.find((v) => v <= 0);
         if (v !== undefined) return `The lognormal ANOVA needs values above 0; “${g.name}” holds ${v}.`;
       }
-    if (!welch(p) && p.posthoc !== "games-howell" && p.posthoc !== "t3") return undefined;
+    if (!ownVariances(p)) return undefined;
     for (const g of groups) {
       if (g.values.length < 2)
         return `“${g.name}” holds ${g.values.length} value; this test needs at least 2 in each group.`;
@@ -158,19 +185,18 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
       `${groupsSetup(groups)}${logs};G<-list(${g.join(",")});` +
       // Centered first: aov's QR on values alike in their first digits (1000000000000.4…) loses
       // the differences between groups (NIST's SmLs09: F 687 instead of 2001).
-      `n<-lengths(G);m<-sapply(G,mean);s2<-sapply(G,var);a<-summary(aov(I(v-mean(v))~gr))[[1]]`;
-    const main = welch(p)
-      ? `w<-oneway.test(v~gr,var.equal=FALSE);r<-c(F=unname(w$statistic),dfn=unname(w$parameter[1]),dfd=unname(w$parameter[2]),p=w$p.value)`
-      : `r<-c(F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"));r["f"]<-sqrt(r["eta2"]/(1-r["eta2"]))`;
-    const geometric = lognormal(p) ? `;r<-c(r,setNames(exp(m),paste0("gm",0:${groups.length - 1})))` : "";
-    if (p.posthoc === "none") return `${setup};${main}${geometric};r`;
-    const ph = comparisons(groups, p);
-    if (!lognormal(p)) return `${setup};${main}\n${ph.setup}\nc(r,${ph.values})`;
-    const ratios = anovaSpec.pairs!(groups, p).map(([i, j]) => `r_${i}_${j}=exp(m[${i + 1}]-m[${j + 1}])`);
-    return (
-      `${setup};${main}${geometric}\n${ph.setup}\nout<-c(r,${ph.values},${ratios.join(",")});` +
-      `ci<-grep("^(lo|hi)_",names(out));out[ci]<-exp(out[ci]);out`
-    );
+      `n<-lengths(G);m<-sapply(G,mean);s2<-sapply(G,var);a<-summary(aov(I(v-mean(v))~gr))[[1]]` +
+      (welch(p) ? ";w<-oneway.test(v~gr,var.equal=FALSE)" : "");
+    return anovaFrom(setup, groups, p);
+  },
+  // From summaries: every ANOVA but the lognormal one, which needs each value's logarithm.
+  summaryCode: (groups, params) =>
+    lognormal(params) ? undefined : anovaFrom(`s2<-s^2;a<-sa()${welch(params) ? ";w<-wsum()" : ""}`, groups, params),
+  summaryCheck: (groups, params) => {
+    const p = { ...DEFAULTS, ...params };
+    if (p.posthoc === "dunnett" && !groups.some((g) => g.name === p.control)) return noControl(p);
+    const flat = ownVariances(p) && groups.find((g) => g.sd === 0);
+    if (flat) return `“${flat.name}”'s SD is 0: this test needs some scatter in each group.`;
   },
   rows: (v, groups, params) => [
     ...(welch(params)

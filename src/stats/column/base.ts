@@ -10,6 +10,7 @@ import type {
   TAILS,
   AnalysisType,
   AnalysisOutcome,
+  AnalysisResult,
   Column,
   ComparisonRow,
   GroupDescriptives,
@@ -21,6 +22,13 @@ import { evalNamedVector } from "../webr";
 export interface Group {
   name: string;
   values: number[];
+}
+
+/** A data set of a table of summaries: its mean (its one value), SD and N as typed. */
+export interface Summarized extends Group {
+  mean: number;
+  sd: number;
+  n: number;
 }
 
 /** A data set as one group: all its replicates' numbers. */
@@ -196,27 +204,6 @@ export const ciAt = (key: string, diff: string, se: string, h: string) =>
  *  the same keys rewritten as `p_0_1=p_0_1, …`, for embedding in the final `c(...)`. */
 const asNamedArgs = (keys: string[]) => keys.map((k) => `${k}=${k}`).join(",");
 
-/** R statements pulling one adjusted P value per group pair out of a
- *  `TukeyHSD(...)$<term>` comparison matrix (rows named "Gj-Gi", j > i),
- *  keyed by explicit `p_i_j` names so extraction never depends on row order. */
-export function tukeyPosthocStatements(
-  k: number,
-  aovExpr = "aov(v~gr)",
-): { setup: string; keys: string[]; assign: string } {
-  const pairs = pairIndices(k);
-  const keys = pairs.map(([i, j]) => `p_${i}_${j}`);
-  const assigns = pairs.map(([i, j], idx) => `${keys[idx]}<-tk[match("G${j + 1}-G${i + 1}",rn),4]`);
-  return {
-    // Under 2 residual df, TukeyHSD gives no P: each pair's q on the ANOVA's mean square instead.
-    setup:
-      `${R_PTUKEY};tk<-TukeyHSD(${aovExpr})$gr;rn<-rownames(tk);if(anyNA(tk[,4])){fa<-${aovExpr};dfr<-df.residual(fa);` +
-      `ms<-deviance(fa)/dfr;nn<-table(gr);ij<-strsplit(rn,"-");tk[,4]<-mapply(function(d,p)` +
-      `ptk(abs(d)/sqrt(ms/2*(1/nn[[p[1]]]+1/nn[[p[2]]])),${k},dfr),tk[,1],ij)};${assigns.join(";")}`,
-    keys,
-    assign: asNamedArgs(keys),
-  };
-}
-
 /** Dunn's test: pairwise z-tests between each group's mean rank, Bonferroni-corrected
  *  across all `k*(k-1)/2` comparisons — the standard rank-based post-hoc for both
  *  Kruskal-Wallis (global ranks across all groups) and Friedman (within-block ranks).
@@ -293,6 +280,11 @@ export interface ColumnTestSpec<P = unknown> {
   parseGroups?: (columns: Column[], params: P | undefined) => Group[];
   /** R that ends in a `c(name=value, …)` named vector, given the parsed groups (g0, g1, … available). */
   rCode: (groups: Group[], params: P | undefined) => string;
+  /** The same test on a table of summaries (summaries.ts): R after each group's N, mean
+   *  and SD (`n`, `m`, `s`), ending as `rCode`'s; none (or these params: a paired or rank
+   *  test) needs the values themselves. `summaryCheck`: what those summaries lack for it. */
+  summaryCode?: (groups: Group[], params: P | undefined) => string | undefined;
+  summaryCheck?: (groups: Summarized[], params: P | undefined) => string | undefined;
   /** Map the marshalled R values (+ descriptives) into display rows. */
   rows: (v: Record<string, number | null>, groups: GroupDescriptives[], params: P | undefined) => StatRow[];
   /** The post-hoc comparisons that ran, as their table's heading ("Tukey's multiple
@@ -345,10 +337,27 @@ export async function runColumnTest<P>(
   const lack = spec.checkGroups?.(groups, params);
   if (lack) return { error: lack };
   const v = await evalNamedVector(spec.rCode(groups, params));
-  // A post-hoc that ran gives every pair's P value as `p_i_j` (`pairIndices`).
+  const pairs = pairsOf(spec, groups, params);
+  return outcomeOf(spec, params, groups, columns, v, await describe(groups, pairs), pairs);
+}
+
+/** The pairs a test's post-hoc compares (none without one), each giving its P value as
+ *  `p_i_j` (`pairIndices`). */
+export const pairsOf = <P>(spec: ColumnTestSpec<P>, groups: { name: string }[], params: P | undefined) =>
+  spec.posthoc?.(params) ? (spec.pairs?.(groups as Group[], params) ?? pairIndices(groups.length)) : [];
+
+/** A column test's result once R has run (`v`): its rows, its groups as R described them,
+ *  and its post-hoc comparisons of `pairs`. */
+export function outcomeOf<P>(
+  spec: ColumnTestSpec<P>,
+  params: P | undefined,
+  groups: Group[],
+  columns: Column[],
+  v: Record<string, number | null>,
+  { groups: described, diff }: { groups: GroupDescriptives[]; diff: (i: number, j: number) => number | null },
+  pairs: [number, number][],
+): AnalysisResult {
   const posthoc = spec.posthoc?.(params);
-  const pairs = posthoc ? (spec.pairs?.(groups, params) ?? pairIndices(groups.length)) : [];
-  const { groups: described, diff } = await describe(groups, pairs);
   return {
     testType: spec.testType,
     subtitle: spec.subtitle?.(params),

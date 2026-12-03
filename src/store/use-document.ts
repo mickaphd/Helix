@@ -112,7 +112,8 @@ export function useDocument() {
       latest.current.loadProject({ ...parsed.project, filePath: untitled ? null : path, edited });
       if (untitled) setUntitled(fileTitle(path));
       else addRecent(path);
-      // The project is loaded; still tell the user what in it couldn't be read as is.
+      // The project is loaded; still tell the user what in it couldn't be read as is. Brought
+      // up to date alone, it says nothing: the edited dot shows it, and ⌘S keeps it.
       const { issues } = parsed;
       const save = edited ? "Save the project to keep it as it is now." : "";
       if (issues.length > 0) {
@@ -120,13 +121,6 @@ export function useDocument() {
         if (issues.length > 12) shown.push(`…and ${issues.length - 12} more.`);
         if (save) shown.push("", save);
         await native.alert(`Opened with ${issues.length} Issue${issues.length === 1 ? "" : "s"}`, shown.join("\n"));
-      } else if (edited) {
-        await native.alert(
-          "Project Updated",
-          "This project was made with an older Helix, or part of it couldn't be read as it was. " +
-            "Helix brought it up to date; save it to keep the update.",
-          "info",
-        );
       }
     } catch {
       report();

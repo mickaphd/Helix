@@ -111,18 +111,20 @@ check("every axis setting the Format panel offers changes the graph, and no othe
   }
 });
 
-check("Match takes an axis's range only from an axis of the same kind", () => {
+check("Match takes an axis's range only from an axis of the same kind, a right one's from a right one", () => {
   const graph = (type: GraphType, options: Partial<GraphOptions>): Matched => ({
     type,
     table: "t1",
     options: { ...newGraphOptions(type), ...options },
     series: [],
   });
-  const xy = graph("xy-scatter", { xStep: 10, yMax: 50 });
+  const xy = graph("xy-scatter", { xStep: 10, yMax: 50, y2Max: 8 });
   const taken = matched(graph("individual", {}), xy, ["ranges"]);
-  deepStrictEqual([taken.xStep, taken.yMax], [undefined, 50]);
+  deepStrictEqual([taken.xStep, taken.yMax, taken.y2Max], [undefined, 50, undefined]);
   // Horizontal bars' value axis is any graph's Y.
   strictEqual(matched(graph("grouped-hbars", {}), xy, ["ranges"]).yMax, 50);
+  // A right Y axis's, only between two graphs that have one.
+  strictEqual(matched(graph("xy-bar", {}), xy, ["ranges"]).y2Max, 8);
 });
 
 check("connected lines stand their rows at their titles' values, when every row holding data has one", () => {

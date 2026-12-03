@@ -41,7 +41,7 @@ export function AnalysisView({ node }: { node: ProjectNode }) {
   const { label, kind } = ANALYSES[node.analysisType!];
 
   return (
-    <WithInspector title={node.name} tag={titleCase(kind?.(node.analysisParams) ?? label)} node={node}>
+    <WithInspector title={node.name} tags={[titleCase(kind?.(node.analysisParams) ?? label)]} node={node}>
       <div className="flex-1 overflow-auto">
         {outcome && !("error" in outcome) ? (
           <AnalysisResultsView result={outcome} />

@@ -37,7 +37,7 @@
   <tr>
     <td width="33%" valign="top"><b>🧪 Every number from R</b><br>The reference for statistics, running on your Mac through webR. Checked against NIST, published results and R itself.</td>
     <td width="33%" valign="top"><b>💡 Guided analyses</b><br>An assistant asks the right questions (paired? normal?) and runs the test that fits, then says in plain words what it means.</td>
-    <td width="33%" valign="top"><b>📄 Ready for a paper</b><br>Graphs styled for publication by default: stars, fits, error bars, colorblind-friendly palettes, export at 600 DPI.</td>
+    <td width="33%" valign="top"><b>📄 Ready for a paper</b><br>Graphs styled for publication by default: stars, fits, error bars, colorblind-friendly palettes, export to TIFF at 600 DPI.</td>
   </tr>
   <tr>
     <td valign="top"><b>✍️ Hands on</b><br>Draw on your graphs, move legends, brackets and titles by hand, style each series or each point.</td>
@@ -81,10 +81,14 @@ Six table types. Each guides how data are entered, and offers every analysis and
 
 And a spreadsheet that feels like one:
 
-- Copy and paste with Excel or Numbers, fill down, find, resize columns, keep the titles visible as you scroll
+- Copy and paste with Excel or Numbers, fill down, resize columns, keep the titles visible as you scroll
+- Paste transposed: copy a column of values, right-click where it goes ▸ Paste Transposed, and it becomes a row
+  (and back)
 - Name many columns at once: copy a row or a column of names, then right-click a column header ▸ Paste Column Names
 - Name each row (a mouse, a patient, a gene): the names follow into results and graphs
 - Exclude a value from the analyses without deleting it
+- Superscripts, subscripts and Greek letters (Edit ▸ Special Characters): mm³, CO₂, µg, Δ, typed in a cell, a
+  name or a title, and read the same everywhere
 
 ### Analyses
 
@@ -141,6 +145,8 @@ How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
   values, Kaplan-Meier curves with their confidence band and the number at risk
 - **Draw on it:** lines, arrows, rectangles, ellipses and texts, placed at the axes' values so they stay put when
   the graph is resized; move, resize and style them by hand
+- **A right Y axis:** draw some data sets against a second Y axis, with its own scale and range, each axis in
+  the color of the data set it reads
 
 <details>
 <summary><b>Style, layout and export</b></summary>
@@ -153,14 +159,14 @@ How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
 - **Style every series:** color, point shape, dashed lines, fill patterns; and the whole graph: fill opacity,
   outlines, error bars (thickness, caps, color, direction)
 - **Style single points:** click or drag over them to change their color, shape or size, or show their name; on
-  a volcano plot, find genes by name
+  a volcano plot, find points by name
 - **Match:** give a graph the look of another one, choosing what it takes
 - **Lay it out:** move the legend, notes and significance brackets, click a title to type it in place, drag an
   axis title closer or further, resize by dragging an axis or typing a size, set each axis's range and step
   (labels never overlap; a time course's rows on a true time axis), draw reference lines (a control's level, a
   threshold) with their text, white or transparent background
-- **Export** as PNG or JPG at 150, 300 or 600 DPI, at their true printed size, or as SVG; or copy and paste into
-  Keynote, PowerPoint or Word
+- **Export** as PNG, JPG or TIFF at 150, 300 or 600 DPI, at their true printed size, or as SVG; or copy and
+  paste into Keynote, PowerPoint or Word
 
 </details>
 
@@ -169,6 +175,11 @@ How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
 - A native Mac app: real menus and shortcuts, light and dark mode, your accent color, resizable sidebar and
   inspector
 - Undo and redo everything, across the whole project
+- **Search the whole project (⌘F):** values, column and row names, the items' names and notes, graph titles and
+  the texts drawn on them; a result opens where it is, the cell or drawing picked. Filters narrow it: `#t` tables,
+  `#a` analyses, `#g` graphs, `#n` notes, `#c` cells, `#red` and the other tags, typed or picked from its menu
+- **Duplicate** a table alone, or with its analyses and graphs to run them again on new data; an analysis or a
+  graph in its table
 - Several projects at once, each in its own window; the ones still open when you quit come back at the next launch
 - **Notes and tags on everything:** a note on each table, analysis and graph, and the Finder's color tags to find
   them in a busy project

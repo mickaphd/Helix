@@ -31,7 +31,7 @@ export const PARAM_NAMES = [
 ] as const;
 // prettier-ignore
 const OPTION_NAMES = [
-  "xVariable", "yVariable", "volcanoX", "volcanoY", "volcanoLabel", "volcanoGroupA", "volcanoGroupB", "sets",
+  "xVariable", "yVariable", "volcanoX", "volcanoY", "volcanoLabel", "volcanoGroupA", "volcanoGroupB", "sets", "y2Sets",
 ] as const;
 
 /** `node` following a table edit's `move`; `columns`: the table's columns after it (a

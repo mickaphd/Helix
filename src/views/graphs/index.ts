@@ -7,6 +7,7 @@ import {
   hasXColumn,
   type GraphType,
   type GraphOptions,
+  type Summary,
   type TableData,
   type TableType,
 } from "../../store/types";
@@ -72,6 +73,8 @@ export interface GraphModule {
   /** Its value axis lies across: the settings kept in the y keys are shown as X's, and
    *  the x keys' as Y's (horizontal bars). */
   horizontal?: true;
+  /** It can draw some data sets against a right Y axis (`y2Sets`, `withRightAxis`). */
+  rightAxis?: true;
   /** Its rows can stand at their titles' values, on a numeric X axis (`rowsAt`). */
   placesRows?: true;
   /** The palette a new graph of this type takes (Okabe-Ito when unset). */
@@ -229,3 +232,14 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   contingency: optionsFor(["grouped-bars", "grouped-stacked", "grouped-hbars", "heatmap"]),
   survival: optionsFor(["survival"]),
 };
+
+/** The graphs of a table of summaries: those that draw each data set's mean and its error. */
+const SUMMARY_GRAPHS: Partial<Record<TableType, SelectorOption<GraphType>[]>> = {
+  column: [{ value: "mean-error", label: "Mean and Error" }], // no median: the mean typed
+  xy: optionsFor(["xy-scatter", "xy-bar", "xy-area"]),
+  grouped: optionsFor(["grouped-bars", "grouped-lines", "grouped-stacked", "grouped-hbars", "heatmap"]),
+};
+
+/** The graphs a table offers: its type's, or a table of summaries'. */
+export const graphOptions = (type: TableType, summary?: Summary) =>
+  (summary && SUMMARY_GRAPHS[type]) || GRAPH_OPTIONS_BY_TABLE[type];

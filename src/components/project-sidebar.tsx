@@ -2,8 +2,9 @@
 // files: picked, renamed in place, folded, tagged, reordered by dragging, and the keyboard's
 // once clicked (↑↓, ←→, Return).
 import * as React from "react";
-import { ChartLineIcon, GridNineIcon, PlusCircleIcon, SidebarSimpleIcon, SigmaIcon } from "@phosphor-icons/react";
-import { Button, IconButton } from "../ui/controls";
+import { PlusCircleIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
+import { IconButton } from "../ui/controls";
+import { NODE_ICONS, ProjectSearch } from "./project-search";
 import { trackPointer } from "../ui/pointer";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
@@ -66,8 +67,17 @@ export function SidebarToggle({ className }: { className?: string }) {
 export function ProjectSidebar() {
   // The outline, not the whole project: editing a table or a graph doesn't redraw the sidebar.
   const { tables, activeNodeId } = useOutline();
-  const { get, setActiveNode, renameNode, removeNode, openSelector, reorderTables, reorderChildren, setTags } =
-    useProjectActions();
+  const {
+    get,
+    setActiveNode,
+    renameNode,
+    removeNode,
+    duplicateNode,
+    openSelector,
+    reorderTables,
+    reorderChildren,
+    setTags,
+  } = useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
 
   const dragInfo = React.useRef<DragInfo | null>(null);
@@ -213,6 +223,13 @@ export function ProjectSidebar() {
       { item: "Separator" },
       { text: "Rename", action: () => setRenaming(table.id) },
       tagsMenu(table),
+      {
+        text: "Duplicate",
+        items: [
+          { text: "Table Only", action: () => duplicateNode(table.id) },
+          { text: "Table, Analyses and Graphs", action: () => duplicateNode(table.id, true) },
+        ],
+      },
       // The last table stays: a project is never empty.
       {
         text: `Delete ${NODE_NAMES.table}…`,
@@ -225,6 +242,7 @@ export function ProjectSidebar() {
     void popupMenu([
       { text: "Rename", action: () => setRenaming(child.id) },
       tagsMenu(child),
+      { text: "Duplicate", action: () => duplicateNode(child.id) },
       { item: "Separator" },
       { text: `Delete ${NODE_NAMES[child.type]}…`, action: () => removeWithConfirm(child, removeNode) },
     ]);
@@ -237,63 +255,63 @@ export function ProjectSidebar() {
       minWidth={SIDEBAR_WIDTH.min}
       onResize={(width, open) => setLayout({ sidebar: open, sidebarWidth: clampWidth(width, SIDEBAR_WIDTH) })}
       header={<SidebarToggle />}
+      scrolls={false}
       footer={
-        <Button variant="ghost" className="text-secondary" onClick={() => openSelector({ kind: "new-table" })}>
-          <PlusCircleIcon className="size-4" />
-          New Table…
-        </Button>
+        <IconButton aria-label="New Table…" onClick={() => openSelector({ kind: "new-table" })}>
+          <PlusCircleIcon />
+        </IconButton>
       }
     >
-      <div
-        ref={listRef}
-        role="tree"
-        aria-label="Project"
-        tabIndex={0}
-        className="group px-2 pb-2 outline-none"
-        onKeyDown={onKeyDown}
-      >
-        {tables.map((table) => (
-          <SidebarItem
-            key={table.id}
-            icon={<GridNineIcon className="size-4" />}
-            tags={table.tags?.map((c) => TAG_COLORS[c])}
-            title={table.name}
-            selected={activeNodeId === table.id}
-            renaming={renaming === table.id}
-            onRename={(name) => rename(table, name)}
-            open={!collapsed.has(table.id)}
-            onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
-            onClick={() => select(table.id)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              tableMenu(table);
-            }}
-            className={rowClass(table.id)}
-            {...rowDnd("table", table.id, null)}
-          >
-            {table.children.map((child) => (
-              <SidebarItem
-                key={child.id}
-                icon={
-                  child.type === "analysis" ? <SigmaIcon className="size-4" /> : <ChartLineIcon className="size-4" />
-                }
-                tags={child.tags?.map((c) => TAG_COLORS[c])}
-                title={child.name}
-                selected={activeNodeId === child.id}
-                renaming={renaming === child.id}
-                onRename={(name) => rename(child, name)}
-                onClick={() => select(child.id)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  childMenu(child);
-                }}
-                className={rowClass(child.id)}
-                {...rowDnd("child", child.id, table.id)}
-              />
-            ))}
-          </SidebarItem>
-        ))}
-      </div>
+      <ProjectSearch done={() => listRef.current?.focus()}>
+        <div
+          ref={listRef}
+          role="tree"
+          aria-label="Project"
+          tabIndex={0}
+          className="group px-2 pb-2 outline-none"
+          onKeyDown={onKeyDown}
+        >
+          {tables.map((table) => (
+            <SidebarItem
+              key={table.id}
+              icon={NODE_ICONS.table}
+              tags={table.tags?.map((c) => TAG_COLORS[c])}
+              title={table.name}
+              selected={activeNodeId === table.id}
+              renaming={renaming === table.id}
+              onRename={(name) => rename(table, name)}
+              open={!collapsed.has(table.id)}
+              onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
+              onClick={() => select(table.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                tableMenu(table);
+              }}
+              className={rowClass(table.id)}
+              {...rowDnd("table", table.id, null)}
+            >
+              {table.children.map((child) => (
+                <SidebarItem
+                  key={child.id}
+                  icon={NODE_ICONS[child.type]}
+                  tags={child.tags?.map((c) => TAG_COLORS[c])}
+                  title={child.name}
+                  selected={activeNodeId === child.id}
+                  renaming={renaming === child.id}
+                  onRename={(name) => rename(child, name)}
+                  onClick={() => select(child.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    childMenu(child);
+                  }}
+                  className={rowClass(child.id)}
+                  {...rowDnd("child", child.id, table.id)}
+                />
+              ))}
+            </SidebarItem>
+          ))}
+        </div>
+      </ProjectSearch>
     </SidePanel>
   );
 }

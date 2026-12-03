@@ -17,6 +17,8 @@ interface DialogProps {
   start?: React.ReactNode;
   /** A press outside it cancels it too: a choice holding no work (a list to pick from). */
   closesOutside?: boolean;
+  /** Wider, for a list with its detail beside it. */
+  wide?: boolean;
   children?: React.ReactNode;
 }
 
@@ -29,6 +31,7 @@ export function Dialog({
   footer,
   start,
   closesOutside,
+  wide,
   children,
 }: DialogProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
@@ -59,7 +62,7 @@ export function Dialog({
         e.preventDefault();
         onReturn();
       }}
-      className="m-auto w-[460px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator"
+      className={`m-auto ${wide ? "w-[680px]" : "w-[460px]"} rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator`}
     >
       {open && (
         <div className="flex flex-col gap-4">

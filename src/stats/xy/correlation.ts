@@ -3,8 +3,10 @@
 // runner (not ColumnTestSpec) since each mode's result shape differs (a per-Y
 // list, a single scalar pair, or a matrix).
 import type { AnalysisOutcome, Column, CorrelationRow, XYCorrelationParams } from "../types";
-import { asGroup, dataGroups, describe, identical, pRow, rVec } from "../column/base";
+import { dataGroups, describe, identical, pRow, rVec } from "../column/base";
 import { pairUp, splitXY, xyPoints, xyProblem } from "../../lib/dataset";
+import { lineProblem, R_LINE } from "./linear-regression";
+import { describeXY, rWeights, weightsOf } from "./summaries";
 import { evalNamedVector } from "../webr";
 import { runCorrelationMatrix } from "../multiple/correlation-matrix";
 
@@ -26,6 +28,11 @@ export async function runXYCorrelation(
   const methodLabel = method === "spearman" ? "Spearman" : "Pearson";
   const vars = dataGroups(columns);
   const { x: xCol, ys: yCols } = splitXY(columns);
+  // Ranks, and data sets paired row by row, need the values themselves.
+  if (columns.some((c) => c.spread) && (method === "spearman" || mode !== "x-vs-every-y"))
+    return {
+      error: "This correlation needs the values themselves: a table of summaries holds each data set's mean, SD and N.",
+    };
   // Two data sets pair up row by row: one value each, not replicates.
   if (mode !== "x-vs-every-y" && yCols.some((y) => y.columns.length > 1)) {
     return { error: "Correlating Y data sets with each other needs one value per row: this table has replicates." };
@@ -86,15 +93,30 @@ export async function runXYCorrelation(
   const stmts: string[] = [];
   const assigns: string[] = [];
   const computed = new Set<number>();
-  yCols.forEach((y, i) => {
-    const { x: xs, y: ys } = xyPoints(xCol, y);
-    if (xs.length < MIN_PAIRS || identical(xs) || identical(ys)) return;
+  // A table of summaries: Pearson's r from the means, each weighted by its N, and the scatter
+  // around them (xy/summaries.ts), its P the slope's (the same test), its CI cor.test's.
+  let summaries = "";
+  for (const [i, y] of yCols.entries()) {
+    const { x: xs, y: ys, rows } = xyPoints(xCol, y);
+    const weights = weightsOf(y, xCol, rows);
+    if (typeof weights === "string") return { error: weights };
+    if (weights) {
+      if (lineProblem({ name: "", values: xs }, { name: "", values: ys }, false, weights)) continue;
+      summaries = R_LINE;
+      stmts.push(
+        `v_${i}<-line(${rVec(xs)},${rVec(ys)},FALSE${rWeights(weights)});n_${i}<-v_${i}[["n"]];r_${i}<-v_${i}[["r"]]`,
+        `ci_${i}<-if(n_${i}<4||abs(r_${i})>=1)c(NA,NA) else tanh(atanh(r_${i})+c(-1,1)*qnorm(0.975)/sqrt(n_${i}-3))`,
+      );
+      assigns.push(`r_${i}=r_${i},p_${i}=v_${i}[["p"]],lo_${i}=ci_${i}[1],hi_${i}=ci_${i}[2]`);
+    } else {
+      if (xs.length < MIN_PAIRS || identical(xs) || identical(ys)) continue;
+      stmts.push(
+        `ct_${i}<-suppressWarnings(cor.test(${rVec(xs)},${rVec(ys)},method="${method}"));ci_${i}<-rci(ct_${i},${xs.length})`,
+      );
+      assigns.push(`r_${i}=unname(ct_${i}$estimate),p_${i}=ct_${i}$p.value,lo_${i}=ci_${i}[1],hi_${i}=ci_${i}[2]`);
+    }
     computed.add(i);
-    stmts.push(
-      `ct_${i}<-suppressWarnings(cor.test(${rVec(xs)},${rVec(ys)},method="${method}"));ci_${i}<-rci(ct_${i},${xs.length})`,
-    );
-    assigns.push(`r_${i}=unname(ct_${i}$estimate),p_${i}=ct_${i}$p.value,lo_${i}=ci_${i}[1],hi_${i}=ci_${i}[2]`);
-  });
+  }
   if (assigns.length === 0) {
     return identical(xCol.values)
       ? { error: `“${xCol.name}”'s values are all identical: a correlation needs X to vary.` }
@@ -103,7 +125,7 @@ export async function runXYCorrelation(
         };
   }
   const left = yCols.filter((_, i) => !computed.has(i)).map((y) => `“${y.name}”`);
-  const v = await evalNamedVector(`${R_RCI};${stmts.join(";")};c(${assigns.join(",")})`);
+  const v = await evalNamedVector(`${R_RCI};${summaries};${stmts.join(";")};c(${assigns.join(",")})`);
   const correlations: CorrelationRow[] = yCols.map((y, i) => ({
     variable: y.name,
     r: computed.has(i) ? (v[`r_${i}`] ?? null) : null,
@@ -111,12 +133,11 @@ export async function runXYCorrelation(
     low: computed.has(i) ? (v[`lo_${i}`] ?? null) : null,
     high: computed.has(i) ? (v[`hi_${i}`] ?? null) : null,
   }));
-  const { groups: described } = await describe([xCol, ...yCols.map(asGroup)]);
   return {
     testType: "correlation",
     subtitle: `${methodLabel} correlation`,
     stats: [],
-    groups: described,
+    groups: await describeXY(xCol, yCols),
     notes:
       (method === "spearman"
         ? "Spearman rank correlation between X and each Y data set; non-parametric, no linearity assumption."

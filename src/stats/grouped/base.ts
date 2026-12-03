@@ -5,6 +5,8 @@
 import type { Column } from "../types";
 import { groupsOf, valuesAt } from "../../lib/dataset";
 import { seriesKeyOf } from "../../lib/columns";
+import { identical, rVec } from "../column/base";
+import { summaryAt } from "../column/summaries";
 
 const rowCount = (columns: Column[]) => columns[0]?.byRow.length ?? 0;
 
@@ -35,6 +37,40 @@ export function groupRows(columns: Column[]): Map<string, number[][]> {
   return new Map(
     groupsOf(columns).map((g) => [g.name, Array.from({ length: rowCount(columns) }, (_, r) => valuesAt(g.columns, r))]),
   );
+}
+
+/** R: `st(x)`, a cell's values as the tests read a cell: `c(mean, variance, n)`. */
+export const R_CELL = "st<-function(x)c(mean(x),var(x),length(x))";
+
+/** A cell (a group at a row) as the tests read it: R's `c(mean, variance, n)` (`r`, after
+ *  `R_CELL`), its n, and whether it has no scatter. */
+export interface Cell {
+  r: string;
+  n: number;
+  flat: boolean;
+}
+
+/** Each group's cells at each row (none where empty): of its values, or a table of
+ *  summaries' mean, SD and N (else what one lacks). */
+export function cellRows(columns: Column[], titles: (string | null)[] = []): Map<string, (Cell | null)[]> | string {
+  if (!columns.some((c) => c.spread))
+    return new Map(
+      [...groupRows(columns)].map(([name, rows]) => [
+        name,
+        rows.map((v) => (v.length ? { r: `st(${rVec(v)})`, n: v.length, flat: v.length < 2 || identical(v) } : null)),
+      ]),
+    );
+  const cells = new Map<string, (Cell | null)[]>();
+  for (const c of columns.filter((c) => c.spread)) {
+    const row: (Cell | null)[] = [];
+    for (let r = 0; r < c.byRow.length; r++) {
+      const s = summaryAt(c, r, `${c.name} (${rowName(titles, r)})`);
+      if (typeof s === "string") return s;
+      row.push(s ? { r: `c(${s.mean},${s.sd ** 2},${s.n})`, n: s.n, flat: s.sd === 0 } : null);
+    }
+    cells.set(c.name, row);
+  }
+  return cells;
 }
 
 /** Two groups' rows, paired by replicate column position (the i-th column of

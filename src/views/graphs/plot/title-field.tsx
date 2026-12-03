@@ -3,9 +3,10 @@
 import * as React from "react";
 import { FONT } from "./texts";
 import { INK } from "./paint";
+import type { TitleOf } from "./plotly";
 
 /** Where the title lies, in px of the sheet (unzoomed), and its words as drawn. */
-export type TitleTyping = { of: "plot" | "x" | "y"; x: number; y: number; width: number; text: string };
+export type TitleTyping = { of: TitleOf; x: number; y: number; width: number; text: string };
 
 export function TitleField({
   typing,
@@ -40,7 +41,7 @@ export function TitleField({
         top: typing.y,
         width: typing.width,
         // Centered on the title, upright along a Y axis as the title is.
-        transform: `translate(-50%, -50%)${typing.of === "y" ? " rotate(-90deg)" : ""}`,
+        transform: `translate(-50%, -50%)${typing.of === "y" || typing.of === "y2" ? " rotate(-90deg)" : ""}`,
         font: `${fontSize}px ${FONT}`,
         color: INK,
       }}

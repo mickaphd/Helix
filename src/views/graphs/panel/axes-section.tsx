@@ -1,7 +1,8 @@
 // The Format panel's Axes section: each axis's scale, range and step as its graph applies
 // them, the axes' thickness, the reference lines. Null on a graph without axes (a pie).
 import * as React from "react";
-import { Button, Select } from "../../../ui/controls";
+import { Button, Checkbox, Select } from "../../../ui/controls";
+import { toggled } from "../../analyses/wizards";
 import { titleCase } from "../../../lib/format";
 import { Row } from "../../../components/inspector";
 import { paletteOf } from "../../../lib/palettes";
@@ -32,6 +33,7 @@ export function axesControls(props: SectionContext): React.ReactNode {
           {shown === "X" && placesRows && props.atValues && (
             <Choice
               label="X axis"
+              help="Rows as categories, evenly spaced, or at the numbers their titles hold (a time axis)."
               value={options.rowsAt}
               onChange={(rowsAt) => set({ rowsAt })}
               items={[
@@ -48,6 +50,7 @@ export function axesControls(props: SectionContext): React.ReactNode {
             set={set}
             leftOut={props.logLeftOut[keyOf(shown)]}
           />
+          {shown === "Y" && GRAPHS[graphType].rightAxis && <RightAxis {...props} />}
         </React.Fragment>
       ))}
       <ThicknessRow
@@ -80,9 +83,9 @@ function AxisRows({
   set,
   leftOut,
 }: {
-  shown: "X" | "Y";
+  shown: string;
   kind?: AxisKind;
-  k: "x" | "y";
+  k: "x" | "y" | "y2";
   options: GraphOptions;
   set: (patch: Partial<GraphOptions>) => void;
   leftOut: number;
@@ -106,6 +109,40 @@ function AxisRows({
   );
 }
 
+/** A right Y axis: the data sets drawn against it (none ticked, none drawn; one at least
+ *  stays on the left), then its own scale and range, as the left one's. */
+function RightAxis({ options, set, sets, logLeftOut }: SectionContext) {
+  const shown = options.sets?.filter((n) => sets.includes(n)) ?? sets;
+  const right = shown.filter((n) => options.y2Sets?.includes(n));
+  return (
+    <>
+      <Row label="Right Y axis" help="The data sets drawn against a second Y axis, on the right, with its own scale.">
+        <div className="flex flex-col gap-1.5">
+          {shown.map((name) => {
+            const on = right.includes(name);
+            return (
+              <label key={name} className="flex items-center gap-2">
+                <Checkbox
+                  checked={on}
+                  disabled={!on && right.length === shown.length - 1}
+                  onChange={(checked) => {
+                    const next = toggled(shown, right, name, checked);
+                    set({ y2Sets: next.length ? next : undefined });
+                  }}
+                />
+                <span className="flex-1 truncate text-small">{name}</span>
+              </label>
+            );
+          })}
+        </div>
+      </Row>
+      {right.length > 0 && (
+        <AxisRows shown="Right Y" kind="scale" k="y2" options={options} set={set} leftOut={logLeftOut.y2} />
+      )}
+    </>
+  );
+}
+
 /** An axis's Min / Max / Step, a blank field Auto; a log axis has no step (its ticks are
  *  the powers). */
 function AxisRange({
@@ -116,7 +153,7 @@ function AxisRange({
   log,
   onChange,
 }: {
-  axis: "X" | "Y";
+  axis: string;
   min?: number;
   max?: number;
   step?: number;
@@ -161,7 +198,7 @@ function RefLines({
           />
           <TextRow label="Text" value={l.label ?? ""} onChange={(label) => change(i, { label: label || undefined })} />
           {l.label && (
-            <Row label="Text place">
+            <Row label="Text place" help="Where the line's text sits along it.">
               <Select
                 value={l.labelPlace ?? "top-right"}
                 onChange={(labelPlace) => change(i, { labelPlace })}
@@ -200,7 +237,7 @@ function Scale({
   leftOut,
   onChange,
 }: {
-  axis: "X" | "Y";
+  axis: string;
   value: GraphOptions["xScale"];
   leftOut: number;
   onChange: (scale: GraphOptions["xScale"]) => void;

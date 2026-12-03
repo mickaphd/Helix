@@ -5,8 +5,8 @@
 import type { GraphOptions } from "../../../store/types";
 import type { GraphModule, GraphFigure } from "..";
 import { splitXY, type Column } from "../../../lib/dataset";
-import { seriesMarker, seriesPoints, type Paint } from "../plot/paint";
-import { emptyXY, XY_AXES, xyLayout } from "../plot/layouts";
+import { seriesColors, seriesMarker, seriesPoints, type Paint } from "../plot/paint";
+import { emptyXY, withRightAxis, XY_AXES, xyLayout } from "../plot/layouts";
 import { xyDrawn } from "../plot/traces";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
@@ -33,7 +33,11 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     };
   });
 
-  return { data, layout: xyLayout(options, xCol.name, ys.length) };
+  return withRightAxis(
+    { data, layout: xyLayout(options, xCol.name, ys.length, { yName: ys.length === 1 ? ys[0].name : "" }) },
+    options,
+    seriesColors(ys, paint),
+  );
 }
 
 export const xyScatter: GraphModule = {
@@ -42,5 +46,6 @@ export const xyScatter: GraphModule = {
   axes: XY_AXES,
   points: (options) => options.xyStyle !== "line",
   lines: (options) => options.xyStyle !== "points",
+  rightAxis: true,
   build,
 };

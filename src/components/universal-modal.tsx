@@ -40,13 +40,19 @@ export function UniversalModal<T extends string>({
   onClose: () => void;
 }) {
   const [shown, setShown] = React.useState<T>();
+  const current = shown ?? options[0]?.value;
   const list = (
     <ul className={cn("flex flex-col gap-0.5", detail ? "-ml-2 w-40 shrink-0" : "-mx-2")} onKeyDown={moveFocus}>
       {options.map((opt) => (
         <li key={opt.value}>
           <button
             type="button"
-            className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white"
+            // Its detail's row stays gray while a control beside it has the focus, as macOS
+            // grays a list's selection.
+            className={cn(
+              "w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white",
+              detail && opt.value === current && "bg-control",
+            )}
             onMouseMove={(e) => e.currentTarget.focus()}
             onFocus={() => setShown(opt.value)}
             onClick={() => onSelect(opt.value)}
@@ -59,7 +65,7 @@ export function UniversalModal<T extends string>({
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} description={description} closesOutside>
+    <Dialog open={open} onClose={onClose} title={title} description={description} closesOutside wide={!!detail}>
       {detail ? (
         <div className="flex gap-4">
           {list}
@@ -67,10 +73,7 @@ export function UniversalModal<T extends string>({
               height, so the dialog never jumps as the highlight moves. */}
           <div className="grid flex-1 border-l border-separator pl-4">
             {options.map((opt) => (
-              <div
-                key={opt.value}
-                className={cn("[grid-area:1/1]", opt.value !== (shown ?? options[0]?.value) && "invisible")}
-              >
+              <div key={opt.value} className={cn("[grid-area:1/1]", opt.value !== current && "invisible")}>
                 {detail(opt.value)}
               </div>
             ))}

@@ -9,11 +9,10 @@ import { splitXY, xyPoints, type Column } from "../../../lib/dataset";
 import type { GraphFigure } from "..";
 import { lineEquation, num, pText } from "../../../lib/format";
 import { tCrit95, tTwoSidedP } from "../../../lib/student-t";
-import { withOpacity } from "../../../lib/palettes";
 import { addNote } from "../plot/texts";
-import { curveXs } from "../plot/layouts";
+import { curveXs, onRight } from "../plot/layouts";
 import type { Paint } from "../plot/paint";
-import { mean } from "../../../lib/summary";
+import { weightsOf, type Weights } from "../../../stats/xy/summaries";
 import { curveTrace } from "../plot/traces";
 
 interface LinearFit {
@@ -31,28 +30,28 @@ interface LinearFit {
 }
 
 /** Ordinary least-squares fit of y on x (optionally forced through the origin), plus
- *  the slope's P value. Returns null with fewer than 3 points or a degenerate
- *  (all-identical) X — too little residual freedom for a meaningful band. */
-export function fitLinear(x: number[], y: number[], forceOrigin: boolean): LinearFit | null {
-  const n = x.length;
+ *  the slope's P value; on a table of summaries, of the means weighted by their N, the
+ *  scatter around them added (`weights`: stats/xy/summaries.ts), which is the values' fit.
+ *  Returns null with fewer than 3 values or a degenerate (all-identical) X — too little
+ *  residual freedom for a meaningful band. */
+export function fitLinear(x: number[], y: number[], forceOrigin: boolean, weights?: Weights): LinearFit | null {
+  const w = weights?.w ?? x.map(() => 1);
+  const [scatter, more] = weights?.e ?? [0, 0];
+  const sum = (f: (i: number) => number) => w.reduce((s, wi, i) => s + wi * f(i), 0);
+  const n = sum(() => 1);
   if (n < 3) return null;
-  const xbar = mean(x);
-  const ybar = mean(y);
-  const sxx = forceOrigin ? x.reduce((s, xi) => s + xi * xi, 0) : x.reduce((s, xi) => s + (xi - xbar) ** 2, 0);
+  const xbar = sum((i) => x[i]) / n;
+  const ybar = sum((i) => y[i]) / n;
+  const sxx = forceOrigin ? sum((i) => x[i] ** 2) : sum((i) => (x[i] - xbar) ** 2);
   if (sxx === 0) return null;
-  const slope = forceOrigin
-    ? x.reduce((s, xi, i) => s + xi * y[i], 0) / sxx
-    : x.reduce((s, xi, i) => s + (xi - xbar) * (y[i] - ybar), 0) / sxx;
+  const slope = forceOrigin ? sum((i) => x[i] * y[i]) / sxx : sum((i) => (x[i] - xbar) * (y[i] - ybar)) / sxx;
   const intercept = forceOrigin ? 0 : ybar - slope * xbar;
-  const ssRes = x.reduce((s, xi, i) => s + (y[i] - (intercept + slope * xi)) ** 2, 0);
-  const ssTot = forceOrigin ? y.reduce((s, yi) => s + yi * yi, 0) : y.reduce((s, yi) => s + (yi - ybar) ** 2, 0);
-  const dof = n - (forceOrigin ? 1 : 2);
+  const ssRes = sum((i) => (y[i] - (intercept + slope * x[i])) ** 2) + scatter;
+  const ssTot = (forceOrigin ? sum((i) => y[i] ** 2) : sum((i) => (y[i] - ybar) ** 2)) + scatter;
+  const dof = x.length + more - (forceOrigin ? 1 : 2);
   const s = Math.sqrt(ssRes / dof);
   const t = slope / (s / Math.sqrt(sxx));
-  const centered = (v: number[], m: number) => v.map((vi) => vi - m);
-  const [dx, dy] = [centered(x, xbar), centered(y, ybar)];
-  const dot = (a: number[], b: number[]) => a.reduce((sum, ai, i) => sum + ai * b[i], 0);
-  const r = dot(dx, dy) / Math.sqrt(dot(dx, dx) * dot(dy, dy));
+  const r = sum((i) => (x[i] - xbar) * (y[i] - ybar)) / Math.sqrt(sxx * ssTot);
   return { slope, intercept, forceOrigin, n, dof, r, r2: 1 - ssRes / ssTot, p: tTwoSidedP(t, dof), xbar, sxx, s };
 }
 
@@ -107,19 +106,20 @@ export function addRegression(
     const y = ys.find((s) => s.name === name);
     if (!y) continue;
     const pairs = xyPoints(x, y);
-    const fit = fitLinear(pairs.x, pairs.y, params?.forceOrigin ?? false);
+    const weights = weightsOf(y, x, pairs.rows);
+    if (typeof weights === "string") continue;
+    const fit = fitLinear(pairs.x, pairs.y, params?.forceOrigin ?? false, weights);
     if (!fit) continue;
-    const color = paint.color(y.name, ys.indexOf(y));
     const curve = regressionCurve(fit, pairs.x, options.xScale, options.regBand);
-    const line = (yv: number[], style: object) => curveTrace(curve.x, yv, style);
+    const line = (yv: number[], style: object) => curveTrace(curve.x, yv, style, onRight(options, y.name));
     if (options.regShowBand) {
       traces.push(line(curve.yLo, { width: 0 }), {
         ...line(curve.yHi, { width: 0 }),
         fill: "tonexty",
-        fillcolor: withOpacity(color, 0.5), // a band: always see-through
+        fillcolor: paint.band(y.name, ys.indexOf(y)),
       });
     }
-    if (options.regShowLine) traces.push(line(curve.yFit, { color, width: 1.5, dash: "dash" }));
+    if (options.regShowLine) traces.push(line(curve.yFit, paint.fit(y.name, ys.indexOf(y), "dash")));
     const label = regressionLabel(fit);
     notes.push(many ? `${y.name}: ${label.replace("<br>", ", ")}` : label);
   }

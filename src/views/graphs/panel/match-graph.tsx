@@ -28,25 +28,31 @@ interface Property {
   series?: (keyof SeriesStyle)[];
   /** Off until the user switches it on once. */
   off?: boolean;
+  /** What it takes, when its name doesn't say. */
+  help?: string;
 }
 
 // prettier-ignore
 const PROPERTIES: Property[] = [
   { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds"] },
+  { id: "layout", label: "Layout", keys: ["kind", "shape", "xyStyle", "residualsAs", "groupLayout", "whiskers", "showPoints", "bars", "survivalShowCensors", "survivalShowBand", "survivalAtRisk", "volcanoLabelCount", "pieShowPercent", "heatmapShowValues", "heatmapShowScale"], help: "How it is drawn (Draw as, Groups, Show…), from a graph of the same type." },
   { id: "points", label: "Points", keys: ["pointSize", "pointShape", "pointFill", "pointOutline", "pointOutlineColor"] },
   { id: "shapes", label: "Fill and outline", keys: ["fill", "outline", "outlineColor", "barGap"] },
   { id: "lines", label: "Lines", keys: ["lineWidth", "lineDash"] },
+  { id: "fit", label: "Fit", keys: ["fitWidth", "fitDash", "fitColor", "bandFill", "bandColor"] },
   { id: "errors", label: "Error bars", keys: ["errorWidth", "errorCaps", "errorColor", "errorDirection"] },
   { id: "colors", label: "Colors", keys: ["palette"], series: ["color"] },
-  { id: "marks", label: "Series marks", series: ["shape", "dash", "pattern"] },
-  { id: "styled", label: "Points styled one by one", keys: ["points"], off: true },
-  { id: "text", label: "Text size and spacing", keys: ["fontSize", "xTitleGap", "yTitleGap"] },
-  { id: "titles", label: "Titles", keys: ["title", "xLabel", "yLabel"], off: true },
-  { id: "ranges", label: "Axis ranges", keys: ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], off: true },
+  { id: "marks", label: "Series marks", series: ["shape", "dash", "pattern"], help: "Each series' shape, dash and pattern, in order." },
+  { id: "styled", label: "Points styled one by one", keys: ["points"], off: true, help: "Taken only between graphs of the same table." },
+  { id: "text", label: "Text size and spacing", keys: ["fontSize", "xTitleGap", "yTitleGap", "y2TitleGap"] },
+  { id: "titles", label: "Titles", keys: ["title", "xLabel", "yLabel", "y2Label", "noTitles"], off: true },
+  { id: "ranges", label: "Axis ranges", keys: ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep", "y2Min", "y2Max", "y2Step"], off: true },
   { id: "refLines", label: "Reference lines", keys: ["refLines"], off: true },
-  { id: "axes", label: "Axis scales and thickness", keys: ["xScale", "yScale", "axisWidth"] },
+  { id: "axes", label: "Axis scales and thickness", keys: ["xScale", "yScale", "y2Scale", "axisWidth"] },
   { id: "sheet", label: "Size and background", keys: ["width", "height", "background"] },
 ];
+
+const LAYOUT = new Set(PROPERTIES.find((p) => p.id === "layout")!.keys);
 
 /** A graph as matching sees it: its type, its table, its options and its series. */
 export interface Matched {
@@ -58,13 +64,17 @@ export interface Matched {
 
 /** `target`'s options with the properties `ids` of `example`. Left out: a palette that
  *  isn't a gradient for a heatmap, points styled one by one from another table, an axis's
- *  range or scale where the axes differ (an XY graph's X step is no step of columns). */
+ *  range or scale where the axes differ (an XY graph's X step is no step of columns), a
+ *  right Y axis's settings unless both have one, the layout of another type of graph (its
+ *  choices are its type's). */
 export function matched(target: Matched, example: Matched, ids: string[]): GraphOptions {
   const picked = PROPERTIES.filter((p) => ids.includes(p.id));
   const axisOf = (k: string) => /^([xy])(Min|Max|Step|Scale)$/.exec(k)?.[1] as "x" | "y" | undefined;
   const takes = (k: keyof GraphOptions) => {
+    if (k.startsWith("y2")) return !!(GRAPHS[target.type].rightAxis && GRAPHS[example.type].rightAxis);
     const axis = axisOf(k);
     if (axis) return axisKind(target.type, target.options, axis) === axisKind(example.type, example.options, axis);
+    if (LAYOUT.has(k)) return target.type === example.type;
     return k === "points"
       ? target.table === example.table
       : k !== "palette" ||
@@ -182,6 +192,13 @@ export function MatchSection({
               label={p.label}
               checked={offered.includes(p.id) && ticked.includes(p.id)}
               disabled={!offered.includes(p.id)}
+              help={
+                offered.includes(p.id)
+                  ? p.help
+                  : p.id === "layout" && target.type !== example.type
+                    ? "Taken only from a graph of the same type."
+                    : "Would change nothing on this graph."
+              }
               onChange={(on) => tick(p.id, on)}
             />
           ))}

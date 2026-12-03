@@ -73,9 +73,10 @@ function SetsRow({
 function dataOptions(c: SectionContext): React.ReactNode {
   const { graphType, options, set } = c;
   // Stacked bars and a histogram show values (counts) or percents.
-  const showAs = (values: string) => (
+  const showAs = (values: string, help: string) => (
     <Choice
       label="Show as"
+      help={help}
       value={options.stackAs}
       // A title typed for values would name a percent axis wrongly: it goes (Undo brings it back).
       onChange={(stackAs) => set(stackAs === "percent" ? { stackAs, yLabel: "" } : { stackAs })}
@@ -85,15 +86,28 @@ function dataOptions(c: SectionContext): React.ReactNode {
       ]}
     />
   );
-  const stackAs = showAs("Values");
+  const stackAs = showAs("Values", "Each segment at its value, or as a percent of its bar's total.");
   // A contingency table holds one count per cell: nothing to summarize, but its stack
   // can show shares.
   if (c.tableType === "contingency") return graphType === "grouped-stacked" ? stackAs : null;
-  const center = (
-    <Choice label="Center" value={options.center} onChange={(center) => set({ center })} items={CENTER_ITEMS} />
+  // A table of summaries' center is the mean typed.
+  const center = !c.summary && (
+    <Choice
+      label="Center"
+      help="What is drawn for each set of values: their mean or their median."
+      value={options.center}
+      onChange={(center) => set({ center })}
+      items={CENTER_ITEMS}
+    />
   );
   const error = (
-    <Choice label="Error bars" value={options.error} onChange={(error) => set({ error })} items={ERROR_ITEMS} />
+    <Choice
+      label="Error bars"
+      help="What the error bars span: the SD (the values' scatter), the SEM or the 95% CI (how precisely the mean is known)."
+      value={options.error}
+      onChange={(error) => set({ error })}
+      items={ERROR_ITEMS}
+    />
   );
   if (WITH_ERROR_BARS.has(graphType)) {
     return (
@@ -112,7 +126,7 @@ function dataOptions(c: SectionContext): React.ReactNode {
         </>
       ); // stacked bars have no error bars
     case "heatmap":
-      return c.tableType === "grouped" ? center : null; // a cell sums up a group's replicates
+      return c.tableType === "grouped" ? center || null : null; // a cell sums up a group's replicates
     case "histogram":
       return (
         <>
@@ -124,13 +138,18 @@ function dataOptions(c: SectionContext): React.ReactNode {
               onChange={(xVariable) => set({ xVariable })}
             />
           )}
-          <NumRow label="Bin width" value={options.binWidth} onChange={(binWidth) => set({ binWidth })} />
+          <NumRow
+            label="Bin width"
+            help="The range of values each bar counts. Empty: round bins, as R's hist() makes them."
+            value={options.binWidth}
+            onChange={(binWidth) => set({ binWidth })}
+          />
           {c.binsTooMany && (
             <p className="text-small text-secondary">
               A width this small makes more than {MAX_BINS} bins: Auto is drawn.
             </p>
           )}
-          {showAs("Count")}
+          {showAs("Count", "Each bar's count of values, or that count as a percent of the data set's values.")}
         </>
       );
     case "pie":
@@ -138,6 +157,7 @@ function dataOptions(c: SectionContext): React.ReactNode {
       return (
         <Choice
           label="Slice value"
+          help="What sizes each slice: the sum or the mean of its values."
           value={options.pieValue}
           onChange={(pieValue) => set({ pieValue })}
           items={[
@@ -152,6 +172,7 @@ function dataOptions(c: SectionContext): React.ReactNode {
         c.tableType === "xy" && (
           <Choice
             label="Data format"
+            help="What the Y columns hold: 1 (event) or 0 (censored) for each subject, or how many subjects survive at each X."
             value={options.survivalMode}
             onChange={(survivalMode) => set({ survivalMode })}
             items={[
@@ -163,11 +184,13 @@ function dataOptions(c: SectionContext): React.ReactNode {
       );
     case "xy-scatter":
       if (c.tableType === "multiple") return <VariablePair numericNames={c.numericNames} options={options} set={set} />;
+      if (c.summary) return error;
       return (
         c.replicates && (
           <>
             <Choice
               label="Plot"
+              help="Each X's replicates as one point with its error bar, or each replicate as a point of its own."
               value={options.xyReplicates}
               onChange={(xyReplicates) => set({ xyReplicates })}
               items={[
@@ -280,6 +303,7 @@ function FlatVolcanoData({
       <ColumnSelectRow label="Y — significance" value={y?.name} names={ys} onChange={(volcanoY) => set({ volcanoY })} />
       <Choice
         label="Y values"
+        help="What the Y column holds: P values (drawn as −log10), or values already −log10."
         value={options.volcanoYIsPValue ? "p" : "log"}
         onChange={(held) => set({ volcanoYIsPValue: held === "p" })}
         items={[
@@ -294,7 +318,8 @@ function FlatVolcanoData({
       )}
       {!xy && (
         <ColumnSelectRow
-          label="Gene labels from"
+          label="Labels from"
+          help="The column naming each point; None: its row title."
           value={options.volcanoLabel}
           names={allNames}
           allowNone
@@ -370,14 +395,17 @@ function FindGenes({ find }: { find: (query: string) => string[] }) {
   const [missing, setMissing] = React.useState<string[]>([]);
   return (
     <>
-      <Row label="Find gene">
+      <Row
+        label="Find by name"
+        help="Picks the points named (whole names, any case) and shows their names on the graph."
+      >
         <Input
           placeholder="Names, separated by commas"
           onKeyDown={(e) => e.key === "Enter" && setMissing(find(e.currentTarget.value))}
           onChange={() => setMissing([])}
         />
       </Row>
-      {missing.length > 0 && <p className="text-small text-secondary">No gene named {missing.join(", ")}.</p>}
+      {missing.length > 0 && <p className="text-small text-secondary">No point named {missing.join(", ")}.</p>}
     </>
   );
 }

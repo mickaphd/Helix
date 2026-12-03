@@ -21,17 +21,8 @@ import { paletteColor, paletteOf, reversedPalette, savedPalette, withoutColors }
 import { GRAPH_LIMITS, type GraphOptions, type PointStyle, type SeriesStyle } from "../../../store/types";
 import { GRAPHS, newGraphOptions } from "..";
 import { EXPORT_FORMATS, RESOLUTIONS, type ExportFormat, type Resolution } from "../plot/graph-export";
-import {
-  Choice,
-  OutlineRows,
-  PercentRow,
-  PaletteRow,
-  SeriesHeader,
-  SeriesRow,
-  SizeRow,
-  TextRow,
-  Toggle,
-} from "./panel-controls";
+import { withTitle } from "../plot/layouts";
+import { Choice, OutlineRows, PercentRow, PaletteRow, SeriesRow, SizeRow, TextRow, Toggle } from "./panel-controls";
 import { statisticsControls } from "./statistics-section";
 import { dataControls } from "./data-section";
 import { styleControls } from "./style-section";
@@ -55,6 +46,8 @@ interface Selection {
 
 interface Props extends SectionContext {
   graphId: string;
+  /** Each axis's title as drawn, by its settings key: one given by default shows in Text. */
+  drawnTitles: Partial<Record<"x" | "y" | "y2", string>>;
   setSeriesStyle: (key: string, style: SeriesStyle) => void;
   selection?: Selection;
   canExport: boolean;
@@ -110,6 +103,11 @@ const AXES_OPTIONS: (keyof GraphOptions)[] = [
   "yScale",
   "axisWidth",
   "refLines",
+  "y2Sets",
+  "y2Scale",
+  "y2Min",
+  "y2Max",
+  "y2Step",
 ];
 
 /** The sections, in their one order (each shown only when it has something for the graph). */
@@ -134,6 +132,12 @@ export function FormatPanel(props: Props) {
   const hasAxes = !!(shownAxes.x || shownAxes.y);
   // The keys of an axis as shown: horizontal bars keep their value axis's in y, their rows' in x.
   const keyOf = (shown: "X" | "Y") => ((shown === "X") === !horizontal ? "x" : "y");
+  // The axes titled in Text, as shown, with their keys: X, Y, and a right Y axis once it holds a data set.
+  const titled: [string, "x" | "y" | "y2"][] = [
+    ["X", keyOf("X")],
+    ["Y", keyOf("Y")],
+    ...(module.rightAxis && options.y2Sets?.length ? [["Right Y", "y2"] as [string, "y2"]] : []),
+  ];
   const [exported, setExported] = React.useState(readExport);
   const chooseExport = (choice: Partial<ExportChoice>) => {
     const next = { ...exported, ...choice };
@@ -209,7 +213,6 @@ export function FormatPanel(props: Props) {
             onChange={(p) => set({ palette: savedPalette(p), series: withoutColors(options.series) })}
             onReverse={() => set({ palette: reversedPalette(palette), series: withoutColors(options.series) })}
           />
-          {seriesNames.length > 0 && <SeriesHeader offer={offer} />}
           {seriesNames.map((name) => {
             const own = options.series?.[name];
             return (
@@ -248,7 +251,6 @@ export function FormatPanel(props: Props) {
           }
         >
           {/* The same controls as for every point (Style) and each series (Series). */}
-          <SeriesHeader offer={{ shape: true }} />
           <SeriesRow
             label="Mark"
             setting
@@ -290,27 +292,28 @@ export function FormatPanel(props: Props) {
         title="Text"
         icon={<TextTIcon />}
         {...fold("Text")}
-        action={reset(["fontSize", "xTitleGap", "yTitleGap", "legend", "note", "sigShifts"])}
+        action={reset(["fontSize", "xTitleGap", "yTitleGap", "y2TitleGap", "legend", "note", "sigShifts"])}
       >
         <TextRow label="Title" value={options.title} onChange={(title) => set({ title })} />
         {hasAxes && (
           <>
-            {(["X", "Y"] as const).map((shown) => (
+            {titled.map(([shown, k]) => (
               <TextRow
                 key={shown}
                 label={`${shown} axis title`}
-                value={options[`${keyOf(shown)}Label`]}
-                onChange={(label) => set({ [`${keyOf(shown)}Label`]: label })}
+                value={options.noTitles?.includes(k) ? "" : options[`${k}Label`] || (props.drawnTitles[k] ?? "")}
+                onChange={(label) => set(withTitle(options, k, label))}
               />
             ))}
-            {(["X", "Y"] as const).map((shown) => (
+            {titled.map(([shown, k]) => (
               <Stepper
                 key={shown}
                 label={`${shown} title spacing (px)`}
-                value={options[`${keyOf(shown)}TitleGap`]}
-                {...GRAPH_LIMITS[`${keyOf(shown)}TitleGap`]}
+                help="The space between the axis and its title; dragging the title sets it too."
+                value={options[`${k}TitleGap`]}
+                {...GRAPH_LIMITS[`${k}TitleGap`]}
                 step={2}
-                onChange={(gap) => set({ [`${keyOf(shown)}TitleGap`]: gap })}
+                onChange={(gap) => set({ [`${k}TitleGap`]: gap })}
               />
             ))}
           </>
@@ -341,6 +344,7 @@ export function FormatPanel(props: Props) {
         <SizeRow width={options.width} height={options.height} onChange={set} />
         <Choice
           label="Background"
+          help="Transparent: no background in a PNG, TIFF or SVG; a JPEG stays white."
           value={options.background}
           onChange={(background) => set({ background })}
           items={[
@@ -357,6 +361,7 @@ export function FormatPanel(props: Props) {
         {exported.format !== "svg" && (
           <Choice
             label="Resolution (DPI)"
+            help="Pixels per inch of the image: 300 for most journals, 600 for finer detail."
             value={exported.dpi}
             onChange={(dpi) => chooseExport({ dpi })}
             items={RESOLUTIONS.map((dpi) => ({ value: dpi, label: dpi }))}

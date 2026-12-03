@@ -1,17 +1,59 @@
-// What a table type offers, as New Table shows it beside the list: its analyses and graphs,
-// read from their own lists so it always says what Helix does.
+// What a table type offers, as New Table shows it beside the list: what it holds (values, or
+// each data set's summaries, for the tables that can: chosen in a popup above), then its
+// analyses and its graphs side by side, read from their own lists so it always says what
+// Helix does.
 import type * as React from "react";
 import { ChartLineIcon, SigmaIcon } from "@phosphor-icons/react";
-import type { TableType } from "../../store/types";
+import { SUMMARY_TABLES, type Summary, type TableType } from "../../store/types";
 import type { SelectorOption } from "../../components/universal-modal";
-import { ANALYSIS_OPTIONS_BY_TABLE } from "../analyses";
-import { GRAPH_OPTIONS_BY_TABLE } from "../graphs";
+import { Select } from "../../ui/controls";
+import { analysisOptions } from "../analyses";
+import { graphOptions } from "../graphs";
 
-export function TableDetail({ type }: { type: TableType }) {
+/** What a new table holds: values, or each data set's Mean, SD (or SEM) and N. */
+export type Entry = "values" | Summary;
+
+/** What a table of summaries holds on each row, as New Table and its toolbar say it. */
+export const SUMMARY_NAMES: Record<Summary, string> = { sd: "Mean, SD and N", sem: "Mean, SEM and N" };
+
+const ENTRIES: SelectorOption<Entry>[] = [
+  { value: "values", label: "Individual values" },
+  { value: "sd", label: SUMMARY_NAMES.sd },
+  { value: "sem", label: SUMMARY_NAMES.sem },
+];
+
+/** The summaries a new table of `type` holds, if it holds any. */
+export const summaryOf = (type: TableType, entry: Entry) =>
+  entry !== "values" && SUMMARY_TABLES.includes(type) ? entry : undefined;
+
+export function TableDetail({ type, entry, onEntry }: { type: TableType; entry: Entry; onEntry: (e: Entry) => void }) {
+  const summary = summaryOf(type, entry);
   return (
-    <div className="flex flex-col gap-3">
-      <Offers title="Analyses" icon={<SigmaIcon />} options={ANALYSIS_OPTIONS_BY_TABLE[type]} />
-      <Offers title="Graphs" icon={<ChartLineIcon />} options={GRAPH_OPTIONS_BY_TABLE[type]} />
+    <div className="flex flex-col gap-4">
+      {SUMMARY_TABLES.includes(type) && (
+        <div className="self-start">
+          <Select value={entry} onChange={onEntry} options={ENTRIES} />
+        </div>
+      )}
+      {/* A table of values' offers kept under, unseen: the dialog keeps its height. */}
+      <div className="grid *:[grid-area:1/1]">
+        <Offered type={type} summary={summary} />
+        {summary && (
+          <div className="invisible" aria-hidden>
+            <Offered type={type} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Its analyses and its graphs, side by side. */
+function Offered({ type, summary }: { type: TableType; summary?: Summary }) {
+  return (
+    <div className="grid grid-cols-2 gap-4">
+      <Offers title="Analyses" icon={<SigmaIcon />} options={analysisOptions(type, summary)} />
+      <Offers title="Graphs" icon={<ChartLineIcon />} options={graphOptions(type, summary)} />
     </div>
   );
 }

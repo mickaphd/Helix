@@ -7,6 +7,7 @@ import { dataGroups, pairedGroups, rVec, type Group } from "../column/base";
 import { flattenGrouped } from "../grouped/base";
 import { pickXY } from "../xy/linear-regression";
 import { evalNamedVector } from "../webr";
+import { summarizedGroups } from "../column/summaries";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Check, Column, LinearRegressionParams } from "../types";
 
 type Params = Record<string, unknown> | undefined;
@@ -61,6 +62,8 @@ export async function checksOf(
   const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
   const analyzedNames = new Set(result.groups.map((g) => g.name));
   const groups = () => dataGroups(columns).filter((c) => analyzedNames.has(c.name));
+  // A table of summaries: no values to test for normality; equal SDs by Bartlett's test alone.
+  const summaries = columns.some((c) => c.spread);
   const checks: Check[] = [];
   let normality: Normality | undefined;
   let extra = ""; // more R, its names its own
@@ -86,11 +89,12 @@ export async function checksOf(
         };
         break;
       }
-      normality = {
-        parts: p?.lognormal ? logs(two) : named(two),
-        what: p?.lognormal ? "of each group's logarithms" : "of each group",
-        instead: "The Mann-Whitney test",
-      };
+      if (!summaries)
+        normality = {
+          parts: p?.lognormal ? logs(two) : named(two),
+          what: p?.lognormal ? "of each group's logarithms" : "of each group",
+          instead: "The Mann-Whitney test",
+        };
       if (!p?.lognormal) {
         const fp = stat("F test P value");
         if (fp != null)
@@ -116,18 +120,28 @@ export async function checksOf(
     case "anova": {
       const gs = groups();
       const log = p?.lognormal === true;
-      normality = log
-        ? { parts: logs(gs), what: "of each group's logarithms", instead: "The Kruskal-Wallis test" }
-        : { parts: named(gs), what: "of each group", instead: "The Kruskal-Wallis test" };
-      // Brown-Forsythe (an ANOVA of each value's distance to its group's median) and Bartlett's,
-      // of the logarithms for a lognormal ANOVA.
-      extra =
-        `,{G<-${log ? "lapply(" : ""}list(${gs.map((g) => rVec(g.values)).join(",")})${log ? ",log)" : ""};v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
-        "d<-abs(v-ave(v,gr,FUN=median));c(bf=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA)," +
-        "bt=tryCatch(bartlett.test(v,gr)$p.value,error=function(e)NA))}";
+      const sums = summarizedGroups(gs);
+      if (summaries && typeof sums !== "string")
+        // Bartlett's statistic from each group's N and SD, as bartlett.test computes it.
+        extra =
+          `,{n<-${rVec(sums.map((g) => g.n))};s2<-${rVec(sums.map((g) => g.sd ** 2))};f<-n-1;k<-length(n);` +
+          "K<-(sum(f)*log(sum(f*s2)/sum(f))-sum(f*log(s2)))/(1+(sum(1/f)-1/sum(f))/(3*(k-1)));c(bt=pchisq(K,k-1,lower.tail=FALSE))}";
+      else {
+        normality = log
+          ? { parts: logs(gs), what: "of each group's logarithms", instead: "The Kruskal-Wallis test" }
+          : { parts: named(gs), what: "of each group", instead: "The Kruskal-Wallis test" };
+        // Brown-Forsythe (an ANOVA of each value's distance to its group's median) and Bartlett's,
+        // of the logarithms for a lognormal ANOVA.
+        extra =
+          `,{G<-${log ? "lapply(" : ""}list(${gs.map((g) => rVec(g.values)).join(",")})${log ? ",log)" : ""};v<-unlist(G);gr<-factor(rep(seq_along(G),lengths(G)));` +
+          "d<-abs(v-ave(v,gr,FUN=median));c(bf=tryCatch(oneway.test(d~gr,var.equal=TRUE)$p.value,error=function(e)NA)," +
+          "bt=tryCatch(bartlett.test(v,gr)$p.value,error=function(e)NA))}";
+      }
       after = (v) => {
         if (v.bf == null && v.bt == null) return;
-        const tests = `Brown-Forsythe ${pText(v.bf)}, Bartlett's ${pText(v.bt)}`;
+        const tests = [v.bf != null && `Brown-Forsythe ${pText(v.bf)}`, v.bt != null && `Bartlett's ${pText(v.bt)}`]
+          .filter(Boolean)
+          .join(", ");
         const differ = (v.bf ?? 1) < 0.05 || (v.bt ?? 1) < 0.05;
         checks.push(
           p?.equalSd === false
@@ -167,6 +181,7 @@ export async function checksOf(
     }
     case "two-way-anova": {
       if (p?.design !== "ordinary" && p?.design !== undefined) return [];
+      if (summaries) break;
       const { values, group, row } = flattenGrouped(columns);
       const cell = group.map((g, i) => `${g}\u0000${row[i]}`);
       const codes = [...new Set(cell)];
@@ -184,6 +199,7 @@ export async function checksOf(
     }
     case "linear-regression": {
       if (result.fit) return [];
+      if (summaries) break;
       const [x, y] = pickXY(columns, params as LinearRegressionParams | undefined);
       if (!x || !y) return [];
       const origin = (params as LinearRegressionParams | undefined)?.forceOrigin;
@@ -195,6 +211,7 @@ export async function checksOf(
     }
     case "correlation": {
       if (p?.method === "spearman" || result.matrix || (result.correlations?.length ?? 2) > 1) return [];
+      if (summaries) break;
       // Pearson's P assumes both variables normal: those correlated.
       const names = result.correlations
         ? [columns.find((c) => c.values.length)?.name, result.correlations[0].variable]
@@ -243,7 +260,9 @@ export async function checksOf(
   }
 
   const v = await evalNamedVector(`${R_SW};c(${normality ? normalityR(normality) : "none=NA"}${extra})`);
-  const n = normality && normalityCheck(normality, v);
+  const n = summaries
+    ? { ok: true, text: "Normality: not tested, a table of summaries holds no values to test." }
+    : normality && normalityCheck(normality, v);
   after(v);
   return n ? [n, ...checks] : checks;
 }

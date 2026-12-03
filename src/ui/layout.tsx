@@ -5,10 +5,10 @@ import * as React from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { cn } from "./controls";
 
-/** Top bar of a pane: a title, a tag saying what it is (a gray pill), and buttons on the
+/** Top bar of a pane: a title, tags saying what it is (gray pills), and buttons on the
  *  right. Dragging it moves the window. Its left inset is `--toolbar-inset`: room for the
  *  traffic lights when the sidebar is hidden. */
-export function Toolbar({ title, tag, actions }: { title: string; tag?: string; actions?: React.ReactNode }) {
+export function Toolbar({ title, tags = [], actions }: { title: string; tags?: string[]; actions?: React.ReactNode }) {
   return (
     <div
       data-tauri-drag-region
@@ -16,9 +16,11 @@ export function Toolbar({ title, tag, actions }: { title: string; tag?: string; 
     >
       <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-2">
         <h1 className="truncate text-strong">{title}</h1>
-        {tag && (
-          <span className="shrink-0 rounded-full bg-control px-2 py-0.5 text-small-strong text-secondary">{tag}</span>
-        )}
+        {tags.map((tag) => (
+          <span key={tag} className="shrink-0 rounded-full bg-control px-2 py-0.5 text-small-strong text-secondary">
+            {tag}
+          </span>
+        ))}
       </div>
       {actions}
     </div>
@@ -30,7 +32,7 @@ export function Toolbar({ title, tag, actions }: { title: string; tag?: string; 
  *  split view: `onResize` gets the wanted width, and folds the panel when it is dragged
  *  past half its minimum (back to its width before the drag, for when it opens again).
  *  The content keeps its width while folding. The header holds the panel's button, at
- *  its right end. */
+ *  its right end. Its content scrolls, unless it scrolls a part of its own (`scrolls` false). */
 export function SidePanel({
   side,
   open,
@@ -39,6 +41,7 @@ export function SidePanel({
   onResize,
   header,
   footer,
+  scrolls = true,
   children,
 }: {
   side: "left" | "right";
@@ -48,10 +51,22 @@ export function SidePanel({
   onResize: (width: number, open: boolean) => void;
   header: React.ReactNode;
   footer?: React.ReactNode;
+  scrolls?: boolean;
   children: React.ReactNode;
 }) {
   const [resizing, setResizing] = React.useState(false);
   const start = React.useRef({ x: 0, width });
+  const inner = React.useRef<HTMLDivElement>(null);
+  // A double-click on the edge fits the panel to what it holds (the sidebar to its
+  // longest name), as the Finder's columns do: its width as wide as its content would be.
+  const fit = () => {
+    const panel = inner.current;
+    if (!panel) return;
+    panel.style.width = "max-content";
+    const wanted = Math.ceil(panel.getBoundingClientRect().width);
+    panel.style.width = `${width}px`;
+    onResize(Math.max(wanted, minWidth), true);
+  };
   const resizeTo = (e: React.PointerEvent) => {
     const moved = side === "left" ? e.clientX - start.current.x : start.current.x - e.clientX;
     const wanted = start.current.width + moved;
@@ -75,11 +90,11 @@ export function SidePanel({
         !resizing && "transition-[width] duration-200",
       )}
     >
-      <div style={{ width }} className="flex h-full shrink-0 flex-col">
+      <div ref={inner} style={{ width }} className="flex h-full shrink-0 flex-col">
         <div data-tauri-drag-region className="flex h-13 shrink-0 items-center justify-end px-3">
           {header}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className={cn("min-h-0 flex-1", scrolls ? "overflow-y-auto" : "flex flex-col")}>{children}</div>
         {footer && <div className="shrink-0 px-2 py-2">{footer}</div>}
       </div>
       <div
@@ -93,6 +108,7 @@ export function SidePanel({
         onPointerMove={(e) => resizing && resizeTo(e)}
         onPointerUp={() => setResizingTo(false)}
         onPointerCancel={() => setResizingTo(false)}
+        onDoubleClick={fit}
       />
     </aside>
   );
@@ -154,7 +170,9 @@ export function SidebarItem({
         >
           <CaretRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
         </button>
-        <span className={cn("text-secondary", selected && "group-focus:text-white")}>{icon}</span>
+        <span className={cn("text-secondary", selected && "group-focus:text-white group-focus:[&>svg]:text-white")}>
+          {icon}
+        </span>
         {renaming ? (
           <NameField name={title} onDone={onRename!} />
         ) : (
@@ -162,22 +180,34 @@ export function SidebarItem({
             {title}
           </span>
         )}
-        {tags && tags.length > 0 && (
-          // A little more room between them while ringed, so the rings don't touch.
-          <span className={cn("flex shrink-0 gap-0.5", selected && "group-focus:gap-1")}>
-            {tags.map((color) => (
-              <span
-                key={color}
-                // Ringed in white on the row in the accent color, so a blue dot still shows.
-                className={cn("size-2 rounded-full", selected && "group-focus:ring-1 group-focus:ring-white")}
-                style={{ background: color }}
-              />
-            ))}
-          </span>
-        )}
+        {tags && <TagDots colors={tags} ringed={selected && "focus"} />}
       </div>
       {hasChildren && open && <div className="pl-2">{children}</div>}
     </>
+  );
+}
+
+/** An item's tags, as dots after its name (the Finder's), ringed in white on a row in the
+ *  accent color so a blue dot still shows: always, or while its list has the keyboard. */
+export function TagDots({ colors, ringed }: { colors: string[]; ringed?: "always" | "focus" | false }) {
+  if (!colors.length) return null;
+  return (
+    // A little more room between them while ringed, so the rings don't touch.
+    <span
+      className={cn("flex shrink-0 gap-0.5", ringed === "always" && "gap-1", ringed === "focus" && "group-focus:gap-1")}
+    >
+      {colors.map((color) => (
+        <span
+          key={color}
+          className={cn(
+            "size-2 rounded-full",
+            ringed === "always" && "ring-1 ring-white",
+            ringed === "focus" && "group-focus:ring-1 group-focus:ring-white",
+          )}
+          style={{ background: color }}
+        />
+      ))}
+    </span>
   );
 }
 

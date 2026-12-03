@@ -124,11 +124,13 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
         <div className="grid grid-cols-2 gap-2">
           <NumRow
             label="X cutoff"
+            help="Points beyond this X, on either side of 0, count as changed (typed in X's units)."
             value={options.volcanoFcThreshold}
             onChange={(v) => set({ volcanoFcThreshold: Math.abs(v ?? 0) })}
           />
           <NumRow
             label="Y cutoff"
+            help="Points at or beyond it count as significant: typed as a P value (0.05) when Y holds P values, else as its −log10 (1.3)."
             value={asP ? cutoffAsP(options.volcanoPThreshold) : options.volcanoPThreshold}
             onChange={(v) => {
               if (v === undefined || v < 0 || (asP && (v === 0 || v > 1))) return; // no such P value
@@ -138,6 +140,7 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
         </div>
         <Toggle
           label="Show threshold lines"
+          help="Dashed lines at the two cutoffs."
           checked={options.volcanoShowThresholds}
           onChange={(volcanoShowThresholds) => set({ volcanoShowThresholds })}
         />
@@ -182,7 +185,7 @@ function AnalysisRow({
   onChange: (id: string | undefined) => void;
 }) {
   return (
-    <Row label="Analysis">
+    <Row label="Analysis" help="The analysis of this table whose results the graph draws.">
       <Select
         value={value ?? ""}
         onChange={(v) => onChange(v || undefined)}
@@ -221,6 +224,7 @@ function SignificanceControls({
         <>
           <Choice
             label="Show"
+            help="Each comparison as stars or its P value over a bracket, or letters over each group: groups sharing a letter don't differ significantly."
             value={options.sigDisplay}
             onChange={(sigDisplay) => set({ sigDisplay })}
             items={[
@@ -230,7 +234,12 @@ function SignificanceControls({
             ]}
           />
           {options.sigDisplay !== "letters" && (
-            <Toggle label="Bracket ends" checked={options.sigEnds} onChange={(sigEnds) => set({ sigEnds })} />
+            <Toggle
+              label="Bracket ends"
+              help="The short ticks at each end of a bracket, down to the groups it compares."
+              checked={options.sigEnds}
+              onChange={(sigEnds) => set({ sigEnds })}
+            />
           )}
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analysis…</p>
@@ -241,7 +250,10 @@ function SignificanceControls({
                 : "Letters need every pair compared (Tukey's test, say): this analysis compares only some pairs."}
             </p>
           ) : comparisons.length ? (
-            <Row label="Comparisons">
+            <Row
+              label="Comparisons"
+              help="The comparisons drawn on the graph; their P values stay those of the whole analysis."
+            >
               <div className="flex flex-col gap-1.5">
                 {comparisons.map((c) => (
                   <label key={c.key} className="flex items-center gap-2">
@@ -303,6 +315,7 @@ function RegressionControls({
           {!curve && (
             <Toggle
               label="Show 95% band"
+              help="A shaded band around the line: where it lies, or where new points fall, with 95% confidence."
               checked={options.regShowBand}
               onChange={(regShowBand) => set({ regShowBand })}
             />
@@ -310,6 +323,7 @@ function RegressionControls({
           {!curve && options.regShowBand && (
             <Choice
               label="Band"
+              help="Confidence: where the true line lies. Prediction: where new points would fall (wider)."
               value={options.regBand}
               onChange={(regBand) => set({ regBand })}
               items={[
@@ -320,6 +334,7 @@ function RegressionControls({
           )}
           <Toggle
             label="Show fit results"
+            help="A note on the graph with the fit's main results: a line's equation and R², a curve's best-fit values."
             checked={options.regShowEquation}
             onChange={(regShowEquation) => set({ regShowEquation })}
           />

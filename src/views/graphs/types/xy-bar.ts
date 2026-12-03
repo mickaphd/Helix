@@ -4,9 +4,9 @@
 import type { GraphOptions } from "../../../store/types";
 import type { GraphModule, GraphFigure } from "..";
 import { splitXY, type Column } from "../../../lib/dataset";
-import { emptyXY, XY_AXES, xyLayout } from "../plot/layouts";
+import { emptyXY, withRightAxis, XY_AXES, xyLayout } from "../plot/layouts";
 import { xyDrawn } from "../plot/traces";
-import type { Paint } from "../plot/paint";
+import { seriesColors, type Paint } from "../plot/paint";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
   const { x: xCol, ys } = splitXY(columns);
@@ -27,14 +27,19 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
   });
 
   // An X's bars apart by `barGap`, so their outlines never overlap.
-  return {
-    data,
-    layout: {
-      ...xyLayout(options, xCol.name, ys.length, { zeroBase: true }),
-      barmode: "group",
-      bargroupgap: options.barGap,
-    },
+  const layout = {
+    ...xyLayout(options, xCol.name, ys.length, { zeroBase: true }),
+    barmode: "group",
+    bargroupgap: options.barGap,
   };
+  return withRightAxis({ data, layout }, options, seriesColors(ys, paint), true);
 }
 
-export const xyBar: GraphModule = { label: "Column or bar", family: "xy", axes: XY_AXES, patterns: () => true, build };
+export const xyBar: GraphModule = {
+  label: "Column or bar",
+  family: "xy",
+  axes: XY_AXES,
+  patterns: () => true,
+  rightAxis: true,
+  build,
+};

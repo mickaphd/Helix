@@ -24,6 +24,7 @@ import type {
 } from "./types";
 import { missingColumn, runColumnTest, type ColumnTestSpec } from "./column/base";
 import { runDescriptiveStatistics } from "./column/descriptive-statistics";
+import { runOnSummaries } from "./column/summaries";
 import { compareTwoGroupsSpec } from "./column/compare-two-groups";
 import { oneSampleTSpec } from "./column/one-sample-t";
 import { anovaSpec } from "./column/anova";
@@ -34,7 +35,7 @@ import { friedmanSpec } from "./column/friedman";
 import { runNormality } from "./column/shapiro-wilk";
 import { runGrubbs, runRout } from "./column/rout";
 import { runXYCorrelation } from "./xy/correlation";
-import { linearRegressionSpec, runLinearRegressions } from "./xy/linear-regression";
+import { linearRegressionSpec, runLineOfSummaries, runLinearRegressions } from "./xy/linear-regression";
 import { runAreaUnderCurve } from "./xy/area-under-curve";
 import { runNonlinearRegression } from "./xy/nonlinear-regression";
 import { runLogisticRegression } from "./xy/logistic-regression";
@@ -68,13 +69,14 @@ interface Analysis {
   run: Runner;
 }
 
-/** A column test from its spec. The params cast is confined here: each spec stays
- *  type-checked against its own params. */
+/** A column test from its spec, on values or on a table of summaries. The params cast is
+ *  confined here: each spec stays type-checked against its own params. */
 const spec = <P>(label: string, s: ColumnTestSpec<P>): Analysis => ({
   label,
   name: s.subtitle && ((params) => s.subtitle!(params as P | undefined)),
   minColumns: s.minGroups,
-  run: (columns, params) => runColumnTest(columns, s, params as P | undefined),
+  run: (columns, params) =>
+    (columns.some((c) => c.spread) ? runOnSummaries : runColumnTest)(columns, s, params as P | undefined),
 });
 
 export const ANALYSES: Record<AnalysisType, Analysis> = {
@@ -112,9 +114,9 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
     run: (c, p) => {
       const params = p as LinearRegressionParams | undefined;
       const ys = params?.ys ?? [];
-      return ys.length > 1
-        ? runLinearRegressions(c, { ...params!, ys })
-        : runColumnTest(c, linearRegressionSpec, ys.length ? { ...params!, y: ys[0], ys: undefined } : params);
+      if (ys.length > 1) return runLinearRegressions(c, { ...params!, ys });
+      const one = ys.length ? { ...params!, y: ys[0], ys: undefined } : params;
+      return c.some((col) => col.spread) ? runLineOfSummaries(c, one) : runColumnTest(c, linearRegressionSpec, one);
     },
   },
   "logistic-regression": {

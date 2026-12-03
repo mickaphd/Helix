@@ -9,7 +9,7 @@ import type { GraphOptions } from "../../../store/types";
 import type { GraphModule, GraphFigure } from "..";
 import { pairUp, type Column } from "../../../lib/dataset";
 import { INK, type Paint } from "../plot/paint";
-import { marginsFor, XY_AXES, xyLayout } from "../plot/layouts";
+import { marginsFor, titleOf, XY_AXES, xyLayout } from "../plot/layouts";
 import { withOpacity } from "../../../lib/palettes";
 import { atRisk, kaplanMeier } from "../../../lib/kaplan-meier";
 import { pretty } from "../../../lib/histogram";
@@ -104,7 +104,7 @@ function withAtRisk(figure: GraphFigure, xCol: Column, ySeries: Column[], option
   // Heights in px over the plot area's (the figure less its margins).
   const row = options.fontSize * 1.5;
   const axis =
-    5 + options.fontSize * 1.3 + (options.xLabel || xCol.name ? options.xTitleGap + options.fontSize * 1.3 : 0);
+    5 + options.fontSize * 1.3 + (titleOf(options, "x", xCol.name) ? options.xTitleGap + options.fontSize * 1.3 : 0);
   const m = marginsFor(options);
   const area = Math.max(1, options.height - m.t - m.b);
   const table = (row * ySeries.length) / area;

@@ -96,18 +96,24 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
       `gmr=exp(unname(tt$estimate[1]-tt$estimate[2])),ci_lo=exp(tt$conf.int[1]),ci_hi=exp(tt$conf.int[2]))`
     );
   }
-  // Effect size: the mean difference in pooled SDs, whichever t test runs. The F test of
-  // the variances puts the larger on top (F ≥ 1), as Prism does: the same P either way.
   return (
-    `${decl};tt<-t.test(g0,g1,var.equal=${rBool(p.equalVariance)},${alt});vt<-if(var(g0)>=var(g1))var.test(g0,g1) else var.test(g1,g0);${R_HEDGES};` +
-    `n0<-length(g0);n1<-length(g1);d<-(mean(g0)-mean(g1))/sqrt(((n0-1)*var(g0)+(n1-1)*var(g1))/(n0+n1-2));` +
-    `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
-    `md=unname(tt$estimate[1]-tt$estimate[2]),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
-    `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),` +
-    `d=d,g=d*J(n0+n1-2),` +
-    `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value)`
+    `${decl};tt<-t.test(g0,g1,var.equal=${rBool(p.equalVariance)},${alt});` +
+    `vt<-if(var(g0)>=var(g1))var.test(g0,g1) else var.test(g1,g0);n<-c(length(g0),length(g1));s<-c(sd(g0),sd(g1));` +
+    R_UNPAIRED
   );
 }
+
+/** R: an unpaired t test's results from its test (`tt`, as `t.test` gives it), its F test of
+ *  the variances (`vt`, as `var.test`, the larger on top: F ≥ 1, as Prism does: the same P
+ *  either way), each group's N and SD (`n`, `s`). Its effect size, the mean difference in
+ *  pooled SDs, whichever t test ran. */
+const R_UNPAIRED =
+  `${R_HEDGES};d<-unname(tt$estimate[1]-tt$estimate[2])/sqrt(sum((n-1)*s^2)/(sum(n)-2));` +
+  `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
+  `md=unname(tt$estimate[1]-tt$estimate[2]),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
+  `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),` +
+  `d=d,g=d*J(sum(n)-2),` +
+  `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value)`;
 
 export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   testType: "compare-two-groups",
@@ -146,6 +152,12 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
       return `${both} each hold one value repeated: the t test needs some scatter in a group.`;
   },
   rCode: (groups, params) => rCode(groups, params ?? DEFAULTS),
+  // From summaries: the unpaired t tests alone, which need no more.
+  summaryCode: (_, params) => {
+    const p = params ?? DEFAULTS;
+    if (p.paired || !p.gaussian || p.lognormal) return undefined;
+    return `tt<-tsum(${rBool(p.equalVariance)},"${rAlt(p.tails)}");vt<-vsum();${R_UNPAIRED}`;
+  },
   rows: (v, groups, params) => {
     const p = params ?? DEFAULTS;
     if (!p.gaussian) {

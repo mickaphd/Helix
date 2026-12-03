@@ -10,7 +10,9 @@ import { fitWidths } from "../../src/store/use-layout";
 import { makeInitialState, reducer } from "../../src/store/use-project-store";
 import { num, titleCase } from "../../src/lib/format";
 import { loadRecents } from "../../src/store/recents";
+import { parseQuery, searchProject } from "../../src/lib/search";
 import { check, analysis, graph, read, fileOf } from "./shared";
+import { pointKeysIn } from "../../src/views/tables/grid-menu";
 
 // ── Undo and names ───────────────────────────────────────────────────────
 
@@ -72,6 +74,38 @@ check("a deleted table comes back with its analyses and graphs", () => {
   s = reducer(s, { type: "undo" });
   deepStrictEqual(Object.keys(s.nodes).sort(), [analysis.id, tableId].sort());
   deepStrictEqual(s.childOrder[tableId], [analysis.id]);
+});
+
+check("a copy comes right after its item; a table's with its analyses and graphs, drawing the copies", () => {
+  let s = makeInitialState();
+  const t = s.rootOrder[0];
+  s = reducer(s, { type: "create", node: { ...analysis, parentId: t } });
+  const g = { ...graph, parentId: t, graphOptions: { ...graph.graphOptions!, sigAnalysisId: analysis.id } };
+  s = reducer(s, { type: "create", node: g });
+  s = reducer(s, { type: "create", node: { ...graph, id: "g2", parentId: t } });
+  // A graph alone, after itself, in its table.
+  s = reducer(s, { type: "duplicate", id: graph.id, copies: { [graph.id]: "gc" } });
+  deepStrictEqual(s.childOrder[t], [analysis.id, graph.id, "gc", "g2"]);
+  strictEqual(s.nodes.gc.name, `${graph.name} copy`);
+  strictEqual(s.activeNodeId, "gc");
+  // A table alone, then with its own: their names kept, the graph's stars from the copy's analysis.
+  s = reducer(s, { type: "duplicate", id: t, copies: { [t]: "t2" } });
+  deepStrictEqual(s.childOrder.t2, []);
+  const copies = { [t]: "t3", [analysis.id]: "a3", [graph.id]: "g3" };
+  s = reducer(s, { type: "duplicate", id: t, copies });
+  deepStrictEqual(s.rootOrder, [t, "t3", "t2"]);
+  deepStrictEqual(
+    s.rootOrder.map((id) => s.nodes[id].name),
+    ["Table 1", "Table 1 copy 2", "Table 1 copy"],
+  );
+  deepStrictEqual(s.childOrder.t3, ["a3", "g3"]);
+  strictEqual(s.nodes.g3.name, graph.name);
+  strictEqual(s.nodes.g3.parentId, "t3");
+  strictEqual(s.nodes.g3.graphOptions?.sigAnalysisId, "a3");
+  strictEqual(s.nodes[graph.id].graphOptions?.sigAnalysisId, analysis.id);
+  strictEqual(s.past.at(-1)?.label, "Duplicate");
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes.t3, undefined);
 });
 
 check("quick edits to one graph undo together; a pause starts a new step", () => {
@@ -264,4 +298,89 @@ check("THIRD-PARTY-NOTICES names the versions Helix ships", () => {
     ["Tauri", crate("tauri")?.split(".").slice(0, 2).join(".")],
   ];
   for (const [name, version] of shipped) strictEqual(listed(name), version, name);
+});
+
+// ── Search ───────────────────────────────────────────────────────────────
+
+check("the search finds every text of the project, in the sidebar's order, in any case", () => {
+  const table: ProjectNode = {
+    id: "t",
+    type: "table",
+    name: "Doses",
+    parentId: null,
+    tableType: "grouped",
+    notes: "Dose in mg",
+    data: {
+      columns: ["Title", "Sham:Y1", "Sham:Y2", "Drug:Y1"],
+      rows: [["Mouse 1", "12.5", "112", "3"]],
+      groups: 2,
+      replicates: 2,
+    },
+  };
+  const g: ProjectNode = {
+    id: "g",
+    type: "graph",
+    name: "Bars",
+    parentId: "t",
+    graphType: "grouped-bars",
+    graphOptions: {
+      ...DEFAULT_GRAPH_OPTIONS,
+      yLabel: "Dose (mg)",
+      refLines: [{ value: 1, dash: "dash", width: 1, label: "Sham level" }],
+      drawings: [{ kind: "text", x0: 0, y0: 0, width: 1, dash: "solid", text: "sham" }],
+    },
+  };
+  const nodes = { t: table, g };
+  const found = (q: string) => searchProject(nodes, ["t", "g"], q).map((h) => `${h.nodeId} ${h.where}`);
+  deepStrictEqual(found("DOSE"), ["t Name", "t Note", "g Y axis title"]);
+  deepStrictEqual(found("sham"), ["t Group", "g Reference line", "g Drawing"]); // a group once
+  deepStrictEqual(found("12"), ["t Sham, Y1, row 1", "t Sham, Y2, row 1"]); // as typed
+  deepStrictEqual(found(" mouse "), ["t Row 1 title"]);
+  deepStrictEqual(searchProject(nodes, ["t", "g"], "sham")[2].target, { drawing: 0 });
+  deepStrictEqual(found("  "), []);
+  // Filters, typed anywhere, any case: kinds and tags keep items, notes and cells their texts.
+  deepStrictEqual(found("#G dose"), ["g Y axis title"]);
+  deepStrictEqual(found("dose #t"), ["t Name", "t Note"]);
+  deepStrictEqual(found("#n dose"), ["t Note"]);
+  deepStrictEqual(found("#c mouse"), []); // a row's title is no cell's value
+  deepStrictEqual(found("#c 12"), ["t Sham, Y1, row 1", "t Sham, Y2, row 1"]);
+  deepStrictEqual(found("#t #g sham"), ["t Group", "g Reference line", "g Drawing"]);
+  // Alone, they list the items they keep, or their notes; a "#" of no filter is text.
+  deepStrictEqual(found("#t"), ["t Name"]);
+  deepStrictEqual(found("#a"), []);
+  deepStrictEqual(found("#n"), ["t Note"]);
+  deepStrictEqual(
+    searchProject({ ...nodes, g: { ...g, tags: ["red"] } }, ["t", "g"], "#red").map((h) => h.nodeId),
+    ["g"],
+  );
+  deepStrictEqual(found("#1"), []);
+  deepStrictEqual(parseQuery("Ki #T  #tag #t"), { text: "Ki #tag", filters: ["t"] });
+});
+
+check("a table's Point Style styles its cells' points in every graph of the table, one Undo step", () => {
+  let s = makeInitialState();
+  const t = s.rootOrder[0];
+  const data: TableData = {
+    columns: ["Title", "X", "A", "B"],
+    rows: [
+      ["m1", "1", "2", "3"],
+      ["m2", "4", "5", "6"],
+    ],
+  };
+  // A row title's cell stands for its row's points; a value's for its own (X has none).
+  deepStrictEqual(pointKeysIn(data, "xy", { r0: 1, r1: 1, c0: 0, c1: 0 }), ["A#1", "B#1"]);
+  deepStrictEqual(pointKeysIn(data, "xy", { r0: 0, r1: 1, c0: 3, c1: 3 }), ["B#0", "B#1"]);
+  for (const id of ["g1", "g2"]) s = reducer(s, { type: "create", node: { ...graph, id, parentId: t } });
+  const steps = s.past.length;
+  s = reducer(s, { type: "stylePoints", tableId: t, keys: ["A#1"], style: { color: "#0000ff" } });
+  s = reducer(s, { type: "stylePoints", tableId: t, keys: ["A#1"], style: {}, by: 2 });
+  for (const id of ["g1", "g2"])
+    deepStrictEqual(s.nodes[id].graphOptions?.points?.["A#1"], {
+      color: "#0000ff",
+      size: DEFAULT_GRAPH_OPTIONS.pointSize + 2,
+    });
+  strictEqual(s.past.length, steps + 2);
+  strictEqual(s.past.at(-1)?.label, "Point Style");
+  s = reducer(s, { type: "stylePoints", tableId: t, keys: ["A#1"], style: null });
+  strictEqual(s.nodes.g1.graphOptions?.points?.["A#1"], undefined);
 });

@@ -8,7 +8,7 @@ import { xyPoints, type Column, type DataSet } from "../../../lib/dataset";
 import type { GraphFigure } from "..";
 import { num } from "../../../lib/format";
 import { addNote } from "../plot/texts";
-import { curveXs } from "../plot/layouts";
+import { curveXs, onRight } from "../plot/layouts";
 import type { Paint } from "../plot/paint";
 import { curveTrace } from "../plot/traces";
 import { hexOf, withOpacity } from "../../../lib/palettes";
@@ -150,7 +150,7 @@ export function addFittedCurves(
     const lines = curveLines(fit, i, coefficients);
     notes.push(many ? `${name}: ${lines.join(", ")}` : lines.join("<br>"));
     const curve = fittedCurve(model, coefficients, xs, options.xScale);
-    return [curveTrace(curve.x, curve.y, { color: paint.color(y.name, ys.indexOf(y)), width: 1.5 })];
+    return [curveTrace(curve.x, curve.y, paint.fit(y.name, ys.indexOf(y), "solid"), onRight(options, y.name))];
   });
   if (!curves.length) return;
   const outliers = new Set(fit.curveOutliers?.map((o) => o.key));
@@ -183,7 +183,8 @@ export function addLogisticCurve(
   const trace = curveTrace(
     curve,
     curve.map((x0) => logisticAt(coefficients, x0)),
-    { color: paint.color(y.name, ys.indexOf(y)), width: 1.5 },
+    paint.fit(y.name, ys.indexOf(y), "solid"),
+    onRight(options, y.name),
   );
   fig.data = [trace, ...fig.data];
   const stat = (label: string) => num(fit.stats.find((s) => s.label === label)?.value);

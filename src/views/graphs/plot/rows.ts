@@ -3,7 +3,7 @@
 import type { GraphOptions } from "../../../store/types";
 import { valuesAt, type Column, type DataSet } from "../../../lib/dataset";
 import { parseCell } from "../../../lib/numeric";
-import { centerOf, errorOf, jitter } from "./traces";
+import { centerOf, errorOf, jitter, sideBySide, spreadError } from "./traces";
 import { pointKeyOf } from "../../../lib/columns";
 
 // A grouped table stores `groups × replicates` sub-columns ("A:Y1", "A:Y2", "B:Y1", …);
@@ -45,6 +45,12 @@ export function perRowStats(
   const c: (number | null)[] = [];
   const e: (number | null)[] | null = error === "none" ? null : [];
   for (let r = 0; r < rows; r++) {
+    // A table of summaries' data set: the mean typed, its error from the SD and N.
+    if (cols[0]?.spread) {
+      c.push(cols[0].byRow[r] ?? null);
+      if (e) e.push(c[r] == null ? null : spreadError(cols[0], r, error));
+      continue;
+    }
     const v = valuesAt(cols, r);
     if (v.length === 0) {
       c.push(null);
@@ -108,21 +114,26 @@ export function separatedPositions(groups: number, labels: string[]): SeparatedA
 }
 
 /** A grouped table's data set `gi` as Interleaved scatter draws its points: each value at
- *  its row's place (`at`, `place(r)`), spread there by a fixed jitter (`x`), with its key,
+ *  its row's place (`at`, `place(r)`), spread across it (`x`: `sideBySide`), with its key,
  *  so a point keeps its place from one graph to another. */
 export function groupPoints(set: DataSet, gi: number, rows: number, place: (r: number) => number) {
   const at: number[] = [];
   const x: number[] = [];
   const y: number[] = [];
   const keys: string[] = [];
-  for (let r = 0; r < rows; r++)
-    set.columns.forEach((c, ci) => {
-      const v = c.byRow[r] ?? null;
-      if (v == null) return;
+  for (let r = 0; r < rows; r++) {
+    const held = set.columns.flatMap((c, ci) => (c.byRow[r] == null ? [] : [{ c, ci, v: c.byRow[r]! }]));
+    const across = sideBySide(
+      held.map((h) => h.v),
+      held.map((h) => jitter(gi, r * 10 + h.ci) * 0.4),
+      0.06,
+    );
+    held.forEach(({ c, v }, i) => {
       at.push(place(r));
-      x.push(place(r) + jitter(gi, r * 10 + ci) * 0.4);
+      x.push(place(r) + across[i]);
       y.push(v);
       keys.push(pointKeyOf(c.name, r));
     });
+  }
   return { at, x, y, keys };
 }

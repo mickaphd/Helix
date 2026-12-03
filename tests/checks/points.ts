@@ -36,11 +36,12 @@ check("the selection ring circles exactly the selected points, and is never expo
     ],
   };
   const fig = figureOf("individual", data, options).data;
-  strictEqual(selectionRing(fig, new Set(), "#FF0000"), null);
-  const ring = selectionRing(fig, new Set(["A#2", "B#0"]), "#FF0000")!; // B#0 isn't drawn
+  deepStrictEqual(selectionRing(fig, new Set(), "#FF0000"), []);
+  const rings = selectionRing(fig, new Set(["A#2", "B#0"]), "#FF0000"); // B#0 isn't drawn
+  const [ring] = rings as { x: number[]; y: number[]; yaxis: string }[];
   const points = fig.find((t) => (t as { customdata?: unknown }).customdata) as { x: number[]; y: number[] };
-  deepStrictEqual([ring.x, ring.y], [[points.x[2]], [5]]);
-  deepStrictEqual(withoutSelection([...fig, ring]), fig);
+  deepStrictEqual([rings.length, ring.x, ring.y, ring.yaxis], [1, [points.x[2]], [5], "y"]);
+  deepStrictEqual(withoutSelection([...fig, ...rings]), fig);
   deepStrictEqual([...drawnKeys(fig)], ["A#0", "A#1", "A#2"]);
 });
 
