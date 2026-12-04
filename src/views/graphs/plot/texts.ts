@@ -5,8 +5,9 @@ import { addToLayout, type GraphFigure } from "..";
 import { INK, GUIDE } from "./paint";
 import { placed } from "../../../lib/format";
 
-/** The graphs' font. */
-export const FONT = "system-ui, -apple-system, sans-serif";
+/** What Helix draws is in Arial (graphs, their texts, figures), every app having it: an
+ *  exported SVG opens as it was drawn. Helix's own windows keep the system's font. */
+export const FONT = "Arial";
 // Texts are measured in it before drawing; where there is no page (the tests), estimated.
 const measure = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
 

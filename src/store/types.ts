@@ -3,9 +3,14 @@
 
 import type { AnalysisParams, AnalysisType } from "../stats/types";
 
-export type NodeType = "table" | "analysis" | "graph";
+export type NodeType = "table" | "analysis" | "graph" | "figure";
 /** What an item is, as menus name it ("Delete Graph…"). */
-export const NODE_NAMES: Record<NodeType, string> = { table: "Table", analysis: "Analysis", graph: "Graph" };
+export const NODE_NAMES: Record<NodeType, string> = {
+  table: "Table",
+  analysis: "Analysis",
+  graph: "Graph",
+  figure: "Figure",
+};
 export type TableType = "column" | "xy" | "grouped" | "multiple" | "contingency" | "survival";
 /** Tables whose first data column is X (a Survival table's is the time). */
 export const hasXColumn = (type: TableType) => type === "xy" || type === "survival";
@@ -95,6 +100,8 @@ export const GRAPH_LIMITS = {
   yTitleGap: { min: 0, max: 40 },
   y2TitleGap: { min: 0, max: 40 },
   fontSize: { min: 8, max: 28 },
+  sigSize: { min: 8, max: 48 },
+  sigGap: { min: -40, max: 30 },
   volcanoLabelCount: { min: 0, max: 50 },
   volcanoFcThreshold: { min: 0, max: Infinity },
   volcanoPThreshold: { min: 0, max: Infinity },
@@ -171,11 +178,15 @@ export interface GraphOptions {
   // pairwise comparisons and draw brackets. `sigAnalysisId` is the source analysis
   // node; `sigPairs` are the comparison keys (see significance-overlay) to draw;
   // `sigDisplay`: star marks, raw P values, or letters over every group (no brackets);
-  // `sigEnds`: a bracket's ends turned down to its two groups, or its bar alone.
+  // `sigEnds`: a bracket's ends turned down to its two groups, or its bar alone;
+  // `sigSize`: its stars', P values' or letters' size, px (none: from the graph's text,
+  // `labelSize`); `sigGap`: how far above its bar (or what a letter tops) they stand, px.
   sigAnalysisId?: string;
   sigPairs?: string[];
   sigDisplay: Choice<"sigDisplay">;
   sigEnds: boolean;
+  sigSize?: number;
+  sigGap: number;
   // A regression of the table drawn on an XY scatter: a linear one's line and 95% band,
   // computed from the plotted pairs (regression-overlay.ts, checked against R's), or a
   // nonlinear one's curve from its result (fitted-curve.ts); and its note.
@@ -319,6 +330,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   rowsAt: "order",
   sigDisplay: "stars",
   sigEnds: true,
+  sigGap: 0,
   regShowLine: true,
   regShowBand: true,
   regBand: "confidence",
@@ -475,10 +487,14 @@ export interface Drawing {
   text?: string;
   fontSize?: number;
   textColor?: string;
+  /** A line, rectangle or ellipse drawn under the graph's data (a graph's alone). */
+  behind?: boolean;
 }
 
 /** How many drawings a graph holds at most. */
 export const MAX_DRAWINGS = 200;
+/** A drawing's text size, px: up to a figure's panel letters and titles. */
+export const DRAWING_FONT_SIZE: Limits = { min: 8, max: 72 };
 
 /** A position: of a text on the graph, or of a name from its point. */
 export interface Place {
@@ -551,6 +567,34 @@ export const TAG_COLORS = {
 } as const;
 export type TagColor = keyof typeof TAG_COLORS;
 
+/** A figure's pages, upright, in px at 96 per inch (as a graph's size). */
+export const PAGES = {
+  a4: { label: "A4", width: 794, height: 1123 },
+  letter: { label: "US Letter", width: 816, height: 1056 },
+} as const;
+export type PageSize = keyof typeof PAGES;
+/** A placed graph's width on its page, px. */
+export const PANEL_WIDTH: Limits = { min: 40, max: 2000 };
+
+/** A graph placed on a figure (`graph`: its id): its top left corner and its width on the
+ *  page, px; its height keeps the graph's own proportions. */
+export interface Panel {
+  graph: string;
+  x: number;
+  y: number;
+  width: number;
+}
+
+/** A figure: its page, the graphs placed on it (the first under the others), and what is
+ *  drawn by hand over them. */
+export interface Figure {
+  page: PageSize;
+  landscape: boolean;
+  panels: Panel[];
+  /** Drawn by hand on the page (panel letters, arrows…), in px of the page. */
+  drawings?: Drawing[];
+}
+
 export interface ProjectNode {
   id: string;
   type: NodeType;
@@ -571,4 +615,6 @@ export interface ProjectNode {
   /** Graph nodes only: which chart this node draws + its display options. */
   graphType?: GraphType;
   graphOptions?: GraphOptions;
+  /** Figure nodes only: its page and the graphs placed on it. */
+  figure?: Figure;
 }

@@ -243,3 +243,39 @@ const SUMMARY_GRAPHS: Partial<Record<TableType, SelectorOption<GraphType>[]>> = 
 /** The graphs a table offers: its type's, or a table of summaries'. */
 export const graphOptions = (type: TableType, summary?: Summary) =>
   (summary && SUMMARY_GRAPHS[type]) || GRAPH_OPTIONS_BY_TABLE[type];
+
+/** What a graph draws, as the sidebar's icon shows it: its type, and for those that draw
+ *  either, bars, points or lines. */
+export type GraphGlyph = "bars" | "hbars" | "points" | "lines" | "box" | "pie" | "donut" | "cells" | "survival";
+export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {}): GraphGlyph {
+  switch (type) {
+    case "individual":
+      return options.bars ? "bars" : "points";
+    case "mean-error":
+      return options.shape === "point" ? "points" : options.shape === "line" ? "lines" : "bars";
+    case "xy-scatter":
+      return options.xyStyle === "line" || options.xyStyle === "points+line" ? "lines" : "points";
+    case "grouped-scatter":
+    case "volcano":
+    case "qq-plot":
+    case "residuals":
+      return "points";
+    case "grouped-lines":
+    case "xy-area":
+      return "lines";
+    case "grouped-hbars":
+      return "hbars";
+    case "box-violin":
+    case "grouped-box":
+      return "box";
+    case "pie":
+    case "donut":
+      return type;
+    case "heatmap":
+      return "cells";
+    case "survival":
+      return "survival";
+    default:
+      return "bars"; // grouped bars, stacked, XY bars, histogram
+  }
+}

@@ -24,6 +24,8 @@ interface PlotHandlers {
   press: (e: React.MouseEvent) => boolean;
   /** ⌫ or Delete, outside a field being typed in. */
   erase: () => void;
+  /** An arrow key, outside a field being typed in: by how many px; true when it moved something. */
+  nudge: (dx: number, dy: number) => boolean;
   /** A click on the plot that hit no point. */
   missed: (e: React.MouseEvent) => void;
   /** Escape, outside a field being typed in. */
@@ -31,6 +33,14 @@ interface PlotHandlers {
   /** A right-click, over a point (its key) or not. */
   menu: (key: string | null) => void;
 }
+
+// Each arrow key's direction, in px of the plot (y down).
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 /** Follows a drawn graph: `listen` once per element Plotly draws into, `props` on that
  *  element. The handlers are read when an event comes, so they may change on every render. */
@@ -51,7 +61,12 @@ export function usePlotEvents(handlers: PlotHandlers) {
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === "Escape") latest.current.escape();
+      // An arrow the sidebar took (it moves its selection) is its own.
+      const arrow = !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && ARROWS[e.key];
+      if (arrow) {
+        const step = e.shiftKey ? 10 : 1;
+        if (latest.current.nudge(arrow[0] * step, arrow[1] * step)) e.preventDefault();
+      } else if (e.key === "Escape") latest.current.escape();
       else if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey) latest.current.erase();
     };
     window.addEventListener("keydown", onKey);
@@ -74,8 +89,8 @@ export function usePlotEvents(handlers: PlotHandlers) {
     // A text moved by hand; a color legend's move comes as a restyle of its trace.
     const names = () => (el.layout.annotations ?? []).map((a) => a.name);
     const onMove = (moved: PlotMove) => {
-      // A shape drawn by hand: Plotly reports every shape, the new one last.
-      if (Array.isArray(moved.shapes)) return latest.current.drawn(moved.shapes.at(-1) as PlotShape);
+      const shape = drawnShape(moved);
+      if (shape) return latest.current.drawn(shape);
       const text = movedText(moved as Record<string, number | undefined>, names());
       if (!text) return;
       pressed.current = false; // the press moved a text: no points were dragged over
@@ -113,4 +128,17 @@ export function usePlotEvents(handlers: PlotHandlers) {
     },
   };
   return { listen, props };
+}
+
+// A shape drawn by hand: Plotly reports every shape, the new one last.
+const drawnShape = (moved: PlotMove) => (Array.isArray(moved.shapes) ? (moved.shapes.at(-1) as PlotShape) : undefined);
+
+/** Calls `drawn` with each shape drawn by hand on a plot of drawings alone (a figure's page),
+ *  as `listen` does for a graph. Called after each draw: a plot drawn anew forgets who listened. */
+export function listenDrawn(el: PlotElement, drawn: (shape: PlotShape) => void) {
+  el.removeAllListeners("plotly_relayout");
+  el.on("plotly_relayout", (moved) => {
+    const shape = drawnShape(moved);
+    if (shape) drawn(shape);
+  });
 }

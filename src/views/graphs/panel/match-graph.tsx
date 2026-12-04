@@ -6,9 +6,8 @@ import * as React from "react";
 import { MagicWandIcon } from "@phosphor-icons/react";
 import { Button } from "../../../ui/controls";
 import { Row, Section } from "../../../components/inspector";
-import { popupMenu } from "../../../native";
-import { separator } from "../../../menus";
-import { useOutline, useProjectStore, type OutlineNode } from "../../../store/use-project-store";
+import { useOutline, useProjectStore } from "../../../store/use-project-store";
+import { chooseGraph, graphsByTable } from "../graph-menu";
 import { paletteOf } from "../../../lib/palettes";
 import { readStored, texts, writeStored } from "../../../lib/stored";
 import {
@@ -34,7 +33,7 @@ interface Property {
 
 // prettier-ignore
 const PROPERTIES: Property[] = [
-  { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds"] },
+  { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds", "sigSize", "sigGap"] },
   { id: "layout", label: "Layout", keys: ["kind", "shape", "xyStyle", "residualsAs", "groupLayout", "whiskers", "showPoints", "bars", "survivalShowCensors", "survivalShowBand", "survivalAtRisk", "volcanoLabelCount", "pieShowPercent", "heatmapShowValues", "heatmapShowScale"], help: "How it is drawn (Draw as, Groups, Show…), from a graph of the same type." },
   { id: "points", label: "Points", keys: ["pointSize", "pointShape", "pointFill", "pointOutline", "pointOutlineColor"] },
   { id: "shapes", label: "Fill and outline", keys: ["fill", "outline", "outlineColor", "barGap"] },
@@ -117,20 +116,6 @@ const TICKED_KEY = "helix.graph.match";
 const USUAL = PROPERTIES.filter((p) => !p.off).map((p) => p.id);
 const readTicked = (): string[] => readStored(TICKED_KEY, texts) ?? USUAL;
 
-/** The project's other graphs Helix can draw, under their table, in sidebar order: the
- *  examples a graph can take after (one from a newer Helix can't be read, so can't be one). */
-export const examplesFor = (
-  graphId: string,
-  tables: (OutlineNode & { children: OutlineNode[] })[],
-  nodes: Record<string, ProjectNode>,
-) =>
-  tables
-    .map((t) => ({
-      table: t.name,
-      graphs: t.children.filter((c) => c.id !== graphId && Object.hasOwn(GRAPHS, nodes[c.id]?.graphType ?? "")),
-    }))
-    .filter((t) => t.graphs.length);
-
 /** The Match section, left out while the project has no other graph. */
 export function MatchSection({
   graphId,
@@ -147,7 +132,7 @@ export function MatchSection({
   const [exampleId, setExampleId] = React.useState<string | null>(null);
   const [ticked, setTicked] = React.useState(readTicked);
 
-  const others = examplesFor(graphId, tables, nodes);
+  const others = graphsByTable(tables, nodes, graphId);
   if (!others.length) return null;
 
   const asMatched = (node: ProjectNode): Matched => {
@@ -170,14 +155,7 @@ export function MatchSection({
     setTicked(next);
     writeStored(TICKED_KEY, next);
   };
-  const choose = () =>
-    popupMenu(
-      others.flatMap(({ table, graphs }, i) => [
-        ...(i > 0 ? [separator] : []),
-        { text: table, enabled: false },
-        ...graphs.map((g) => ({ text: g.name, checked: g.id === exampleId, action: () => setExampleId(g.id) })),
-      ]),
-    );
+  const choose = () => chooseGraph(others, setExampleId, exampleId ?? undefined);
 
   return (
     <Section title="Match" icon={<MagicWandIcon />} {...fold}>

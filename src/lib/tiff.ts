@@ -1,6 +1,8 @@
 // A TIFF image (TIFF 6.0, baseline): what journals ask for. Its pixels as drawn, in RGB (with
 // their alpha when some are see-through), its resolution written in, compressed without loss
-// (Deflate with the horizontal predictor), by the compressor the system has (CompressionStream).
+// (Deflate with the horizontal predictor), by the compressor the system has (CompressionStream);
+// Helix as its software.
+import { SOFTWARE } from "./image-stamp";
 
 const TAG = {
   width: 256,
@@ -16,10 +18,11 @@ const TAG = {
   yResolution: 283,
   planarConfiguration: 284,
   resolutionUnit: 296,
+  software: 305,
   predictor: 317,
   extraSamples: 338,
 } as const;
-const [SHORT, LONG, RATIONAL] = [3, 4, 5];
+const [ASCII, SHORT, LONG, RATIONAL] = [2, 3, 4, 5];
 
 /** `rgba` (`width` × `height` pixels, a row after another) as a TIFF file at `dpi`: RGB, with
  *  its alpha only when a pixel isn't opaque (a transparent background). */
@@ -42,8 +45,9 @@ export async function encodeTiff(rgba: Uint8ClampedArray, width: number, height:
     await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer(),
   );
 
-  // The file: its header, then its directory of tags, the values that don't fit in a tag,
-  // and the pixels.
+  // The file: its header, then its directory of tags (in their order), the values that
+  // don't fit in a tag, and the pixels.
+  const software = [...SOFTWARE].map((c) => c.charCodeAt(0)).concat(0);
   const entries: [number, number, number, number][] = [
     [TAG.width, LONG, 1, width],
     [TAG.height, LONG, 1, height],
@@ -58,19 +62,22 @@ export async function encodeTiff(rgba: Uint8ClampedArray, width: number, height:
     [TAG.yResolution, RATIONAL, 1, 0],
     [TAG.planarConfiguration, SHORT, 1, 1],
     [TAG.resolutionUnit, SHORT, 1, 2], // the inch
+    [TAG.software, ASCII, software.length, 0],
     [TAG.predictor, SHORT, 1, 2],
     ...(alpha ? [[TAG.extraSamples, SHORT, 1, 2] as [number, number, number, number]] : []), // its alpha, unassociated
   ];
   const directory = 8;
   const bits = directory + 2 + entries.length * 12 + 4;
   const resolution = bits + samples * 2 + (samples % 2) * 2;
-  const pixels = resolution + 16;
+  const words = resolution + 16;
+  const pixels = words + software.length + (software.length % 2);
   // Where the tags whose values lie outside the directory point.
   const offsets: Record<number, number> = {
     [TAG.bitsPerSample]: bits,
     [TAG.stripOffsets]: pixels,
     [TAG.xResolution]: resolution,
     [TAG.yResolution]: resolution + 8,
+    [TAG.software]: words,
   };
 
   const file = new Uint8Array(pixels + strip.length);
@@ -93,6 +100,7 @@ export async function encodeTiff(rgba: Uint8ClampedArray, width: number, height:
     view.setUint32(r, dpi, true);
     view.setUint32(r + 4, 1, true);
   }
+  file.set(software, words);
   file.set(strip, pixels);
   return new Blob([file], { type: "image/tiff" });
 }

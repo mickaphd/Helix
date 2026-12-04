@@ -1,9 +1,10 @@
 // A graph's Format panel. Every graph has the same sections in the same order:
-// Statistics · Data · Style · Series · Selected points · Text · Axes · Match · Export. A
-// section with nothing for this graph (or no point selected) is left out, the others
-// never move. Statistics, Data, Style and Axes, which vary with the graph, have their own
-// file (`*-section.tsx`), Match too; the others are here. Which sections are open is one
-// app-wide preference, kept across graphs and launches; Statistics starts open.
+// Statistics · Data · Style · Series · Selected points · Drawings · Text · Axes · Match ·
+// Export. A section with nothing for this graph (or no point selected) is left out, the
+// others never move. Statistics, Data, Style and Axes, which vary with the graph, have their
+// own file (`*-section.tsx`), Drawings and Match too; the others are here. Which sections
+// are open is one app-wide preference, kept across graphs and launches; Statistics starts
+// open.
 import * as React from "react";
 import {
   ChartBarIcon,
@@ -16,11 +17,12 @@ import {
   TextTIcon,
 } from "@phosphor-icons/react";
 import { Button } from "../../../ui/controls";
-import { Section, Stepper } from "../../../components/inspector";
+import { Section, Stepper, useFold } from "../../../components/inspector";
 import { paletteColor, paletteOf, reversedPalette, savedPalette, withoutColors } from "../../../lib/palettes";
 import { GRAPH_LIMITS, type GraphOptions, type PointStyle, type SeriesStyle } from "../../../store/types";
 import { GRAPHS, newGraphOptions } from "..";
-import { EXPORT_FORMATS, RESOLUTIONS, type ExportFormat, type Resolution } from "../plot/graph-export";
+import type { ExportFormat, Resolution } from "../plot/graph-export";
+import { ExportRows } from "./export-rows";
 import { withTitle } from "../plot/layouts";
 import { Choice, OutlineRows, PercentRow, PaletteRow, SeriesRow, SizeRow, TextRow, Toggle } from "./panel-controls";
 import { statisticsControls } from "./statistics-section";
@@ -30,8 +32,7 @@ import { axesControls } from "./axes-section";
 import type { SectionContext } from "./panel-controls";
 import { VOLCANO_SERIES } from "../types/volcano";
 import { MatchSection } from "./match-graph";
-import { useLayout } from "../../../store/use-layout";
-import { readStored, writeStored } from "../../../lib/stored";
+import { DrawingsSection } from "./drawings-section";
 
 /** The points selected on the graph: how many, the first one's style (shown), whether
  *  any has its own, and how to set, resize (each from its own size) or reset theirs. */
@@ -50,6 +51,8 @@ interface Props extends SectionContext {
   drawnTitles: Partial<Record<"x" | "y" | "y2", string>>;
   setSeriesStyle: (key: string, style: SeriesStyle) => void;
   selection?: Selection;
+  /** The graph's drawings, the one picked, and what the Drawings section does with them. */
+  drawings: Omit<React.ComponentProps<typeof DrawingsSection>, "collapsed" | "onToggle">;
   canExport: boolean;
   onSave: (format: ExportFormat, dpi: Resolution) => void;
   onCopy: (dpi: Resolution) => void;
@@ -111,18 +114,18 @@ const AXES_OPTIONS: (keyof GraphOptions)[] = [
 ];
 
 /** The sections, in their one order (each shown only when it has something for the graph). */
-export const SECTIONS = ["Statistics", "Data", "Style", "Series", "Selected points", "Text", "Axes", "Match", "Export"];
-
-// This Mac's preference, never the project's: the format and resolution of the last export.
-const EXPORT_KEY = "helix.graph.export";
-type ExportChoice = { format: ExportFormat; dpi: Resolution };
-function readExport(): ExportChoice {
-  const saved = readStored(EXPORT_KEY, (kept) => kept as Partial<ExportChoice> | null) ?? {};
-  return {
-    format: EXPORT_FORMATS.find((f) => f.value === saved.format)?.value ?? "png",
-    dpi: RESOLUTIONS.find((dpi) => dpi === saved.dpi) ?? "300",
-  };
-}
+export const SECTIONS = [
+  "Statistics",
+  "Data",
+  "Style",
+  "Series",
+  "Selected points",
+  "Drawings",
+  "Text",
+  "Axes",
+  "Match",
+  "Export",
+];
 
 export function FormatPanel(props: Props) {
   const { graphType, options, set, seriesNames, setSeriesStyle, selection } = props;
@@ -138,27 +141,8 @@ export function FormatPanel(props: Props) {
     ["Y", keyOf("Y")],
     ...(module.rightAxis && options.y2Sets?.length ? [["Right Y", "y2"] as [string, "y2"]] : []),
   ];
-  const [exported, setExported] = React.useState(readExport);
-  const chooseExport = (choice: Partial<ExportChoice>) => {
-    const next = { ...exported, ...choice };
-    setExported(next);
-    writeStored(EXPORT_KEY, next);
-  };
-
   // A section folds or unfolds by its title; with ⌥, every section does the same.
-  const { openSections: open, setOpenSections } = useLayout();
-  const fold = (title: string) => ({
-    collapsed: !open.has(title),
-    onToggle: (all: boolean) => {
-      const opening = !open.has(title);
-      const next = new Set(open);
-      for (const t of all ? SECTIONS : [title]) {
-        if (opening) next.add(t);
-        else next.delete(t);
-      }
-      setOpenSections(next);
-    },
-  });
+  const fold = useFold(SECTIONS);
 
   // A section's Reset, shown once one of its settings differs from what a new graph
   // of this type starts with.
@@ -187,7 +171,12 @@ export function FormatPanel(props: Props) {
   return (
     <>
       {statistics && (
-        <Section title="Statistics" icon={<SigmaIcon />} {...fold("Statistics")}>
+        <Section
+          title="Statistics"
+          icon={<SigmaIcon />}
+          {...fold("Statistics")}
+          action={reset(["sigDisplay", "sigEnds", "sigSize", "sigGap"])}
+        >
           {statistics}
         </Section>
       )}
@@ -288,6 +277,8 @@ export function FormatPanel(props: Props) {
         </Section>
       )}
 
+      <DrawingsSection {...props.drawings} {...fold("Drawings")} />
+
       <Section
         title="Text"
         icon={<TextTIcon />}
@@ -352,34 +343,7 @@ export function FormatPanel(props: Props) {
             { value: "transparent", label: "Transparent" },
           ]}
         />
-        <Choice
-          label="Format"
-          value={exported.format}
-          onChange={(format) => chooseExport({ format })}
-          items={EXPORT_FORMATS}
-        />
-        {exported.format !== "svg" && (
-          <Choice
-            label="Resolution (DPI)"
-            help="Pixels per inch of the image: 300 for most journals, 600 for finer detail."
-            value={exported.dpi}
-            onChange={(dpi) => chooseExport({ dpi })}
-            items={RESOLUTIONS.map((dpi) => ({ value: dpi, label: dpi }))}
-          />
-        )}
-        <div className="flex gap-2">
-          <Button
-            variant="accent"
-            className="flex-1"
-            disabled={!props.canExport}
-            onClick={() => props.onSave(exported.format, exported.dpi)}
-          >
-            Save…
-          </Button>
-          <Button className="flex-1" disabled={!props.canExport} onClick={() => props.onCopy(exported.dpi)}>
-            Copy
-          </Button>
-        </div>
+        <ExportRows disabled={!props.canExport} onSave={props.onSave} onCopy={props.onCopy} />
       </Section>
     </>
   );

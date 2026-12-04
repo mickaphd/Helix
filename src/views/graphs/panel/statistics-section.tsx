@@ -3,7 +3,7 @@
 // has nothing for this graph, and the section is left out.
 import * as React from "react";
 import { Button, Checkbox, Select, cn } from "../../../ui/controls";
-import { Row } from "../../../components/inspector";
+import { Row, Stepper } from "../../../components/inspector";
 import type {
   AnalysisPickerValue,
   AnalysisType,
@@ -11,10 +11,17 @@ import type {
   NonlinearRegressionParams,
 } from "../../../stats/types";
 import { analysisLabel } from "../../analyses";
-import type { GraphOptions, ProjectNode } from "../../../store/types";
+import { GRAPH_LIMITS, type GraphOptions, type ProjectNode } from "../../../store/types";
 import { andList, isSignificant, pStars } from "../../../lib/format";
 import { GRAPHS, variablePair } from "..";
-import { GROUPED_STARS, lettersFit, ranOn, starsFit, type SigComparison } from "../overlays/significance-overlay";
+import {
+  GROUPED_STARS,
+  labelSize,
+  lettersFit,
+  ranOn,
+  starsFit,
+  type SigComparison,
+} from "../overlays/significance-overlay";
 import { cutoffAsP, cutoffOfP } from "../types/volcano";
 import { Choice, NumRow, Toggle, type SetOptions } from "./panel-controls";
 import type { SectionContext } from "./panel-controls";
@@ -241,6 +248,22 @@ function SignificanceControls({
               onChange={(sigEnds) => set({ sigEnds })}
             />
           )}
+          <Stepper
+            label="Label size (px)"
+            help="The size of the stars, P values or letters."
+            value={options.sigSize ?? labelSize(options.fontSize, options.sigDisplay === "stars")}
+            {...GRAPH_LIMITS.sigSize}
+            step={1}
+            onChange={(sigSize) => set({ sigSize })}
+          />
+          <Stepper
+            label="Label gap (px)"
+            help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
+            value={options.sigGap}
+            {...GRAPH_LIMITS.sigGap}
+            step={1}
+            onChange={(sigGap) => set({ sigGap })}
+          />
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analysis…</p>
           ) : options.sigDisplay === "letters" ? (

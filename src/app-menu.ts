@@ -328,6 +328,19 @@ export function useAppMenu(doc: DocumentActions) {
         ],
       },
       {
+        text: "Figure",
+        items: [
+          {
+            text: "New Figure",
+            accelerator: "CmdOrCtrl+Alt+F",
+            action: () => latest.current.store.createFigure(),
+          },
+          sep,
+          duplicateItem("figure"),
+          deleteItem("figure"),
+        ],
+      },
+      {
         text: "View",
         items: [
           {

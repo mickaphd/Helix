@@ -1,8 +1,10 @@
 // Drawings picked, moved and resized by hand, with the pointer in hand: a press on a drawing
 // and a drag moves it at once; a click picks it (its outline and handles in the accent
-// color, over the plot); a drag of a handle resizes it; a double-click is for its words.
+// color, over the plot); a drag of a handle resizes it; a double-click is for its words; the
+// arrow keys move the one picked by a px (⇧: 10), quick presses one Undo step.
 // Plotly draws the drawing as it goes (`relayout`: the live preview), the graph keeps it on
 // release (one Undo step). Where a drawing lies, how it moves and resizes: drawings.ts.
+import { HandleDot, PickedBox } from "../../../ui/picked";
 import * as React from "react";
 import type { Drawing } from "../../../store/types";
 import { trackPointer } from "../../../ui/pointer";
@@ -39,6 +41,8 @@ interface Props {
   fontSize: number;
   /** Each text's size as Plotly last drew it, by its place in the list (`textSizes`). */
   sizes: Record<number, Size>;
+  /** A px of the screen, in px of the plot (the view's zoom): the outline keeps its size on screen. */
+  scale: number;
 }
 
 /** A text's width and height, in px. */
@@ -58,7 +62,18 @@ export function textSizes(el: PlotElement, drawings: Drawing[]): Record<number, 
 /** `press`: what a press on the plot does with the pointer in hand (true: it was a drawing's,
  *  so no point is picked); `overlay`: the picked drawing's outline and handles, to lie over
  *  the plot area. */
-export function useDrawingEdit({ el, drawings, chosen, setChosen, commit, editText, log, fontSize, sizes }: Props) {
+export function useDrawingEdit({
+  el,
+  drawings,
+  chosen,
+  setChosen,
+  commit,
+  editText,
+  log,
+  fontSize,
+  sizes,
+  scale,
+}: Props) {
   // The drawing as the drag has it so far (none outside a drag).
   const [draft, setDraft] = React.useState<{ k: number; d: Drawing } | null>(null);
 
@@ -119,16 +134,30 @@ export function useDrawingEdit({ el, drawings, chosen, setChosen, commit, editTe
     });
   };
 
+  /** Moves the drawing picked by `dx`, `dy` px of the graph (the arrow keys); false with none. */
+  const nudge = (dx: number, dy: number): boolean => {
+    if (!el || chosen === null || !drawings[chosen]) return false;
+    const by = moved(
+      drawings[chosen],
+      dx,
+      dy,
+      (x, y) => pixelOf(el, x, y),
+      (q) => valuesOf(el, q),
+    );
+    commit(drawings.map((d, i) => (i === chosen ? by : d)));
+    return true;
+  };
+
   const k = draft?.k ?? chosen;
   const d = draft?.d ?? (k === null ? undefined : drawings[k]);
-  const overlay = el && d && k !== null ? <Outline el={el} d={d} size={sizes[k]} /> : null;
-  return { press, overlay };
+  const overlay = el && d && k !== null ? <Outline el={el} d={d} size={sizes[k]} scale={scale} /> : null;
+  return { press, nudge, overlay };
 }
 
 /** The picked drawing's outline in the accent color, and its handles: a line's ends, a
  *  shape's corners; a text's box, at its place (`size`: as Plotly drew it). In px of the
  *  plot area. */
-function Outline({ el, d, size = [0, 0] }: { el: PlotElement; d: Drawing; size?: Size }) {
+function Outline({ el, d, size = [0, 0], scale }: { el: PlotElement; d: Drawing; size?: Size; scale: number }) {
   const handles = handlesOf(d).map((h) => pixelOf(el, d[h[0]]!, d[h[1]]!));
   const line = d.kind === "line" || d.kind === "arrow";
   let box: [number, number, number, number];
@@ -144,19 +173,9 @@ function Outline({ el, d, size = [0, 0] }: { el: PlotElement; d: Drawing; size?:
   const [x0, y0, x1, y1] = box;
   return (
     <g className="text-accent">
-      {!line && (
-        <rect
-          x={x0 - 3}
-          y={y0 - 3}
-          width={x1 - x0 + 6}
-          height={y1 - y0 + 6}
-          fill="none"
-          stroke="currentColor"
-          strokeDasharray="4 3"
-        />
-      )}
+      {!line && <PickedBox x0={x0} y0={y0} x1={x1} y1={y1} scale={scale} />}
       {handles.map((p, i) => (
-        <circle key={i} cx={p.x} cy={p.y} r={4.5} fill="white" stroke="currentColor" strokeWidth={1.5} />
+        <HandleDot key={i} x={p.x} y={p.y} scale={scale} />
       ))}
     </g>
   );

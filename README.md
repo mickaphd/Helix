@@ -144,9 +144,12 @@ How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
   regression lines with their confidence or prediction band and equation, any fitted curve with its best-fit
   values, Kaplan-Meier curves with their confidence band and the number at risk
 - **Draw on it:** lines, arrows, rectangles, ellipses and texts, placed at the axes' values so they stay put when
-  the graph is resized; move, resize and style them by hand
+  the graph is resized; move, resize and style them by hand, and find them all listed in the Format panel
 - **A right Y axis:** draw some data sets against a second Y axis, with its own scale and range, each axis in
   the color of the data set it reads
+- **Figures:** put graphs of the whole project together on an A4 or Letter page, move and resize them (they line
+  up by themselves), each always up to date with its graph, draw on the page (panel letters, arrows, boxes), and
+  export it as PDF, SVG, PNG, JPEG or TIFF
 
 <details>
 <summary><b>Style, layout and export</b></summary>
@@ -165,7 +168,7 @@ How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
   axis title closer or further, resize by dragging an axis or typing a size, set each axis's range and step
   (labels never overlap; a time course's rows on a true time axis), draw reference lines (a control's level, a
   threshold) with their text, white or transparent background
-- **Export** as PNG, JPG or TIFF at 150, 300 or 600 DPI, at their true printed size, or as SVG; or copy and
+- **Export** as PNG, JPG or TIFF at 150, 300 or 600 DPI, at their true printed size, or as SVG or PDF; or copy and
   paste into Keynote, PowerPoint or Word
 
 </details>
@@ -177,7 +180,7 @@ How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
 - Undo and redo everything, across the whole project
 - **Search the whole project (⌘F):** values, column and row names, the items' names and notes, graph titles and
   the texts drawn on them; a result opens where it is, the cell or drawing picked. Filters narrow it: `#t` tables,
-  `#a` analyses, `#g` graphs, `#n` notes, `#c` cells, `#red` and the other tags, typed or picked from its menu
+  `#a` analyses, `#g` graphs, `#f` figures, `#n` notes, `#c` cells, `#red` and the other tags, typed or picked from its menu
 - **Duplicate** a table alone, or with its analyses and graphs to run them again on new data; an analysis or a
   graph in its table
 - Several projects at once, each in its own window; the ones still open when you quit come back at the next launch

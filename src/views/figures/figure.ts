@@ -1,0 +1,144 @@
+// A figure's geometry, pure: its page, where its graphs stand, a graph placed on it, and
+// the magnets that line a moved graph up with the others and the page.
+import {
+  clamp,
+  DEFAULT_GRAPH_OPTIONS,
+  PAGES,
+  PANEL_WIDTH,
+  type Figure,
+  type PageSize,
+  type Panel,
+  type ProjectNode,
+} from "../../store/types";
+
+export type Rect = { x: number; y: number; width: number; height: number };
+
+// Regions whose paper is US Letter; the others' is A4.
+const LETTER_REGIONS = ["US", "CA", "MX", "PH", "CL", "CO", "VE", "GT", "CR", "PA", "DO", "PR", "SV", "NI", "BZ"];
+/** This Mac's paper, by its region. */
+export function defaultPage(language = navigator.language): PageSize {
+  const region = new Intl.Locale(language).maximize().region;
+  return region && LETTER_REGIONS.includes(region) ? "letter" : "a4";
+}
+
+export const newFigure = (): Figure => ({ page: defaultPage(), landscape: false, panels: [] });
+
+/** The page's size, turned for landscape. */
+export function pageOf({ page, landscape }: Figure) {
+  const { width, height } = PAGES[page] ?? PAGES.a4;
+  return landscape ? { width: height, height: width } : { width, height };
+}
+
+/** A graph's own size (what it exports at). */
+export function graphSize(graph: ProjectNode | undefined) {
+  const o = { ...DEFAULT_GRAPH_OPTIONS, ...graph?.graphOptions };
+  return { width: o.width, height: o.height };
+}
+
+/** Where a placed graph stands on the page: its height keeps the graph's proportions. */
+export function rectOf(panel: Panel, graph: ProjectNode | undefined): Rect {
+  const own = graphSize(graph);
+  return { x: panel.x, y: panel.y, width: panel.width, height: (panel.width * own.height) / own.width };
+}
+
+/** Graph `graph` placed with its center at `at`, within the page: at its own size, or half
+ *  the page's width inside its margins (two columns) if that is smaller. */
+export function placedAt(graph: ProjectNode, at: { x: number; y: number }, figure: Figure): Panel {
+  const own = graphSize(graph);
+  const page = pageOf(figure);
+  const width = Math.round(clamp(Math.min(own.width, (page.width - 2 * MARGIN) / 2), PANEL_WIDTH));
+  const height = (width * own.height) / own.width;
+  const x = clamp(at.x - width / 2, { min: 0, max: Math.max(0, page.width - width) });
+  const y = clamp(at.y - height / 2, { min: 0, max: Math.max(0, page.height - height) });
+  return { graph: graph.id, x: Math.round(x), y: Math.round(y), width };
+}
+const MARGIN = 40;
+
+/** How near (px of the page) an edge or center comes before it is drawn to another. */
+export const MAGNET = 5;
+
+type Lines = { x: number[]; y: number[] };
+/** The lines a graph is drawn to: the page's edges and center, the others' edges and centers. */
+const linesOf = (others: Rect[], page: { width: number; height: number }): Lines => ({
+  x: [0, page.width / 2, page.width, ...others.flatMap((o) => [o.x, o.x + o.width / 2, o.x + o.width])],
+  y: [0, page.height / 2, page.height, ...others.flatMap((o) => [o.y, o.y + o.height / 2, o.y + o.height])],
+});
+
+/** The line nearest one of `at` within `reach`, and how far to it. */
+function nearest(at: number[], lines: number[], reach: number) {
+  let best: { by: number; line: number } | undefined;
+  for (const own of at)
+    for (const line of lines) {
+      const by = line - own;
+      if (Math.abs(by) <= reach && (!best || Math.abs(by) < Math.abs(best.by))) best = { by, line };
+    }
+  return best;
+}
+
+/** What surrounds `rects`. */
+export function around(rects: Rect[]): Rect {
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const width = Math.max(...rects.map((r) => r.x + r.width)) - x;
+  const height = Math.max(...rects.map((r) => r.y + r.height)) - y;
+  return { x, y, width, height };
+}
+
+/** Graphs moved to `rect` (what surrounds them), its edges or center drawn to the nearest
+ *  line of the others or the page within `reach` px, in each direction; `guides`: the lines
+ *  it lines up on. */
+export function snapped(rect: Rect, others: Rect[], page: { width: number; height: number }, reach: number) {
+  const lines = linesOf(others, page);
+  const x = nearest([rect.x, rect.x + rect.width / 2, rect.x + rect.width], lines.x, reach);
+  const y = nearest([rect.y, rect.y + rect.height / 2, rect.y + rect.height], lines.y, reach);
+  return { x: rect.x + (x?.by ?? 0), y: rect.y + (y?.by ?? 0), guides: { x: x?.line, y: y?.line } };
+}
+
+/** Graphs (what surrounds them: `rect`) resized by dragging its corner `corner` (−1 or 1
+ *  each way) `dx` px across, their proportions kept, the opposite corner still, its width
+ *  within `limits`; the corner's nearer edge drawn to a line of the others or the page
+ *  within `reach`. */
+export function resized(
+  rect: Rect,
+  corner: { x: -1 | 1; y: -1 | 1 },
+  dx: number,
+  others: Rect[],
+  page: { width: number; height: number },
+  reach: number,
+  limits: { min: number; max: number },
+) {
+  const ratio = rect.height / rect.width;
+  const sized = (width: number): Rect => {
+    const w = clamp(width, limits);
+    return {
+      x: corner.x < 0 ? rect.x + rect.width - w : rect.x,
+      y: corner.y < 0 ? rect.y + rect.height - w * ratio : rect.y,
+      width: w,
+      height: w * ratio,
+    };
+  };
+  const free = sized(rect.width + corner.x * dx);
+  const lines = linesOf(others, page);
+  const x = nearest([corner.x < 0 ? free.x : free.x + free.width], lines.x, reach);
+  const y = nearest([corner.y < 0 ? free.y : free.y + free.height], lines.y, reach);
+  if (x && (!y || Math.abs(x.by) <= Math.abs(y.by)))
+    return { rect: sized(free.width + corner.x * x.by), guides: { x: x.line } };
+  if (y) return { rect: sized(free.width + (corner.y * y.by) / ratio), guides: { y: y.line } };
+  return { rect: free, guides: {} };
+}
+
+/** Graphs `rects` (keyed by their place) as `from`, what surrounds them, became `to`: each
+ *  moved and scaled with it. */
+export function fitted(rects: Record<number, Rect>, from: Rect, to: Rect): Record<number, Rect> {
+  const f = to.width / from.width;
+  return Object.fromEntries(
+    Object.entries(rects).map(([k, r]) => [
+      k,
+      { x: to.x + (r.x - from.x) * f, y: to.y + (r.y - from.y) * f, width: r.width * f, height: r.height * f },
+    ]),
+  );
+}
+
+/** Whether two rects overlap. */
+export const meets = (a: Rect, b: Rect) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;

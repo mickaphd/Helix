@@ -30,7 +30,7 @@ it: your data are never locked into Helix.
   "savedAt": "2026-09-24T12:00:00.000Z",
   "project": {
     "nodes": { "<id>": { … }, … },
-    "rootOrder": ["<table id>", …],
+    "rootOrder": ["<table or figure id>", …],
     "childOrder": { "<table id>": ["<analysis or graph id>", …] },
     "activeNodeId": "<id>"
   }
@@ -39,14 +39,14 @@ it: your data are never locked into Helix.
 
 - `app` is always `"helix"`. `schemaVersion` and `savedAt` are informative.
 - `nodes` holds every item, keyed by its `id`.
-- `rootOrder` lists the data tables in sidebar order; `childOrder` the analyses and
+- `rootOrder` lists the data tables and figures in sidebar order; `childOrder` the analyses and
   graphs of each table. Items missing from these lists are shown after the others.
 - `activeNodeId` is the item shown when the file opens.
 
 ## Items
 
-Every item has `id`, `type` (`"table"`, `"analysis"` or `"graph"`), `name`, and
-`parentId`: `null` for a table, the table's id for an analysis or a graph. Any item may
+Every item has `id`, `type` (`"table"`, `"analysis"`, `"graph"` or `"figure"`), `name`, and
+`parentId`: `null` for a table or a figure, the table's id for an analysis or a graph. Any item may
 have `notes` (Helix 1.1.0 and later): the user's note on it, as plain text; none when empty;
 and `tags` (Helix 1.1.0 and later): the Finder's tag colors it bears, among `"red"`,
 `"orange"`, `"yellow"`, `"green"`, `"blue"`, `"purple"` and `"gray"`, in that order.
@@ -201,6 +201,9 @@ A graph's colors and style are its own:
   each sits in its usual place.
 - `sigEnds` (Helix 1.1.2 and later): `false` draws a significance bracket's bar alone, without
   its ends turned down to its two groups.
+- `sigSize` and `sigGap` (Helix 1.1.4 and later): the size of a graph's stars, P values or
+  letters, in px (8 to 48; none: from the graph's text size), and how far above their bracket
+  (or their group) they stand, in px (−40 to 30; 0 by default).
 - `sigShifts` (Helix 1.1.2 and later): significance brackets moved by hand, up or down, by
   comparison (its two data sets' names joined by a NUL character, `"Control\u0000High"`):
   how far, in the brackets' own steps (1 is the gap Helix leaves under the lowest one), so a
@@ -217,15 +220,18 @@ A graph's colors and style are its own:
   `"top-left"`, `"bottom-right"` or `"bottom-left"`: above or below a horizontal line, at
   its right or left end; at the top or bottom of a vertical one, right or left of it). A
   line without a number is left out.
-- `drawings` (Helix 1.1.2 and later): what was drawn by hand on the plot, 200 at most, each
+- `drawings` (Helix 1.1.2 and later): what was drawn by hand on the plot, 200 at most, in the order drawn (the last over
+  the others), each
   with its `kind` (`"line"`, `"arrow"`, `"rect"`, `"ellipse"` or `"text"`) and its place at
   values of the axes (a value on a log axis, never its log): `x0`, `y0`, and `x1`, `y1` for
   a line's ends (an arrow's head at `x1`, `y1`) or a rectangle's or ellipse's opposite
-  corners. Its line: `color` (none: the axes' ink), `width` (0.5 to 6 pixels), `dash` (as a
+  corners. Its line: `color` (none: the axes' ink), `width` (0.5 to 6 pixels; from 0, no outline, for a rectangle or an ellipse), `dash` (as a
   series' `dash`; an arrow is always drawn solid); its fill: `fill` (none: none) and
   `opacity` (0 to 1); its `text` (along a line, inside a shape, or the text drawn),
-  `fontSize` (8 to 28, none: the graph's) and `textColor` (none: its line's). A drawing of an unknown kind, or without a place, is left
-  out alone.
+  `fontSize` (8 to 72, before Helix 1.1.4 28; none: the graph's) and `textColor` (none: its
+  line's); `behind` (Helix 1.1.4, `true` or absent): a line, rectangle or ellipse drawn
+  under the graph's data. A drawing of an unknown kind, or without a place, is left out
+  alone.
 - `xTitleGap`, `yTitleGap`: the space in pixels between each axis title and its tick
   labels, 0 to 40.
 - `xScale`, `yScale` (Helix 1.0.9 and later): `"linear"`, `"log10"` or `"log2"`, each axis's
@@ -268,3 +274,28 @@ palette, its table's `seriesColors`, its old `heatmapColorScale` or
 `volcanoColorUp` / `volcanoColorDown` / `volcanoPointSize`, fills at 0.5 (a pie's at 1,
 a volcano's points at 0.75), its type's point size and outline, and bars side by side
 (`barGap` 0), so it looks as it did.
+
+### Figure
+
+Helix 1.1.4 and later. A page holding graphs of the project, each drawn as the graph
+itself is; Helix before 1.1.4 leaves a figure out.
+
+```json
+{
+  "id": "figure_r7s8", "type": "figure", "name": "Figure 1", "parentId": null,
+  "figure": {
+    "page": "a4", "landscape": false,
+    "panels": [{ "graph": "graph_p5q6", "x": 40, "y": 40, "width": 357 }],
+    "drawings": [{ "kind": "text", "x0": 30, "y0": 30, "text": "A", "fontSize": 20 }]
+  }
+}
+```
+
+- `page`: `"a4"` (794 × 1123 px) or `"letter"` (816 × 1056 px), px at 96 per inch;
+  `landscape` turns it.
+- `panels`: the graphs placed on it, the first under the others: `graph`, a graph's id; its
+  top left corner (`x`, `y`) and `width` on the page, px (40 to 2000). Its height keeps the
+  graph's own proportions. A graph may be placed several times; a panel of a graph the file
+  doesn't have is left out.
+- `drawings` (optional): what was drawn by hand on the page (panel letters, arrows…), as a
+  graph's `drawings`, at px of the page (y down), over the graphs.

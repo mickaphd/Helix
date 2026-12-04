@@ -109,6 +109,24 @@ function Notes({ node }: { node: ProjectNode }) {
   );
 }
 
+/** How the sections of a panel (`all`, in their order) fold: each by its title, every one
+ *  with ⌥; open or not as this Mac last had them, for every graph and figure. */
+export function useFold(all: readonly string[]) {
+  const { openSections: open, setOpenSections } = useLayout();
+  return (title: string) => ({
+    collapsed: !open.has(title),
+    onToggle: (every: boolean) => {
+      const opening = !open.has(title);
+      const next = new Set(open);
+      for (const t of every ? all : [title]) {
+        if (opening) next.add(t);
+        else next.delete(t);
+      }
+      setOpenSections(next);
+    },
+  });
+}
+
 /** A titled inspector group with a hairline divider. With `onToggle`, clicking
  *  the title collapses or expands it (`all`: with ⌥, its siblings too). */
 export function Section({
@@ -215,5 +233,35 @@ export function Stepper({
         </Button>
       </div>
     </div>
+  );
+}
+
+/** A row of a section's list (a graph's drawings, a figure's graphs): its icon, its name and
+ *  what follows (`after`), in the accent color when picked. A click picks it. */
+export function ItemRow({
+  icon,
+  name,
+  after,
+  picked,
+  ...props
+}: {
+  icon: React.ReactNode;
+  name: string;
+  after?: React.ReactNode;
+  picked: boolean;
+} & Pick<React.ComponentProps<"button">, "onClick" | "onDoubleClick" | "onContextMenu">) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-regular [&>svg]:size-4 [&>svg]:shrink-0",
+        picked ? "bg-accent text-white" : "hover:bg-control [&>svg]:text-secondary",
+      )}
+      {...props}
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      {after}
+    </button>
   );
 }

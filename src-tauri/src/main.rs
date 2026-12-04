@@ -1,9 +1,10 @@
 // Helix's native shell: the project windows showing the web app (src/), a hidden
 // window running R (src/engine.ts), and the few things a web page can't do on its
 // own. See src/native.ts for the other side. One module per part: the project windows
-// and quitting (projects), files, macOS's own features (macos), updates, the R engine.
+// and quitting (projects), files, macOS's own features (macos), PDFs, updates, the R engine.
 mod files;
 mod macos;
+mod pdf;
 mod projects;
 mod r_engine;
 mod updates;
@@ -47,6 +48,7 @@ fn main() {
             macos::clipboard_text,
             macos::open_link,
             macos::set_spinner,
+            pdf::pdf_of,
             updates::first_launch_check,
             updates::check_update,
             updates::install_update,

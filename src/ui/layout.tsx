@@ -166,6 +166,7 @@ export function SidebarItem({
             onToggle?.(e.altKey);
           }}
           onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
           className={cn("text-secondary", selected && "group-focus:text-white", !hasChildren && "invisible")}
         >
           <CaretRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />

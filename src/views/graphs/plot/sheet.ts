@@ -8,8 +8,8 @@ import { setTitleGap } from "./plotly";
 
 export type Size = { width: number; height: number };
 
-// The view's zoom, 25 % to 400 %.
-const ZOOM = { min: 0.25, max: 4 };
+// The view's zoom, 25 % to 800 % (a figure's graphs lie small on their page).
+const ZOOM = { min: 0.25, max: 8 };
 
 /** The view's zoom over `canvas` (the scrolling desk) and `sheet`: Ctrl+scroll or a pinch
  *  zooms round the pointer, the spot of the sheet under it staying there, the view

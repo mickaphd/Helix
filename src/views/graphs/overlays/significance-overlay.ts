@@ -141,6 +141,14 @@ const segment = (name: string, x0: number, x1: number, y0: number, y1: number) =
  *  aren't both drawn, or with no P value, are skipped. On a log Y axis the spacing is
  *  reckoned in log10, so it looks the same at any height: shapes take values, texts the
  *  log10 of them (`onAxis`). */
+/** How a comparison's label is drawn: its size as chosen, else from the graph's text; how far
+ *  above where it stands, in px (`yshift`: the same on any scale). */
+type Label = { size?: number; gap: number; fontSize: number };
+
+/** The size of a comparison's label until one is chosen, following the graph's text (Text ▸
+ *  Size): its letters or P value a point above it, its stars, small glyphs, 1.8 times it. */
+export const labelSize = (fontSize: number, stars: boolean) => (stars ? Math.round(fontSize * 1.8) : fontSize + 1);
+
 function significanceOverlay(
   spots: Spot[],
   comparisons: (SigComparison & { ends: [string, string] })[],
@@ -148,6 +156,7 @@ function significanceOverlay(
   ends: boolean,
   scale: GraphOptions["yScale"],
   local: boolean,
+  label: Label,
   shifts: GraphOptions["sigShifts"] = {},
 ): { shapes: unknown[]; annotations: unknown[]; top: number } {
   const { log, lift, tops, maxTop, floor, value } = heights(spots, scale);
@@ -205,13 +214,14 @@ function significanceOverlay(
       xref: "x",
       yref: "y",
       x: (c.lo + c.hi) / 2,
-      // Stars are drawn larger to match the P-value text and sit snug on the
+      // Stars, small glyphs, are drawn larger than the graph's text and sit snug on the
       // bracket; the P-value label keeps a hair of breathing room.
       y: yL + unit * (stars ? 0.02 : 0.08),
       text: stars ? pStars(c.p) : pText(c.p),
       showarrow: false,
       yanchor: "bottom",
-      font: { color: INK, size: stars ? 19 : 14 },
+      yshift: label.gap,
+      font: { color: INK, size: label.size ?? labelSize(label.fontSize, stars) },
     });
     top = Math.max(top, yL + unit * 1.6); // headroom for the bracket + its label
   }
@@ -274,6 +284,7 @@ function lettersOverlay(
   spots: Spot[],
   comparisons: SigComparison[],
   scale: GraphOptions["yScale"],
+  label: Label,
 ): { shapes: unknown[]; annotations: unknown[]; top: number } {
   const { log, lift, maxTop, floor, value } = heights(spots, scale);
   const unit = log ? Math.max((maxTop - floor) * 0.08, 0.1) : Math.max((maxTop - floor) * 0.08, 0.5);
@@ -297,7 +308,8 @@ function lettersOverlay(
           text,
           showarrow: false,
           yanchor: "bottom",
-          font: { color: INK, size: 14 },
+          yshift: label.gap,
+          font: { color: INK, size: label.size ?? labelSize(label.fontSize, false) },
         });
         top = Math.max(top, y + unit);
       }
@@ -350,6 +362,7 @@ export function addSignificance(
   titles?: (string | null)[],
 ) {
   const letters = options.sigDisplay === "letters";
+  const label = { size: options.sigSize, gap: options.sigGap, fontSize: options.fontSize };
   const selected = letters ? comparisons : comparisons.filter((c) => (options.sigPairs ?? []).includes(c.key));
   if (!selected.length) return;
   const grouped = GROUPED_STARS.has(graphType);
@@ -363,7 +376,7 @@ export function addSignificance(
         mid: middle[i] ?? 0,
       }));
   const overlay = letters
-    ? lettersOverlay(spots, selected, options.yScale)
+    ? lettersOverlay(spots, selected, options.yScale, label)
     : significanceOverlay(
         spots,
         selected.map((c) => ({ ...c, ends: endsOf(c) })),
@@ -371,6 +384,7 @@ export function addSignificance(
         options.sigEnds,
         options.yScale,
         grouped,
+        label,
         options.sigShifts,
       );
   addToLayout(fig, overlay);

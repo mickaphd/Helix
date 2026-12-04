@@ -1,10 +1,11 @@
-// The sidebar: the project's tables, each with its analyses and graphs, as the Finder lists
-// files: picked, renamed in place, folded, tagged, reordered by dragging, and the keyboard's
-// once clicked (↑↓, ←→, Return).
+// The sidebar: the project's tables, each with its analyses and graphs, then its figures, as
+// the Finder lists files: picked, renamed in place, folded, tagged, reordered by dragging, and
+// the keyboard's once clicked (↑↓, ←→, Return; a double-click renames too). A graph dragged out onto a figure's page is
+// placed there (`DROP_NODE`).
 import * as React from "react";
-import { PlusCircleIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
+import { PlusIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
 import { IconButton } from "../ui/controls";
-import { NODE_ICONS, ProjectSearch } from "./project-search";
+import { NodeIcon, ProjectSearch } from "./project-search";
 import { trackPointer } from "../ui/pointer";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
@@ -15,9 +16,13 @@ import { colorDot } from "../views/graphs/panel/style-menus";
 import { titleCase } from "../lib/format";
 import { clampWidth, SIDEBAR_WIDTH, useLayout } from "../store/use-layout";
 
-/** What's currently being dragged. Tables reorder among tables; children reorder
- *  only among siblings of the same table (never across tables, never into a table). */
-type DragInfo = { kind: "table" | "child"; id: string; parentId: string | null };
+/** What's currently being dragged. Tables reorder among tables, figures among figures;
+ *  children only among siblings of the same table (never across tables, never into a table). */
+type DragInfo = { kind: "table" | "figure" | "child"; id: string; parentId: string | null };
+
+/** What a view that takes an item dropped on it (`data-drop`) is sent: the item and where. */
+export const DROP_NODE = "dropnode";
+export type DroppedNode = CustomEvent<{ id: string; x: number; y: number }>;
 type DropTarget = { id: string; position: "before" | "after" };
 type RowDnd = { id: string; onPointerDown: (e: React.PointerEvent) => void };
 
@@ -44,7 +49,7 @@ const rowDomId = (kind: DragInfo["kind"], id: string, parentId: string | null) =
   `sidebar-row:${kind}:${parentId ?? ""}:${id}`;
 
 function parseRowDomId(domId: string): DragInfo | null {
-  const m = domId.match(/^sidebar-row:(table|child):([^:]*):(.+)$/);
+  const m = domId.match(/^sidebar-row:(table|figure|child):([^:]*):(.+)$/);
   return m ? { kind: m[1] as DragInfo["kind"], parentId: m[2] || null, id: m[3] } : null;
 }
 
@@ -66,7 +71,7 @@ export function SidebarToggle({ className }: { className?: string }) {
 
 export function ProjectSidebar() {
   // The outline, not the whole project: editing a table or a graph doesn't redraw the sidebar.
-  const { tables, activeNodeId } = useOutline();
+  const { tables, figures, activeNodeId } = useOutline();
   const {
     get,
     setActiveNode,
@@ -74,6 +79,7 @@ export function ProjectSidebar() {
     removeNode,
     duplicateNode,
     openSelector,
+    createFigure,
     reorderTables,
     reorderChildren,
     setTags,
@@ -82,6 +88,8 @@ export function ProjectSidebar() {
 
   const dragInfo = React.useRef<DragInfo | null>(null);
   const dropTargetRef = React.useRef<DropTarget | null>(null);
+  // A graph held over a view that takes it, and where.
+  const dropZone = React.useRef<{ el: Element; x: number; y: number } | null>(null);
   const [dropTarget, setDropTarget] = React.useState<DropTarget | null>(null);
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   // Removes the drag's window listeners; set only while dragging.
@@ -91,7 +99,7 @@ export function ProjectSidebar() {
   React.useEffect(() => () => cleanupRef.current?.(), []);
 
   const allowed = (src: DragInfo, kind: DragInfo["kind"], parentId: string | null) =>
-    kind === "table" ? src.kind === "table" : src.kind === "child" && src.parentId === parentId;
+    src.kind === kind && src.parentId === parentId;
 
   const setTarget = (next: DropTarget | null) => {
     dropTargetRef.current = next;
@@ -102,6 +110,7 @@ export function ProjectSidebar() {
     cleanupRef.current?.();
     cleanupRef.current = null;
     dragInfo.current = null;
+    dropZone.current = null;
     setTarget(null);
     setDraggingId(null);
     document.body.style.cursor = "";
@@ -110,9 +119,11 @@ export function ProjectSidebar() {
   const onPointerMove = (e: PointerEvent) => {
     const src = dragInfo.current;
     if (!src) return;
-    const row = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest(
-      "[id^='sidebar-row:']",
-    );
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const zone = get().nodes[src.id]?.type === "graph" ? under?.closest("[data-drop]") : null;
+    dropZone.current = zone ? { el: zone, x: e.clientX, y: e.clientY } : null;
+    document.body.style.cursor = zone ? "copy" : "grabbing";
+    const row = under?.closest("[id^='sidebar-row:']");
     const target = row ? parseRowDomId(row.id) : null;
     if (!row || !target || target.id === src.id || !allowed(src, target.kind, target.parentId)) {
       setTarget(null);
@@ -126,10 +137,13 @@ export function ProjectSidebar() {
   const onPointerUp = () => {
     const src = dragInfo.current;
     const target = dropTargetRef.current;
-    if (src && target) {
+    const zone = dropZone.current;
+    if (src && zone)
+      zone.el.dispatchEvent(new CustomEvent(DROP_NODE, { detail: { id: src.id, x: zone.x, y: zone.y } }));
+    else if (src && target) {
       // The drag's window listeners outlive renders: they read the project as it is now.
       const { rootOrder, childOrder } = get();
-      if (src.kind === "table") reorderTables(move(rootOrder, src.id, target.id, target.position));
+      if (src.kind !== "child") reorderTables(move(rootOrder, src.id, target.id, target.position));
       else if (src.parentId)
         reorderChildren(src.parentId, move(childOrder[src.parentId] ?? [], src.id, target.id, target.position));
     }
@@ -153,6 +167,8 @@ export function ProjectSidebar() {
   // The table, analysis or graph whose name is edited in place; the sidebar keeps the
   // keyboard after.
   const [renaming, setRenaming] = React.useState<string | null>(null);
+  // A double-click renames, once its clicks have given the keyboard back to the list (`select`).
+  const renameAfterClick = (id: string) => setTimeout(() => setRenaming(id));
   const rename = (node: OutlineNode, name: string) => {
     if (name.trim() && name.trim() !== node.name) renameNode(node.id, name.trim());
     setRenaming(null);
@@ -186,14 +202,18 @@ export function ProjectSidebar() {
     setTimeout(() => listRef.current?.focus()); // after the view shows
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const node = tables.flatMap((t) => [t, ...t.children]).find((n) => n.id === activeNodeId);
+    const node = [...tables.flatMap((t) => [t, ...t.children]), ...figures].find((n) => n.id === activeNodeId);
     if (!node || e.metaKey || e.altKey || e.ctrlKey) return;
-    const rows = tables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]);
+    const rows = [
+      ...tables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]),
+      ...figures.map((f) => f.id),
+    ];
     const i = rows.indexOf(node.id);
+    const table = node.type === "table";
     if (e.key === "ArrowDown") select(rows[Math.min(rows.length - 1, i + 1)]);
     else if (e.key === "ArrowUp") select(rows[Math.max(0, i - 1)]);
-    else if (e.key === "ArrowLeft") node.parentId ? select(node.parentId) : setOpen(node.id, false);
-    else if (e.key === "ArrowRight") setOpen(node.id, true);
+    else if (e.key === "ArrowLeft") node.parentId ? select(node.parentId) : table && setOpen(node.id, false);
+    else if (e.key === "ArrowRight") table && setOpen(node.id, true);
     else if (e.key === "Enter") setRenaming(node.id);
     else return;
     e.preventDefault();
@@ -238,13 +258,14 @@ export function ProjectSidebar() {
       },
     ]);
 
-  const childMenu = (child: OutlineNode) =>
+  // An analysis's, a graph's or a figure's.
+  const itemMenu = (item: OutlineNode) =>
     void popupMenu([
-      { text: "Rename", action: () => setRenaming(child.id) },
-      tagsMenu(child),
-      { text: "Duplicate", action: () => duplicateNode(child.id) },
+      { text: "Rename", action: () => setRenaming(item.id) },
+      tagsMenu(item),
+      { text: "Duplicate", action: () => duplicateNode(item.id) },
       { item: "Separator" },
-      { text: `Delete ${NODE_NAMES[child.type]}…`, action: () => removeWithConfirm(child, removeNode) },
+      { text: `Delete ${NODE_NAMES[item.type]}…`, action: () => removeWithConfirm(item, removeNode) },
     ]);
 
   return (
@@ -257,9 +278,24 @@ export function ProjectSidebar() {
       header={<SidebarToggle />}
       scrolls={false}
       footer={
-        <IconButton aria-label="New Table…" onClick={() => openSelector({ kind: "new-table" })}>
-          <PlusCircleIcon />
-        </IconButton>
+        <>
+          {/* What can be made, in a native menu (as the Table and Figure menus say them). */}
+          <IconButton
+            aria-label="New Table or Figure"
+            onClick={() =>
+              void popupMenu([
+                {
+                  text: "New Table…",
+                  accelerator: "CmdOrCtrl+Alt+T",
+                  action: () => openSelector({ kind: "new-table" }),
+                },
+                { text: "New Figure", accelerator: "CmdOrCtrl+Alt+F", action: createFigure },
+              ])
+            }
+          >
+            <PlusIcon />
+          </IconButton>
+        </>
       }
     >
       <ProjectSearch done={() => listRef.current?.focus()}>
@@ -271,10 +307,11 @@ export function ProjectSidebar() {
           className="group px-2 pb-2 outline-none"
           onKeyDown={onKeyDown}
         >
+          <SectionTitle>Tables</SectionTitle>
           {tables.map((table) => (
             <SidebarItem
               key={table.id}
-              icon={NODE_ICONS.table}
+              icon={<NodeIcon type="table" />}
               tags={table.tags?.map((c) => TAG_COLORS[c])}
               title={table.name}
               selected={activeNodeId === table.id}
@@ -283,6 +320,7 @@ export function ProjectSidebar() {
               open={!collapsed.has(table.id)}
               onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
               onClick={() => select(table.id)}
+              onDoubleClick={() => renameAfterClick(table.id)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 tableMenu(table);
@@ -293,16 +331,17 @@ export function ProjectSidebar() {
               {table.children.map((child) => (
                 <SidebarItem
                   key={child.id}
-                  icon={NODE_ICONS[child.type]}
+                  icon={<NodeIcon type={child.type} glyph={child.glyph} />}
                   tags={child.tags?.map((c) => TAG_COLORS[c])}
                   title={child.name}
                   selected={activeNodeId === child.id}
                   renaming={renaming === child.id}
                   onRename={(name) => rename(child, name)}
                   onClick={() => select(child.id)}
+                  onDoubleClick={() => renameAfterClick(child.id)}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    childMenu(child);
+                    itemMenu(child);
                   }}
                   className={rowClass(child.id)}
                   {...rowDnd("child", child.id, table.id)}
@@ -310,8 +349,33 @@ export function ProjectSidebar() {
               ))}
             </SidebarItem>
           ))}
+          {figures.length > 0 && <SectionTitle>Figures</SectionTitle>}
+          {figures.map((figure) => (
+            <SidebarItem
+              key={figure.id}
+              icon={<NodeIcon type="figure" />}
+              tags={figure.tags?.map((c) => TAG_COLORS[c])}
+              title={figure.name}
+              selected={activeNodeId === figure.id}
+              renaming={renaming === figure.id}
+              onRename={(name) => rename(figure, name)}
+              onClick={() => select(figure.id)}
+              onDoubleClick={() => renameAfterClick(figure.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                itemMenu(figure);
+              }}
+              className={rowClass(figure.id)}
+              {...rowDnd("figure", figure.id, null)}
+            />
+          ))}
         </div>
       </ProjectSearch>
     </SidePanel>
   );
+}
+
+/** A heading of the sidebar's list, as the Finder's (Favorites, Locations). */
+function SectionTitle({ children }: { children: string }) {
+  return <div className="px-2 pt-3 pb-1 text-small-strong text-secondary select-none">{children}</div>;
 }

@@ -360,6 +360,8 @@ check("a file's choices and numbers stay within what Helix offers", () => {
     fontSize: 100,
     volcanoLabelCount: -5,
     barGap: 0.9,
+    sigSize: 500,
+    sigGap: -99,
     points: { "A#0": { size: 500, fill: 3, outline: 99 } },
   });
   nodes.a3 = {
@@ -377,8 +379,8 @@ check("a file's choices and numbers stay within what Helix offers", () => {
     [d.lineDash, d.pointShape, "above", d.background],
   );
   deepStrictEqual(
-    [o.pointSize, o.fill, o.outline, o.lineWidth, o.fontSize, o.volcanoLabelCount, o.barGap],
-    [20, 1, 0, 0.5, 28, 0, 0.5],
+    [o.pointSize, o.fill, o.outline, o.lineWidth, o.fontSize, o.volcanoLabelCount, o.barGap, o.sigSize, o.sigGap],
+    [20, 1, 0, 0.5, 28, 0, 0.5, 48, -40],
   );
   deepStrictEqual(o.points?.["A#0"], { size: 20, fill: 1, outline: 6 });
   deepStrictEqual(project.nodes.a3.analysisParams, { q: 50, model: "line", method: "pearson" });

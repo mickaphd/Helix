@@ -25,6 +25,7 @@ import {
 import {
   choosableSets,
   GRAPHS,
+  graphGlyph,
   graphSeries,
   newGraphOptions,
   plotColumns,
@@ -43,7 +44,8 @@ import { refLineParts, titleOf, withTitle } from "../../src/views/graphs/plot/la
 import { paintOf, visibleOutline } from "../../src/views/graphs/plot/paint";
 import { pointsOverAxes, sideBySide, withCaps } from "../../src/views/graphs/plot/traces";
 import { drawnStyle, pointLabels } from "../../src/views/graphs/plot/selection";
-import { examplesFor, matched, type Matched } from "../../src/views/graphs/panel/match-graph";
+import { matched, type Matched } from "../../src/views/graphs/panel/match-graph";
+import { graphsByTable } from "../../src/views/graphs/graph-menu";
 import type { OutlineNode } from "../../src/store/use-project-store";
 import { check, read, table, figureOf, fileOf, twoColumns, genes, grouped, treatments, volcanoOptions } from "./shared";
 
@@ -307,6 +309,21 @@ check("letters: groups sharing one don't differ, “a” the highest, and only w
       [0, "b"],
     ],
   );
+  // Labels follow the graph's text size: letters and P values a point above it, stars 1.8 times it.
+  // Until a size is chosen (sigSize), then that size; raised by sigGap px.
+  const labels = (sigDisplay: GraphOptions["sigDisplay"], fontSize: number, more: Partial<GraphOptions> = {}) => {
+    const f: GraphFigure = { data: [], layout: {} };
+    const options = { ...newGraphOptions("individual"), sigDisplay, fontSize, sigPairs: [pairKey("A", "C")], ...more };
+    addSignificance(f, readTable(treatments(["A", "B", "C"])).columns, "individual", options, [pair("A", "C", 0.01)]);
+    return f.layout.annotations as { font: { size: number }; yshift: number }[];
+  };
+  const sizes = (...args: Parameters<typeof labels>) => labels(...args).map((a) => a.font.size);
+  deepStrictEqual(
+    [sizes("stars", 13), sizes("stars", 20), sizes("pvalue", 20), sizes("letters", 20)[0]],
+    [[23], [36], [21], 21],
+  );
+  deepStrictEqual([sizes("stars", 13, { sigSize: 30 }), sizes("letters", 13, { sigSize: 30 })[0]], [[30], 30]);
+  deepStrictEqual([labels("stars", 13)[0].yshift, labels("pvalue", 13, { sigGap: -4 })[0].yshift], [0, -4]);
 });
 
 check("100 % stacked bars: each row's segments make 100", () => {
@@ -498,7 +515,7 @@ check("Match Another Graph… takes only what is ticked, series in order", () =>
     g2: { ...child("g2"), graphType: "mean-error" },
     g3: { ...child("g3"), graphType: "sankey" as GraphType }, // from a newer Helix
   } as Record<string, ProjectNode>;
-  deepStrictEqual(examplesFor("g1", tables, nodes), [{ table: "T", graphs: [child("g2")] }]);
+  deepStrictEqual(graphsByTable(tables, nodes, "g1"), [{ table: "T", graphs: [child("g2")] }]);
 });
 
 check("a column graph's bars stand at their column, even with one-way error bars", () => {
@@ -850,4 +867,16 @@ check("a fit's line and band take Style's Fit settings, else their data set's co
   deepStrictEqual(plain.fit("A", 0, "dash"), { color: plain.color("A", 0), width: 1.5, dash: "dash" });
   deepStrictEqual(own.fit("A", 0, "dash"), { color: "#ff0000", width: 3, dash: "dot" });
   strictEqual(own.band("A", 0), "rgba(255,0,0,0.2)");
+});
+
+check("the sidebar's icon of a graph says what it draws", () => {
+  strictEqual(graphGlyph("individual", {}), "points");
+  strictEqual(graphGlyph("individual", { bars: true }), "bars");
+  strictEqual(graphGlyph("mean-error", { shape: "line" }), "lines");
+  strictEqual(graphGlyph("xy-scatter", { xyStyle: "points+line" }), "lines");
+  strictEqual(graphGlyph("xy-scatter", {}), "points");
+  strictEqual(graphGlyph("grouped-hbars"), "hbars");
+  strictEqual(graphGlyph("box-violin"), "box");
+  strictEqual(graphGlyph("heatmap"), "cells");
+  for (const type of Object.keys(GRAPHS) as GraphType[]) ok(graphGlyph(type, newGraphOptions(type)), type);
 });

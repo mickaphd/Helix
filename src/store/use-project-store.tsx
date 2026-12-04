@@ -1,4 +1,4 @@
-// The project in a window: its tables, analyses and graphs (`nodes`), their order in the
+// The project in a window: its tables, analyses, graphs and figures (`nodes`), their order in the
 // sidebar, the item shown, and project-wide Undo (the content before each change). A pure
 // reducer (`reducer`, driven directly by the tests) and three contexts, so a part redraws only
 // with what it reads: the whole project, its actions (which never change), or the outline.
@@ -17,14 +17,16 @@ import {
   type PointStyle,
   type TagColor,
   type Transform,
+  type Figure,
 } from "./types";
 import { TRANSFORM_NAMES, transformTable } from "../lib/transform";
 import type { AnalysisParams, AnalysisPickerValue, AnalysisType } from "../stats/types";
 import { TABLES } from "../views/tables";
-import { GRAPHS, newGraphOptions } from "../views/graphs";
+import { GRAPHS, graphGlyph, newGraphOptions, type GraphGlyph } from "../views/graphs";
 import { growPoints, stylePoints } from "../views/graphs/plot/selection";
 import { ANALYSES } from "../stats";
 import { followTable, type TableMove } from "./references";
+import { newFigure } from "../views/figures/figure";
 
 export type { ProjectNode } from "./types";
 
@@ -45,7 +47,7 @@ export interface ForGraph {
 /** The project's content: what a file holds, and what Undo brings back. */
 interface Content {
   nodes: Record<string, ProjectNode>;
-  /** The tables, in sidebar order. */
+  /** The tables and figures, in sidebar order. */
   rootOrder: string[];
   /** Each table's analyses and graphs, in sidebar order. */
   childOrder: Record<string, string[]>;
@@ -88,6 +90,7 @@ type Action =
   /** `label` names the edit in the Edit menu; `move`: what it renamed or moved. */
   | { type: "updateTable"; id: string; data: TableData; label: string; move?: TableMove }
   | { type: "updateGraph"; id: string; options: GraphOptions; at: number }
+  | { type: "updateFigure"; id: string; figure: Figure; at: number }
   | { type: "stylePoints"; tableId: string; keys: string[]; style: PointStyle | null; by?: number }
   | { type: "setNotes"; id: string; notes: string; at: number }
   | { type: "setTags"; id: string; tags: TagColor[] }
@@ -179,9 +182,11 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const rootOrder =
         pid === null ? [...state.rootOrder.slice(0, after), node.id, ...state.rootOrder.slice(after)] : state.rootOrder;
       const childOrder =
-        pid === null
-          ? { ...state.childOrder, [node.id]: [] } // a new table starts empty
-          : { ...state.childOrder, [pid]: [...(state.childOrder[pid] ?? []), node.id] };
+        pid !== null
+          ? { ...state.childOrder, [pid]: [...(state.childOrder[pid] ?? []), node.id] }
+          : node.type === "table"
+            ? { ...state.childOrder, [node.id]: [] } // a new table starts empty
+            : state.childOrder;
       return { ...state, nodes, rootOrder, childOrder, activeNodeId: node.id, isDirty: true };
     }
     case "setActive":
@@ -205,6 +210,9 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         if (n.transform && remove.has(n.transform.from)) {
           const { transform: _, ...rest } = n;
           nodes[id] = rest;
+        } else if (n.figure?.panels.some((p) => remove.has(p.graph))) {
+          // A figure leaves out the graphs removed.
+          nodes[id] = { ...n, figure: { ...n.figure, panels: n.figure.panels.filter((p) => !remove.has(p.graph)) } };
         } else nodes[id] = n;
       }
       const rootOrder = state.rootOrder.filter((id) => !remove.has(id));
@@ -233,6 +241,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const placed = [...siblings.slice(0, after), id, ...siblings.slice(after)];
       if (pid !== null)
         return { ...state, nodes, childOrder: { ...state.childOrder, [pid]: placed }, activeNodeId: id, isDirty: true };
+      if (source.type !== "table") return { ...state, nodes, rootOrder: placed, activeNodeId: id, isDirty: true };
       // A table's analyses and graphs copied with it keep their names; its graphs draw the
       // copies' analyses (their stars, their fits), so of the copy's data.
       const children = (state.childOrder[source.id] ?? []).filter((c) => action.copies[c]);
@@ -292,6 +301,11 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         nodes: { ...state.nodes, [action.id]: { ...node, graphOptions: action.options } },
         isDirty: true,
       };
+    }
+    case "updateFigure": {
+      const node = state.nodes[action.id];
+      if (!node || node.type !== "figure") return state;
+      return { ...state, nodes: { ...state.nodes, [action.id]: { ...node, figure: action.figure } }, isDirty: true };
     }
     case "stylePoints": {
       // The points of `keys` styled (or grown `by` pixels) in every graph of the table.
@@ -393,6 +407,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "duplicate",
   "updateTable",
   "updateGraph",
+  "updateFigure",
   "stylePoints",
   "setNotes",
   "setTags",
@@ -416,6 +431,8 @@ function changeName(action: Action): string {
       return action.label;
     case "updateGraph":
       return "Format Change";
+    case "updateFigure":
+      return "Figure Change";
     case "stylePoints":
       return "Point Style";
     case "setNotes":
@@ -434,10 +451,10 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
   const revision = state.revision + 1;
   if (!UNDOABLE.has(action.type)) return { ...next, revision };
 
-  // Quick edits to one graph's format, or to one item's note, undo together.
+  // Quick edits to one graph's format or one figure, or to one item's note, undo together.
   const change =
-    action.type === "updateGraph"
-      ? { key: `graph ${action.id}`, at: action.at }
+    action.type === "updateGraph" || action.type === "updateFigure"
+      ? { key: `${action.type} ${action.id}`, at: action.at }
       : action.type === "setNotes"
         ? { key: `notes ${action.id}`, at: action.at }
         : null;
@@ -467,6 +484,8 @@ interface ProjectActions {
   /** Returns the new analysis's id. */
   createAnalysis: (parentId: string, analysisType: AnalysisType, analysisParams?: AnalysisParams) => string;
   createGraph: (parentId: string, graphType: GraphType) => void;
+  /** A new figure: an empty page. */
+  createFigure: () => void;
   setActiveNode: (id: string | null) => void;
   renameNode: (id: string, name: string) => void;
   /** A copy of an item, right after it; a table's with its analyses and graphs if `withChildren`. */
@@ -476,6 +495,7 @@ interface ProjectActions {
    *  and the rows it moved, which the table's analyses and graphs then follow. */
   updateTable: (id: string, data: TableData, label: string, move?: TableMove) => void;
   updateGraph: (id: string, options: GraphOptions) => void;
+  updateFigure: (id: string, figure: Figure) => void;
   /** Styles the points of `keys` (or grows them `by` pixels) in every graph of table `tableId`. */
   stylePoints: (tableId: string, keys: string[], style: PointStyle | null, by?: number) => void;
   /** An item's note (empty: none). */
@@ -515,19 +535,24 @@ interface ProjectContextValue extends ProjectActions {
 }
 
 /** An item as the sidebar shows it. */
-export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "tags">;
-/** What the sidebar shows: the tables in order, each with its analyses and graphs. */
+export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "tags"> & {
+  /** A graph's: what it draws. */
+  glyph?: GraphGlyph;
+};
+/** What the sidebar shows: the tables in order, each with its analyses and graphs, then the figures. */
 interface Outline {
   tables: (OutlineNode & { children: OutlineNode[] })[];
+  figures: OutlineNode[];
   activeNodeId: string | null;
 }
 
-const outlineNode = ({ id, type, name, parentId, tags }: ProjectNode): OutlineNode => ({
+const outlineNode = ({ id, type, name, parentId, tags, graphType, graphOptions }: ProjectNode): OutlineNode => ({
   id,
   type,
   name,
   parentId,
   tags,
+  glyph: graphType && graphGlyph(graphType, graphOptions),
 });
 
 /** A table's analyses and graphs, in sidebar order. */
@@ -606,6 +631,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
             graphOptions: newGraphOptions(graphType),
           },
         }),
+      createFigure: () =>
+        dispatch({
+          type: "create",
+          node: { id: genId("figure"), type: "figure", name: "Figure", parentId: null, figure: newFigure() },
+        }),
       setActiveNode: (id) => dispatch({ type: "setActive", id }),
       renameNode: (id, name) => dispatch({ type: "rename", id, name }),
       removeNode: (id) => dispatch({ type: "remove", id }),
@@ -616,6 +646,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       },
       updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
       updateGraph: (id, options) => dispatch({ type: "updateGraph", id, options, at: Date.now() }),
+      updateFigure: (id, figure) => dispatch({ type: "updateFigure", id, figure, at: Date.now() }),
       stylePoints: (tableId, keys, style, by) => dispatch({ type: "stylePoints", tableId, keys, style, by }),
       setNotes: (id, notes) => dispatch({ type: "setNotes", id, notes, at: Date.now() }),
       setTags: (id, tags) => dispatch({ type: "setTags", id, tags }),
@@ -651,13 +682,15 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
   // The outline as text: editing what a table or a graph holds leaves it the same, so
   // the outline stays the same object and the sidebar doesn't redraw.
-  const outlineText = JSON.stringify(
-    state.rootOrder
-      .filter((id) => state.nodes[id])
-      .map((id) => ({ ...outlineNode(state.nodes[id]), children: childrenOf(state, id).map(outlineNode) })),
-  );
+  const roots = state.rootOrder.flatMap((id) => (state.nodes[id] ? [state.nodes[id]] : []));
+  const outlineText = JSON.stringify({
+    tables: roots
+      .filter((n) => n.type === "table")
+      .map((n) => ({ ...outlineNode(n), children: childrenOf(state, n.id).map(outlineNode) })),
+    figures: roots.filter((n) => n.type === "figure").map(outlineNode),
+  });
   const outline = React.useMemo<Outline>(
-    () => ({ tables: JSON.parse(outlineText), activeNodeId: state.activeNodeId }),
+    () => ({ ...JSON.parse(outlineText), activeNodeId: state.activeNodeId }),
     [outlineText, state.activeNodeId],
   );
 
@@ -680,5 +713,5 @@ function useProjectContext<T>(context: React.Context<T | null>): T {
 export const useProjectStore = () => useProjectContext(ProjectContext);
 /** What changes the project, and a look at it: never redraws. */
 export const useProjectActions = () => useProjectContext(ActionsContext);
-/** The sidebar's outline: redraws when a name, the order or the selection changes. */
+/** The sidebar's outline: redraws when a name, the order, what a graph draws or the selection changes. */
 export const useOutline = () => useProjectContext(OutlineContext);

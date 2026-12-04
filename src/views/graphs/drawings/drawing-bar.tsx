@@ -13,12 +13,14 @@ import {
   TrashIcon,
 } from "@phosphor-icons/react";
 import { cn, IconButton, Input } from "../../../ui/controls";
-import { GRAPH_LIMITS, type Drawing, type GraphPalette } from "../../../store/types";
+import { DRAWING_FONT_SIZE, GRAPH_LIMITS, type Drawing, type GraphPalette } from "../../../store/types";
 import type { DrawTool } from "./drawings";
 import { chooseDash, chooseDrawingColor, chooseValue, DASH_ARRAYS } from "../panel/style-menus";
 import { INK } from "../plot/paint";
 
-const TOOLS: { tool: DrawTool; label: string; icon: React.ReactNode }[] = [
+// The pointer, then a tool per kind of drawing: its name and icon name the drawings in the
+// Format panel too (Drawings).
+export const TOOLS: { tool: DrawTool; label: string; icon: React.ReactNode }[] = [
   { tool: "select", label: "Select", icon: <CursorIcon /> },
   { tool: "line", label: "Line", icon: <LineSegmentIcon /> },
   { tool: "arrow", label: "Arrow", icon: <ArrowUpRightIcon /> },
@@ -53,7 +55,9 @@ export function DrawingBar({ tool, onTool }: { tool: DrawTool; onTool: (tool: Dr
 // The values a drawing's settings take, within the limits every line, fill and text takes.
 const THICKNESSES = [0.5, 1, 1.5, 2, 3, 4, 5, 6].filter((w) => w <= GRAPH_LIMITS.lineWidth.max);
 const OPACITIES = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
-const FONT_SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28].filter((v) => v <= GRAPH_LIMITS.fontSize.max);
+const FONT_SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72].filter(
+  (v) => v <= DRAWING_FONT_SIZE.max,
+);
 
 /** A button of the style bar: its name, and what it holds (a color, a size…). */
 function Setting({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
@@ -125,7 +129,7 @@ export function DrawingStyle({
             label="Thickness"
             onClick={() =>
               void chooseValue(
-                THICKNESSES,
+                fills ? [0, ...THICKNESSES] : THICKNESSES, // a shape filled may have no outline
                 d.width,
                 (w) => `${w} px`,
                 (width) => onChange({ width }),

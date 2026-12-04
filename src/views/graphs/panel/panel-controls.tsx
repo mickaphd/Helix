@@ -537,8 +537,9 @@ export function SizeRow({
 }) {
   const field = (key: "width" | "height", value: number) => (
     <Input
-      // A new key when the size changes elsewhere (dragging an axis) shows the new value.
-      key={value}
+      // A new key when the size changes elsewhere (dragging an axis) shows the new value; the
+      // field's own name in it, so a width equal to the height never shares the height's key.
+      key={`${key}:${value}`}
       type="number"
       aria-label={key === "width" ? "Width" : "Height"}
       defaultValue={value}

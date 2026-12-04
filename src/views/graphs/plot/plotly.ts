@@ -30,6 +30,7 @@ export type PlotElement = HTMLDivElement & {
   on(name: "plotly_relayout", handler: (moved: PlotMove) => void): void;
   on(name: "plotly_restyle", handler: (update: [PlotMove, number[]]) => void): void;
   on(name: string, handler: (e: PlotEvent) => void): void;
+  removeAllListeners(name: string): void;
 };
 
 /** An axis as Plotly drew it: its length in px, its range (log10 of the values on a log

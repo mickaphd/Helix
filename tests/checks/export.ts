@@ -1,9 +1,9 @@
 /// <reference types="node" />
 // Checks of export: images at their size and resolution, written into the file.
-import { deepStrictEqual, ok } from "node:assert/strict";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { GRAPH_LIMITS } from "../../src/store/types";
 
-import { largestAt, withDpi } from "../../src/lib/image-dpi";
+import { largestAt, SOFTWARE, stamped, svgStamped } from "../../src/lib/image-stamp";
 import { crc32, inflateSync } from "node:zlib";
 import { encodeTiff } from "../../src/lib/tiff";
 import { check } from "./shared";
@@ -42,11 +42,15 @@ check("an exported image says its resolution, and none of the headers that say 7
     ...chunk("IDAT", [3]),
     ...chunk("IEND", []),
   ];
-  const out = new Uint8Array(await withDpi(new Uint8Array(png), "png", 300).arrayBuffer());
+  const out = new Uint8Array(await stamped(new Uint8Array(png), "png", 300).arrayBuffer());
   const names: string[] = [];
   for (let at = 8; at < out.length; at += 12 + out[at + 3])
     names.push(String.fromCharCode(...out.subarray(at + 4, at + 8)));
-  deepStrictEqual(names, ["IHDR", "pHYs", "IDAT", "IEND"]);
+  deepStrictEqual(names, ["IHDR", "pHYs", "tEXt", "IDAT", "IEND"]);
+  // Helix as its software: "Software", a 0, then its name and version.
+  const text = String.fromCharCode(...out.subarray(62, 62 + out[57]));
+  deepStrictEqual([text, SOFTWARE.startsWith("Helix 1.")], [`Software\0${SOFTWARE}`, true]);
+  strictEqual(new DataView(out.buffer).getUint32(62 + out[57]), crc32(out.subarray(58, 62 + out[57])));
   const phys = new DataView(out.buffer, 33);
   deepStrictEqual(
     [phys.getUint32(8), phys.getUint32(12), out[49], phys.getUint32(17)],
@@ -65,7 +69,13 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ];
-  const jpg = [...new Uint8Array(await withDpi(new Uint8Array(jpeg), "jpeg", 300).arrayBuffer())];
+  const stampedJpg = [...new Uint8Array(await stamped(new Uint8Array(jpeg), "jpeg", 300).arrayBuffer())];
+  // Its Exif after the JFIF header: one tag, Software, saying Helix.
+  const exifLength = (stampedJpg[22] << 8) | stampedJpg[23];
+  const exif = stampedJpg.slice(20, 22 + exifLength);
+  deepStrictEqual([exif[0], exif[1], String.fromCharCode(...exif.slice(4, 8))], [0xff, 0xe1, "Exif"]);
+  deepStrictEqual(String.fromCharCode(...exif.slice(36, 36 + SOFTWARE.length)), SOFTWARE);
+  const jpg = [...stampedJpg.slice(0, 20), ...stampedJpg.slice(22 + exifLength)];
   deepStrictEqual(jpg, [
     0xff,
     0xd8,
@@ -89,6 +99,12 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ]);
+});
+
+check("an SVG says Helix made it, in its metadata", () => {
+  const svg = svgStamped('<svg xmlns="http://www.w3.org/2000/svg" width="10"><g/></svg>');
+  ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="10"><metadata>'));
+  ok(svg.includes(`xmp:CreatorTool="${SOFTWARE}"`) && svg.endsWith("<g/></svg>"));
 });
 
 check("a TIFF holds the pixels as drawn, its resolution, and its alpha only when some are see-through", async () => {
@@ -139,7 +155,11 @@ check("a TIFF holds the pixels as drawn, its resolution, and its alpha only when
       3,
       255,
     ]);
-  const opaque = readTiff(new Uint8Array(await (await encodeTiff(pixels(255), 3, 2, 300)).arrayBuffer()));
+  const opaqueBytes = new Uint8Array(await (await encodeTiff(pixels(255), 3, 2, 300)).arrayBuffer());
+  const opaque = readTiff(opaqueBytes);
+  // Helix as its software (tag 305: where its words lie, with their 0).
+  const words = opaque.tags.get(305)!;
+  strictEqual(String.fromCharCode(...opaqueBytes.subarray(words, words + SOFTWARE.length + 1)), `${SOFTWARE}\0`);
   deepStrictEqual([opaque.width, opaque.height, opaque.samples, opaque.dpi], [3, 2, 3, 300]);
   deepStrictEqual([opaque.tags.get(259), opaque.tags.get(317), opaque.tags.get(296)], [8, 2, 2]); // Deflate, predictor, inch
   deepStrictEqual(

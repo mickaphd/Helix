@@ -1,6 +1,6 @@
 [package]
 name = "helix"
-version = "1.1.3"
+version = "1.1.4"
 license = "GPL-3.0-or-later"
 edition = "2021"
 
@@ -16,7 +16,8 @@ percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1" # the plugins' settings in tauri.conf.json (generate_context!)
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry"] } # NSRect, to place the traffic lights
+block2 = "0.6" # the completion of a PDF made by WebKit (pdf.rs)
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry"] } # NSRect: the traffic lights, a PDF's page
 
 [profile.release]
 codegen-units = 1

@@ -51,9 +51,10 @@ function read(kept: unknown): Layout | undefined {
   };
 }
 
-// The Format panel's sections open, kept for every graph and launch (Statistics at first).
+// The sections open in a graph's Format panel and a figure's Inspector, kept for every one
+// and launch (Statistics, Page and Graphs at first).
 const OPEN_KEY = "helix.graph.openSections";
-const readOpen = (): ReadonlySet<string> => new Set(readStored(OPEN_KEY, texts) ?? ["Statistics"]);
+const readOpen = (): ReadonlySet<string> => new Set(readStored(OPEN_KEY, texts) ?? ["Statistics", "Page", "Graphs"]);
 
 /** The layout, with the panels' widths as shown (see `fitWidths`). */
 type LayoutValue = Layout & {

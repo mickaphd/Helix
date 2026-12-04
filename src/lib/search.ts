@@ -13,12 +13,13 @@ export const FILTERS = {
   t: "Tables",
   a: "Analyses",
   g: "Graphs",
+  f: "Figures",
   n: "Notes",
   c: "Cells",
   ...(Object.fromEntries(Object.keys(TAG_COLORS).map((c) => [c, c])) as Record<TagColor, TagColor>),
 };
 export type Filter = keyof typeof FILTERS;
-const KINDS: Partial<Record<Filter, NodeType>> = { t: "table", a: "analysis", g: "graph" };
+const KINDS: Partial<Record<Filter, NodeType>> = { t: "table", a: "analysis", g: "graph", f: "figure" };
 
 /** A search's text and its filters: "#" and a filter's letters, as a word of their own. */
 export function parseQuery(query: string): { text: string; filters: Filter[] } {
@@ -112,6 +113,7 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
       o.refLines?.forEach((l) => add(id, "Reference line", l.label));
       o.drawings?.forEach((d, i) => add(id, "Drawing", d.text, { drawing: i }));
     }
+    if (any) node.figure?.drawings?.forEach((d, i) => add(id, "Drawing", d.text, { drawing: i }));
   }
   return hits;
 }

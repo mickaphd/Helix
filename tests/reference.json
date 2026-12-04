@@ -19774,7 +19774,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -20260,7 +20260,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -20436,7 +20436,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -20633,7 +20633,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -20730,7 +20730,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -20827,7 +20827,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -20886,7 +20886,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -21168,7 +21168,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -21311,7 +21311,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -21448,7 +21448,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -21763,7 +21763,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -21891,7 +21891,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -21997,7 +21997,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -22141,7 +22141,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -22297,7 +22297,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -22630,7 +22630,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -23359,7 +23359,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -23550,7 +23550,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -23787,7 +23787,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -23939,7 +23939,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -24114,7 +24114,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -25247,7 +25247,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -25906,7 +25906,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -26125,7 +26125,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -27330,7 +27330,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -27498,7 +27498,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -27628,7 +27628,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -27861,7 +27861,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -28094,7 +28094,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -28296,7 +28296,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -29416,7 +29416,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {
@@ -29477,7 +29477,7 @@
    "dragmode": false,
    "font": {
     "color": "#111827",
-    "family": "system-ui, -apple-system, sans-serif",
+    "family": "Arial",
     "size": 13
    },
    "margin": {

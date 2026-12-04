@@ -22,6 +22,10 @@ import {
   type GraphOptions,
   type GraphPalette,
   type NodeType,
+  type Figure,
+  type PageSize,
+  PAGES,
+  PANEL_WIDTH,
   PALETTE_KINDS,
   type PaletteColor,
   type PaletteKind,
@@ -30,6 +34,7 @@ import {
   type ProjectNode,
   type RefLine,
   type Drawing,
+  DRAWING_FONT_SIZE,
   SAME_AS_FILL,
   type SeriesStyle,
   type TableData,
@@ -129,7 +134,7 @@ const PROJECT_KEYS = ["nodes", "rootOrder", "childOrder", "activeNodeId"] satisf
 // prettier-ignore
 const NODE_KEYS = Object.keys({
   id: 1, type: 1, name: 1, parentId: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
-  analysisType: 1, analysisParams: 1, graphType: 1, graphOptions: 1,
+  analysisType: 1, analysisParams: 1, graphType: 1, graphOptions: 1, figure: 1,
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
 const DATA_KEYS = Object.keys({
@@ -145,7 +150,7 @@ type OptionalOption = {
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", binWidth: "number",
   y2Min: "number", y2Max: "number", y2Step: "number", y2Sets: "texts", noTitles: "texts",
-  sigAnalysisId: "text", sigPairs: "texts", regAnalysisId: "text", xVariable: "text", yVariable: "text",
+  sigAnalysisId: "text", sigPairs: "texts", sigSize: "number", regAnalysisId: "text", xVariable: "text", yVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text",
   palette: "palette", series: "styles", points: "pointStyles",
   outlineColor: "color", pointOutlineColor: "color", errorColor: "color", fitColor: "color", bandColor: "color", fitDash: "dash",
@@ -267,6 +272,9 @@ function readRefLines(v: unknown): RefLine[] | undefined {
   return out.length ? out : undefined;
 }
 
+// A rectangle's or an ellipse's outline may be 0 (filled alone).
+const fills = (kind: string | undefined) => kind === "rect" || kind === "ellipse";
+
 /** The drawings of a graph: each of a known kind, at finite places (a text's text, the ends
  *  or corners of the others), its style within the limits every line, fill and text takes;
  *  one that isn't is left out alone. What this version doesn't know of one is kept. */
@@ -277,7 +285,7 @@ function readDrawings(v: unknown): Drawing[] | undefined {
     .map((raw) => {
       // prettier-ignore
       const d = canonical(raw, [
-        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor",
+        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor", "behind",
       ]);
       const kind = oneOf(DRAWING_KINDS, d.kind);
       const text = typeof d.text === "string" && d.text ? d.text : undefined;
@@ -290,13 +298,15 @@ function readDrawings(v: unknown): Drawing[] | undefined {
         ...d,
         kind,
         color: isHex(d.color) ? d.color : undefined,
-        width: within(d.width, GRAPH_LIMITS.lineWidth) ?? 1.5,
+        // A rectangle or an ellipse may have no outline (filled alone); a line always shows.
+        width: within(d.width, { ...GRAPH_LIMITS.lineWidth, ...(fills(kind) && { min: 0 }) }) ?? 1.5,
         dash: oneOf(GRAPH_CHOICES.lineDash, d.dash) ?? "solid",
         fill: isHex(d.fill) ? d.fill : undefined,
         opacity: within(d.opacity, GRAPH_LIMITS.fill),
         text,
-        fontSize: within(d.fontSize, GRAPH_LIMITS.fontSize),
+        fontSize: within(d.fontSize, DRAWING_FONT_SIZE),
         textColor: isHex(d.textColor) ? d.textColor : undefined,
+        behind: d.behind === true && kind !== "text" && kind !== "arrow" ? true : undefined,
       }) as Drawing;
     })
     .filter((d): d is Drawing => d !== undefined)
@@ -423,8 +433,9 @@ function readOptions(raw: unknown): GraphOptions {
     if (typeof v !== typeof fallback || (typeof v === "number" && !Number.isFinite(v))) continue;
     if (!choices || choices.includes(v)) out[key] = v;
   }
-  for (const [key, limits] of Object.entries(GRAPH_LIMITS)) out[key] = within(out[key], limits);
   for (const [key, kind] of Object.entries(OPTIONAL_OPTIONS)) out[key] = READ_OPTION[kind](o[key]);
+  for (const [key, limits] of Object.entries(GRAPH_LIMITS))
+    if (out[key] !== undefined) out[key] = within(out[key], limits);
   return defined(out) as unknown as GraphOptions;
 }
 
@@ -460,7 +471,27 @@ function readTransform(raw: unknown): Transform | undefined {
   return { from: t.from, kind };
 }
 
-const NODE_TYPES: NodeType[] = ["table", "analysis", "graph"];
+const NODE_TYPES: NodeType[] = ["table", "analysis", "graph", "figure"];
+
+/** A figure's page and its placed graphs (those of graphs the file has: kept by `parseProjectFile`). */
+function readFigure(v: unknown): Figure {
+  // What this version doesn't know of a figure or a panel is kept.
+  const { drawings: raw, ...f } = isObj(v) ? canonical(v, ["page", "landscape", "panels", "drawings"]) : {};
+  const panels = (Array.isArray(f.panels) ? f.panels : []).flatMap((raw) => {
+    const p = isObj(raw) ? canonical(raw, ["graph", "x", "y", "width"]) : {};
+    const width = within(p.width, PANEL_WIDTH);
+    if (typeof p.graph !== "string" || !isFiniteNumber(p.x) || !isFiniteNumber(p.y) || width === undefined) return [];
+    return [{ ...p, graph: p.graph, x: p.x, y: p.y, width }];
+  });
+  const drawings = readDrawings(raw);
+  return {
+    ...f,
+    page: oneOf(Object.keys(PAGES) as PageSize[], f.page) ?? "a4",
+    landscape: f.landscape === true,
+    panels,
+    ...(drawings && { drawings }),
+  };
+}
 
 /** `tableColors`: where a table leaves the colors it kept for its graphs. */
 function readNode(
@@ -508,6 +539,10 @@ function readNode(
       });
       node.tableType = "column";
     }
+  } else if (type === "figure") {
+    delete node.transform;
+    node.parentId = null;
+    node.figure = readFigure(n.figure);
   } else if (type === "analysis") {
     delete node.transform; // a table's alone
     node.analysisType = lower(n.analysisType) as ProjectNode["analysisType"];
@@ -565,7 +600,7 @@ export function parseProjectFile(
   const nodeOf = (id: unknown) => (isIn(nodes, id) ? nodes[id as string] : undefined);
   // Analyses and graphs belong to a table: drop those whose table didn't survive.
   for (const node of Object.values(nodes)) {
-    if (node.type !== "table" && nodeOf(node.parentId)?.type !== "table") {
+    if ((node.type === "analysis" || node.type === "graph") && nodeOf(node.parentId)?.type !== "table") {
       delete nodes[node.id];
       skipped++;
     }
@@ -593,12 +628,13 @@ export function parseProjectFile(
   const tables = Object.values(nodes).filter((n) => n.type === "table");
   if (tables.length === 0) return { error: "This project file has no readable data tables." };
   // Saved order first, then anything the order missed.
+  const roots = Object.values(nodes).filter((n) => n.parentId === null);
   const rootOrder = [
-    ...new Set([...ids(project.rootOrder).filter((id) => nodeOf(id)?.type === "table"), ...tables.map((t) => t.id)]),
+    ...new Set([...ids(project.rootOrder).filter((id) => nodeOf(id)?.parentId === null), ...roots.map((t) => t.id)]),
   ];
   const savedChildren = isObj(project.childOrder) ? project.childOrder : {};
   const childOrder = Object.fromEntries(
-    rootOrder.map((tableId) => {
+    tables.map(({ id: tableId }) => {
       const children = Object.values(nodes)
         .filter((n) => n.parentId === tableId)
         .map((n) => n.id);
@@ -612,6 +648,8 @@ export function parseProjectFile(
   const activeNodeId = nodeOf(project.activeNodeId) ? (project.activeNodeId as string) : rootOrder[0];
 
   for (const node of Object.values(nodes)) {
+    // A figure keeps the graphs the file has.
+    if (node.figure) node.figure.panels = node.figure.panels.filter((p) => nodeOf(p.graph)?.type === "graph");
     if (node.type === "graph") {
       if (!node.graphOptions!.palette) colorsFromHelix1(node, tableColors[node.parentId!]?.series);
       pointsFromCells(node, tableColors[node.parentId!]?.cells);

@@ -1,4 +1,4 @@
-// The item shown in the window: its table, analysis or graph, each drawn in its own guard
+// The item shown in the window: its table, analysis, graph or figure, each drawn in its own guard
 // (`Shown`), so one that fails says so in its place and the rest of the window works on.
 import * as React from "react";
 import { EmptyState } from "../ui/layout";
@@ -6,6 +6,7 @@ import { useProjectStore } from "../store/use-project-store";
 import { TableView } from "../views/tables/table-view";
 import { AnalysisView } from "../views/analyses/analysis-view";
 import { GraphView } from "../views/graphs/graph-view";
+import { FigureView } from "../views/figures/figure-view";
 import { GRAPHS } from "../views/graphs";
 import { ANALYSES } from "../stats";
 
@@ -37,6 +38,12 @@ export function Workspace() {
       </Shown>
     );
   }
+  if (node?.type === "figure" && node.figure)
+    return (
+      <Shown key={node.id}>
+        <FigureView node={node} />
+      </Shown>
+    );
   return <EmptyState title="No Selection" description="Create or select a table to begin." />;
 }
 

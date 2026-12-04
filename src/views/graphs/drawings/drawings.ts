@@ -42,7 +42,7 @@ export function drawingParts(
   const annotations: unknown[] = [];
   drawings.forEach((d, i) => {
     const name = drawingName(first + i);
-    const at = { xref: "x", yref: "y", name, layer: "above" };
+    const at = { xref: "x", yref: "y", name, layer: d.behind ? "below" : "above" };
     const corners = { x0: d.x0, y0: d.y0, x1: d.x1, y1: d.y1 };
     switch (d.kind) {
       case "line":
@@ -156,6 +156,37 @@ export function previewUpdate(
   return update;
 }
 
+/** A plot of drawings alone, over a figure's page: its axes hidden, in px of the page
+ *  (`size`), y down; the tool in hand's shape drawn by Plotly. */
+export function drawingsLayout(
+  size: { width: number; height: number },
+  drawings: Drawing[],
+  fontSize: number,
+  tool: DrawTool,
+) {
+  const axis = (range: number[]) => ({
+    range,
+    fixedrange: true,
+    showgrid: false,
+    zeroline: false,
+    showline: false,
+    showticklabels: false,
+    ticks: "",
+  });
+  return {
+    ...size,
+    margin: { l: 0, r: 0, t: 0, b: 0, pad: 0 },
+    paper_bgcolor: "rgba(0,0,0,0)",
+    plot_bgcolor: "rgba(0,0,0,0)",
+    showlegend: false,
+    xaxis: axis([0, size.width]),
+    yaxis: axis([size.height, 0]),
+    ...drawingParts(drawings, { x: false, y: false }, fontSize),
+    dragmode: drawMode(tool) ?? false,
+    newshape: NEW_SHAPE,
+  };
+}
+
 // ── Picking, moving and resizing by hand ─────────────────────────────────
 
 /** A place on the plot area, in its px; and the conversions from values of the axes to px
@@ -168,8 +199,9 @@ type FromPx = (p: Px) => { x: number; y: number };
 const NEAR = 6;
 
 /** The drawing a press at `at` picks, the last drawn first: inside a rectangle or an
- *  ellipse, near a line or an arrow, inside a text's box (`textBox`: its corners in px, as
- *  Plotly drew it). */
+ *  ellipse (near its outline when it is behind the data, whose points inside stay
+ *  pickable), near a line or an arrow, inside a text's box (`textBox`: its corners in px,
+ *  as Plotly drew it). */
 export function drawingAt(
   drawings: Drawing[],
   at: Px,
@@ -192,12 +224,12 @@ export function drawingAt(
       continue;
     }
     const [cx, cy] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-    const [rx, ry] = [Math.abs(b.x - a.x) / 2 + NEAR, Math.abs(b.y - a.y) / 2 + NEAR];
-    const hit =
-      d.kind === "rect"
-        ? Math.abs(at.x - cx) <= rx && Math.abs(at.y - cy) <= ry
-        : ((at.x - cx) / rx) ** 2 + ((at.y - cy) / ry) ** 2 <= 1;
-    if (hit) return i;
+    const inside = (by: number) => {
+      const [rx, ry] = [Math.abs(b.x - a.x) / 2 + by, Math.abs(b.y - a.y) / 2 + by];
+      if (d.kind === "rect") return Math.abs(at.x - cx) <= rx && Math.abs(at.y - cy) <= ry;
+      return rx > 0 && ry > 0 && ((at.x - cx) / rx) ** 2 + ((at.y - cy) / ry) ** 2 <= 1;
+    };
+    if (inside(NEAR) && !(d.behind && inside(-NEAR))) return i;
   }
   return undefined;
 }

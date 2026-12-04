@@ -2,7 +2,7 @@
 // Checks of what is drawn by hand on a graph: read, drawn by Plotly, picked, moved, resized.
 import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { serializeProjectFile } from "../../src/lib/project-file";
-import { GRAPH_LIMITS, type Drawing } from "../../src/store/types";
+import { DRAWING_FONT_SIZE, GRAPH_LIMITS, type Drawing } from "../../src/store/types";
 import { withOpacity } from "../../src/lib/palettes";
 import {
   drawingAt,
@@ -17,6 +17,7 @@ import {
   previewUpdate,
   resized,
 } from "../../src/views/graphs/drawings/drawings";
+import { drawingNames } from "../../src/views/graphs/panel/drawings-section";
 import { check, read, fileOf } from "./shared";
 
 check("drawings are read safely, each on its own, and saved as they are", () => {
@@ -68,7 +69,7 @@ check("drawings are read safely, each on its own, and saved as they are", () => 
   strictEqual(got[1].text, "Drug");
   strictEqual((got[2] as { note?: string }).note, "a field a newer Helix wrote");
   deepStrictEqual([got[3].x0, got[3].y1, got[3].width], [5, 8, 1.5]);
-  strictEqual(got[4].fontSize, GRAPH_LIMITS.fontSize.max);
+  strictEqual(got[4].fontSize, DRAWING_FONT_SIZE.max); // 99 → 72
   deepStrictEqual(got[5], {
     kind: "line",
     x0: 0,
@@ -195,10 +196,70 @@ check("a drawing is picked where it lies, dragged by as much as the pointer, res
   // Dragged: every place moved as much on screen (on a log axis too, the view's conversions).
   deepStrictEqual(moved(drawings[1], 20, -50, toPx, fromPx), { ...drawings[1], x0: 2, y0: 15, x1: 12, y1: 15 });
   deepStrictEqual(moved(drawings[3], 10, 0, toPx, fromPx), { ...drawings[3], x0: 6 });
+  // An arrow key: a px (⇧: 10), on a log axis as much on screen (10^(px / 100) a step here).
+  deepStrictEqual(moved(drawings[0], 1, 0, toPx, fromPx), { ...drawings[0], x0: 0.1, x1: 10.1 });
+  const logPx = (x: number, y: number) => ({ x: Math.log10(x) * 100, y });
+  const logFrom = (p: { x: number; y: number }) => ({ x: 10 ** (p.x / 100), y: p.y });
+  const nudged = moved({ ...drawings[0], x0: 10, x1: 100 }, 10, 0, logPx, logFrom);
+  // (to 6 significant figures, as everything placed by hand: a thousandth of a px)
+  strictEqual(Math.round((Math.log10(nudged.x0) * 100 - 100) * 1e3), 10e3);
+  strictEqual(Math.round((Math.log10(nudged.x1!) * 100 - 200) * 1e3), 10e3);
   // A line's two ends, a shape's four corners, a text none; a handle sets its two places.
   deepStrictEqual(
     drawings.map((d) => handlesOf(d).length),
     [4, 2, 4, 0, 4],
   );
   deepStrictEqual(resized(drawings[0], ["x1", "y0"], { x: 15, y: -2 }), { ...drawings[0], x1: 15, y0: -2 });
+});
+
+check("the Drawings section names each drawing by its words, else its kind and number", () => {
+  const d = (kind: Drawing["kind"], text?: string): Drawing => ({
+    kind,
+    x0: 0,
+    y0: 0,
+    width: 1.5,
+    dash: "solid",
+    text,
+  });
+  deepStrictEqual(drawingNames([d("arrow"), d("rect", " Dosing "), d("arrow"), d("text", "p < 0.05"), d("rect")]), [
+    "Arrow 1",
+    "Dosing",
+    "Arrow 2",
+    "p < 0.05",
+    "Rectangle 2",
+  ]);
+});
+
+check("a shape behind the data lies under it, is picked by its outline alone, and is read as such", () => {
+  const base = { width: 1, dash: "solid" } as const;
+  const rect: Drawing = { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10, ...base, behind: true };
+  const layers = (d: Drawing) => (drawingParts([d], { x: false, y: false }, 13).shapes[0] as { layer: string }).layer;
+  deepStrictEqual([layers(rect), layers({ ...rect, behind: undefined })], ["below", "above"]);
+  // Its inside left to the data's points; its outline picks it.
+  const toPx = (x: number, y: number) => ({ x: x * 10, y: y * 10 });
+  const at = (x: number, y: number) => drawingAt([rect], { x, y }, toPx, () => undefined);
+  deepStrictEqual([at(50, 50), at(2, 50), at(50, 98)], [undefined, 0, 0]);
+  // A text or an arrow can't lie under the data: a file saying so is put straight.
+  const file = fileOf();
+  file.project.nodes.g1.graphOptions.drawings = [
+    rect,
+    { kind: "text", x0: 1, y0: 1, text: "A", ...base, behind: true },
+  ];
+  const got = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual([got[0].behind, got[1].behind], [true, undefined]);
+});
+
+check("a rectangle or an ellipse may have no outline (filled alone); a line always shows", () => {
+  const file = fileOf();
+  const base = { x0: 0, y0: 0, x1: 1, y1: 1, width: 0, dash: "solid" };
+  file.project.nodes.g1.graphOptions.drawings = [
+    { kind: "rect", ...base, fill: "#56B4E9" },
+    { kind: "ellipse", ...base },
+    { kind: "line", ...base },
+  ];
+  const got = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual(
+    got.map((d) => d.width),
+    [0, 0, GRAPH_LIMITS.lineWidth.min],
+  );
 });

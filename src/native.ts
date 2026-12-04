@@ -80,6 +80,10 @@ export function writeFile(path: string, data: string | Uint8Array) {
   return invoke("write_file", bytes, { headers: { path: encodeURIComponent(path) } });
 }
 
+/** A PDF of `svg` made by macOS (pdf.rs): a page of `width` × `height` points. */
+export const pdfOf = (svg: string, width: number, height: number) =>
+  invoke<ArrayBuffer>("pdf_of", { svg, width, height });
+
 /** My Palettes' file in Helix's data folder: its text ("" before the first), and a new one. */
 export const readMyPalettes = () => invoke<string>("read_my_palettes");
 export const writeMyPalettes = (text: string) => invoke("write_my_palettes", { text });
