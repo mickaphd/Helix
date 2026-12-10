@@ -37,6 +37,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
 export const xyArea: GraphModule = {
   label: "Area",
   family: "xy",
+  legend: true,
   axes: XY_AXES,
   defaults: { fill: 0.5, outline: 2 },
   patterns: () => true,

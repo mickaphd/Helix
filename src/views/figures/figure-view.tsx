@@ -1,6 +1,7 @@
 // A figure: a page on the gray desk holding graphs of the project, each drawn as it exports
-// and kept up to date (graph-tile.tsx), never edited here. A graph is placed by dropping it
-// from the sidebar or with Add Graph… (Inspector). Graphs are picked as points are (a click,
+// and kept up to date (graph-tile.tsx), never edited here, and images of the disk (images.ts).
+// A graph is placed by dropping it from the sidebar or with Add Graph… (Inspector), an image
+// by dropping it from the Finder or with Add Image…. Graphs are picked as points are (a click,
 // ⌘- or ⇧-click to add, a rectangle dragged over the page), then moved together by dragging
 // them or with the arrow keys, resized by a corner (their proportions kept), each time drawn
 // to the other graphs' and the page's edges and centers (`snapped`, `resized`); taken off
@@ -10,9 +11,10 @@
 import * as React from "react";
 import { WithInspector } from "../../components/inspector";
 import { DROP_NODE, type DroppedNode } from "../../components/project-sidebar";
-import { useProjectStore } from "../../store/use-project-store";
+import { useOutline, useProjectStore } from "../../store/use-project-store";
 import {
   DEFAULT_GRAPH_OPTIONS,
+  IMAGE_TYPES,
   NODE_NAMES,
   PANEL_WIDTH,
   type Figure,
@@ -30,7 +32,13 @@ import { listenDrawn } from "../graphs/plot/plot-events";
 import { drawingsLayout, drawMode } from "../graphs/drawings/drawings";
 import { useDrawings } from "../graphs/drawings/use-drawings";
 import { copyImage, saveImage, type ExportFormat, type Resolution } from "../graphs/plot/graph-export";
-import { pageDraw } from "./figure-export";
+import { pageDraw, type Tile } from "./figure-export";
+import { DROP_IMAGES, imageAt, imageName, locate, useImages, type DroppedImages } from "./images";
+import { alert, chooseImages, popupMenu } from "../../native";
+import { separator } from "../../menus";
+import { chooseGraph, graphsByTable } from "../graphs/graph-menu";
+import { drawingMenu } from "../graphs/panel/drawings-section";
+import { fileName } from "../../lib/paths";
 import { FigurePanel } from "./figure-panel";
 import { GraphTile, Unshown } from "./graph-tile";
 import {
@@ -38,6 +46,8 @@ import {
   fitted,
   graphSize,
   MAGNET,
+  sizeOf,
+  withImage,
   meets,
   pageOf,
   placedAt,
@@ -60,7 +70,7 @@ const { fontSize } = DEFAULT_GRAPH_OPTIONS;
 const PALETTE = paletteNamed("okabe-ito")!;
 
 export function FigureView({ node }: { node: ProjectNode }) {
-  const { nodes, updateFigure, setActiveNode } = useProjectStore();
+  const { nodes, filePath, updateFigure, setActiveNode, get } = useProjectStore();
   const figure = node.figure!;
   const page = pageOf(figure);
   const set = (patch: Partial<Figure>) => updateFigure(node.id, { ...figure, ...patch });
@@ -120,7 +130,11 @@ export function FigureView({ node }: { node: ProjectNode }) {
     if (desk) setZoom(Math.min(1, (desk.clientWidth - 96) / page.width, (desk.clientHeight - 120) / page.height));
   }, [figure.landscape]);
 
-  const rects = figure.panels.map((p) => rectOf(p, nodes[p.graph]));
+  const rects = figure.panels.map((p) => rectOf(p, nodes));
+  const images = useImages(
+    figure.panels.map((p) => p.image),
+    filePath,
+  );
   const chosen = [...picked].filter((k) => rects[k]);
   const placed = (to: Record<number, Rect>) =>
     setPanels(
@@ -128,13 +142,64 @@ export function FigureView({ node }: { node: ProjectNode }) {
         to[i] ? { ...p, x: Math.round(to[i].x), y: Math.round(to[i].y), width: Math.round(to[i].width) } : p,
       ),
     );
-  const add = (graph: ProjectNode, at = { x: page.width / 2, y: page.height / 2 }) => {
-    setPanels([...figure.panels, placedAt(graph, at, figure)]);
+  const center = { x: page.width / 2, y: page.height / 2 };
+  const add = (graph: ProjectNode, at = center) => {
+    setPanels([...figure.panels, placedAt({ graph: graph.id }, graphSize(graph), at, figure)]);
     setPicked(new Set([figure.panels.length]));
+  };
+  // Images of the disk, each a little lower and further right than the one before.
+  // After reading the disk: the figure as it is now.
+  const latest = () => get().nodes[node.id]?.figure;
+  const addImages = async (paths: string[], at = center) => {
+    const read = await Promise.all(paths.map(imageAt));
+    const unread = paths.filter((_, i) => !read[i]).map(fileName);
+    if (unread.length) void alert("Couldn't Read the Image", unread.join("\n"), "error");
+    const now = latest();
+    if (!now) return;
+    const added = read.flatMap((image, i) =>
+      image ? [placedAt({ image }, image, { x: at.x + 20 * i, y: at.y + 20 * i }, now)] : [],
+    );
+    if (!added.length) return;
+    updateFigure(node.id, { ...now, panels: [...now.panels, ...added] });
+    setPicked(new Set(added.map((_, i) => now.panels.length + i)));
+  };
+  const relocate = async (k: number) => {
+    const found = await locate(figure.panels[k].image!);
+    const now = latest();
+    if (found && now?.panels[k]?.image) updateFigure(node.id, withImage(now, k, found));
+  };
+  const { tables } = useOutline();
+  const graphs = graphsByTable(tables, nodes);
+  const addGraph = (at = center) => void chooseGraph(graphs, (id) => add(nodes[id], at));
+  const addImage = (at = center) =>
+    void chooseImages("Add Image", IMAGE_TYPES).then((paths) => void (paths.length && addImages(paths, at)));
+  // The right-click menu of graphs and images `ks` (on the page and in the Inspector), picked first.
+  const panelMenu = (ks: number[]) => {
+    setPicked(new Set(ks));
+    const one = ks.length === 1 ? figure.panels[ks[0]] : undefined;
+    const n = figure.panels.length;
+    void popupMenu([
+      one?.image
+        ? { text: "Locate Image…", action: () => void relocate(ks[0]) }
+        : { text: "Open Graph", enabled: Boolean(one?.graph), action: () => setActiveNode(one!.graph!) },
+      separator,
+      { text: "Bring to Front", enabled: ks.some((i) => i < n - ks.length), action: () => restack(ks, true) },
+      { text: "Send to Back", enabled: ks.some((i) => i >= ks.length), action: () => restack(ks, false) },
+      separator,
+      { text: "Remove from Figure", action: () => remove(ks) },
+    ]);
   };
   const remove = (ks: number[]) => {
     setPanels(figure.panels.filter((_, i) => !ks.includes(i)));
     setPicked(new Set());
+  };
+  // Graphs and images `ks` drawn over the others (`front`), or under them, still picked.
+  const restack = (ks: number[], front: boolean) => {
+    const moved = figure.panels.filter((_, i) => ks.includes(i));
+    const others = figure.panels.filter((_, i) => !ks.includes(i));
+    setPanels(front ? [...others, ...moved] : [...moved, ...others]);
+    const first = front ? others.length : 0;
+    setPicked(new Set(moved.map((_, i) => first + i)));
   };
   // A graph picked (with ⌘ or ⇧: added, or let go if it was); the arrow keys move them then.
   const pick = (k: number, add: boolean) => {
@@ -189,8 +254,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // A press on a graph picks it (⌘ or ⇧: adds it or lets it go) and drags what is picked.
   const pressGraph = (e: React.MouseEvent, k: number) => {
     if (e.button !== 0) return;
-    // A double-click opens it (not one on a drawing over it: that press is the drawing's).
-    if (e.detail === 2) return setActiveNode(figure.panels[k].graph);
+    // A double-click opens a graph, or looks for an image not found (not one on a drawing
+    // over it: that press is the drawing's).
+    const { graph } = figure.panels[k];
+    if (e.detail === 2) return graph ? setActiveNode(graph) : images[k] === null && void relocate(k);
     draw.choose(null);
     e.preventDefault();
     e.stopPropagation();
@@ -240,6 +307,24 @@ export function FigureView({ node }: { node: ProjectNode }) {
     canvasRef.current?.focus();
   };
 
+  // A right-click: a drawing's menu, else the menu of the graph or image under the pointer
+  // (the one on top), else the page's, placing what it adds there.
+  const contextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const d = draw.at(e);
+    if (d !== undefined) return drawingMenu(draw.section, d);
+    const at = onPage(e);
+    const inside = (r: Rect) => at.x >= r.x && at.x <= r.x + r.width && at.y >= r.y && at.y <= r.y + r.height;
+    const k = rects.findLastIndex(inside);
+    if (k >= 0) return panelMenu(picked.has(k) ? chosen : [k]);
+    setPicked(new Set());
+    void popupMenu([
+      { text: "Add Graph…", enabled: graphs.length > 0, action: () => addGraph(at) },
+      { text: "Add Image…", action: () => addImage(at) },
+    ]);
+  };
+
   // The arrow keys move the drawing or the graphs picked by a px (⇧: 10), ⌫ takes them off,
   // Escape lets them go (and puts the pointer in hand).
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -262,7 +347,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     e.preventDefault();
   };
 
-  // A graph dropped from the sidebar is placed where it was dropped.
+  // A graph dropped from the sidebar is placed where it was dropped, images from the Finder too.
   React.useEffect(() => {
     const el = sheetRef.current;
     if (!el) return;
@@ -270,17 +355,31 @@ export function FigureView({ node }: { node: ProjectNode }) {
       const { id, x, y } = (e as DroppedNode).detail;
       if (nodes[id]?.type === "graph") add(nodes[id], onPage({ clientX: x, clientY: y }));
     };
+    const onImages = (e: Event) => {
+      const { paths, at } = (e as DroppedImages).detail;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const inside = at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom;
+      void addImages(paths, inside ? onPage({ clientX: at.x, clientY: at.y }) : undefined);
+    };
     el.addEventListener(DROP_NODE, onDrop);
-    return () => el.removeEventListener(DROP_NODE, onDrop);
+    window.addEventListener(DROP_IMAGES, onImages);
+    return () => {
+      el.removeEventListener(DROP_NODE, onDrop);
+      window.removeEventListener(DROP_IMAGES, onImages);
+    };
   });
 
-  // The page as an image: its graphs as drawn, at their places, and its drawings.
+  // The page as an image: its graphs as drawn and its images, in order, and its drawings.
   const pageImage = () =>
     pageDraw(
       page,
-      [...tiles.current].flatMap(([k, el]) =>
-        rects[k] ? [{ el, size: graphSize(nodes[figure.panels[k].graph]), at: rects[k] }] : [],
-      ),
+      figure.panels.flatMap((p, k): Tile[] => {
+        const el = tiles.current.get(k);
+        const image = images[k];
+        if (el) return [{ el, size: sizeOf(p, nodes), at: rects[k] }];
+        return image ? [{ image, at: rects[k] }] : [];
+      }),
       layer,
     );
   const shown = (k: number) => moving?.rects[k] ?? rects[k];
@@ -298,8 +397,12 @@ export function FigureView({ node }: { node: ProjectNode }) {
           set={set}
           picked={picked}
           pick={pick}
-          add={(g) => add(g)}
-          remove={remove}
+          graphs={graphs.length > 0}
+          addGraph={() => addGraph()}
+          addImage={() => addImage()}
+          missing={(k) => images[k] === null}
+          locate={(k) => void relocate(k)}
+          menu={(k) => panelMenu(picked.has(k) ? chosen : [k])}
           drawings={draw.section}
           onSave={(format: ExportFormat, dpi: Resolution) =>
             saveImage(pageImage(), "Figure", page, format, dpi, node.name)
@@ -313,6 +416,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
           ref={canvasRef}
           tabIndex={-1}
           onKeyDown={onKeyDown}
+          onContextMenu={(e) => e.preventDefault()}
           onMouseDown={() => {
             setPicked(new Set());
             draw.choose(null);
@@ -332,10 +436,12 @@ export function FigureView({ node }: { node: ProjectNode }) {
                 style={{ ...page, transform: `scale(${zoom})`, transformOrigin: "0 0" }}
                 onMouseDownCapture={pressDrawing}
                 onMouseDown={pressPage}
+                onContextMenu={contextMenu}
               >
                 {figure.panels.map((p, k) => {
                   const r = shown(k);
-                  const graph = nodes[p.graph];
+                  const graph = nodes[p.graph ?? ""];
+                  const image = images[k];
                   return (
                     <div
                       key={k}
@@ -343,7 +449,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
                       style={{ left: r.x, top: r.y, width: r.width, height: r.height }}
                       onMouseDown={(e) => pressGraph(e, k)}
                     >
-                      {graph?.graphType && Object.hasOwn(GRAPHS, graph.graphType) ? (
+                      {p.image ? (
+                        image ? (
+                          <img src={image.url} alt="" draggable={false} className="size-full" />
+                        ) : (
+                          image === null && <Missing text={`“${imageName(p.image)}” can't be found.`} />
+                        )
+                      ) : graph?.graphType && Object.hasOwn(GRAPHS, graph.graphType) ? (
                         <GraphTile
                           node={graph}
                           nodes={nodes}
@@ -417,7 +529,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
               {/* Unzoomed, over the empty page. */}
               {!figure.panels.length && (
                 <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-12 text-center text-regular text-secondary">
-                  Drag graphs here from the sidebar, or choose Add Graph… in the Inspector.
+                  Drag graphs here from the sidebar and images from the Finder, or choose Add Graph… or Add Image… in
+                  the Inspector.
                 </p>
               )}
             </div>
@@ -430,3 +543,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
     </WithInspector>
   );
 }
+
+/** What stands in an image's place while it can't be found: an empty box, dashed. */
+const Missing = ({ text }: { text: string }) => (
+  <div className="flex size-full items-center justify-center border-2 border-dashed border-black/25 p-2 text-center text-small text-black/60">
+    {text}
+  </div>
+);

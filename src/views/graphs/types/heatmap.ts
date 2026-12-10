@@ -26,7 +26,7 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
         y,
         z,
         colorscale: colorscaleOf(paletteOf(options)),
-        showscale: options.heatmapShowScale,
+        showscale: options.showLegend,
         // Its color legend: right of the cells, or where it was moved; its numbers written
         // out, as the axes' (never "10µ").
         colorbar: { exponentformat: "none", ...options.legend },
@@ -47,6 +47,7 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
 export const heatmap: GraphModule = {
   label: "Heatmap",
   family: "heatmap",
+  legend: true,
   axes: () => ({ x: "labels", y: "labels" }),
   palette: "viridis",
   build,

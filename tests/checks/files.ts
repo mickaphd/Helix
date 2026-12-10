@@ -20,6 +20,13 @@ check("a file Helix had to repair or bring up to date opens to be saved; a sound
   strictEqual(read(JSON.stringify(older)).updated, true);
 });
 
+check("a heatmap's color legend hidden before 1.1.5 stays hidden", () => {
+  const older = fileOf();
+  Object.assign(older.project.nodes.g1.graphOptions, { heatmapShowScale: false, showLegend: undefined });
+  const options = read(JSON.stringify(older)).project.nodes.g1.graphOptions!;
+  deepStrictEqual([options.showLegend, "heatmapShowScale" in options], [false, false]);
+});
+
 check("a table that doesn't hold together is put straight", () => {
   const file = fileOf();
   Object.assign(file.project.nodes.t1.data, {
@@ -155,7 +162,7 @@ check("wrong values fall back to their defaults", () => {
   strictEqual(o.yMax, undefined);
   // A style keeps what's unknown of it (glow), not a wrong dash.
   deepStrictEqual(o.series, { Y2: { color: "#00ff00", shape: "square", pattern: "dots", glow: 2 } });
-  deepStrictEqual(o.points, { "Y1#0": { shape: "square", size: 2, future: 1 }, "Y1#1": { color: "#ffffff" } });
+  deepStrictEqual(o.points, { "Y1#0": { shape: "square", size: 1, future: 1 }, "Y1#1": { color: "#ffffff" } });
 });
 
 check("a file from Helix 1.0 keeps its colors, now each graph's own", () => {
@@ -342,7 +349,9 @@ check("an item can't be named __proto__, and an id names one of the file's own i
   deepStrictEqual(Object.keys(project.nodes).sort(), ["a1", "g1", "t1"]);
   strictEqual(project.activeNodeId, "t1");
   ok(issues.some((i) => i.message.includes("1 unreadable item")));
-  ok(issues.some((i) => i.message.includes("no longer exists")));
+  // An analysis the file doesn't have: the graph forgets it, silently (nothing to do about it).
+  strictEqual(project.nodes.g1.graphOptions!.sigAnalysisId, undefined);
+  strictEqual(issues.length, 1);
 });
 
 check("a file's choices and numbers stay within what Helix offers", () => {

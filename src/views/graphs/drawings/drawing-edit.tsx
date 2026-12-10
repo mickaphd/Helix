@@ -151,7 +151,20 @@ export function useDrawingEdit({
   const k = draft?.k ?? chosen;
   const d = draft?.d ?? (k === null ? undefined : drawings[k]);
   const overlay = el && d && k !== null ? <Outline el={el} d={d} size={sizes[k]} scale={scale} /> : null;
-  return { press, nudge, overlay };
+  /** The drawing under the pointer, if any. */
+  const at = (e: React.MouseEvent) => {
+    const start = el && plotPixel(el, e.clientX, e.clientY);
+    return el && start
+      ? drawingAt(
+          drawings,
+          start,
+          (x, y) => pixelOf(el, x, y),
+          (i) => textBox(el, drawingName(i)),
+        )
+      : undefined;
+  };
+
+  return { press, at, nudge, overlay };
 }
 
 /** The picked drawing's outline in the accent color, and its handles: a line's ends, a

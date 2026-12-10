@@ -1,8 +1,12 @@
-// What the page reads and writes on disk: projects and exports (only the types Helix
-// uses, written atomically), and My Palettes in Helix's data folder.
-use std::{fs, path::Path};
+// What the page reads and writes on disk: projects, the images placed on figures and
+// exports (only the types Helix uses, written atomically), and My Palettes in Helix's data folder.
+use std::{
+    fs,
+    io::{Read, Write},
+    path::Path,
+};
 use tauri::{
-    ipc::{InvokeBody, Request},
+    ipc::{InvokeBody, Request, Response},
     AppHandle, Manager,
 };
 
@@ -20,6 +24,22 @@ fn check_extension(path: &str, allowed: &[&str]) -> Result<(), String> {
 pub fn read_text(path: String) -> Result<String, String> {
     check_extension(&path, &["hlx"])?;
     fs::read_to_string(path).map_err(|e| e.to_string())
+}
+
+/// The largest image a figure takes: a file of a project could name anything (a device
+/// that never ends), and an image is held whole in memory.
+const IMAGE_LIMIT: u64 = 512 << 20;
+
+/// An image placed on a figure: its bytes, raw.
+#[tauri::command]
+pub fn read_image(path: String) -> Result<Response, String> {
+    check_extension(&path, &["png", "jpg", "jpeg", "tif", "tiff"])?;
+    let mut bytes = Vec::new();
+    fs::File::open(&path).and_then(|f| f.take(IMAGE_LIMIT + 1).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > IMAGE_LIMIT {
+        return Err(format!("{path} is larger than 512 MB"));
+    }
+    Ok(Response::new(bytes))
 }
 
 /// Writes the raw request body to the (URL-encoded) `path` header, atomically.
@@ -40,7 +60,7 @@ fn write_atomically(path: &Path, data: &[u8]) -> Result<(), String> {
     tmp.push(".tmp"); // beside it: "Data.hlx.tmp"
     let write = || -> std::io::Result<()> {
         let mut file = fs::File::create(&tmp)?;
-        std::io::Write::write_all(&mut file, data)?;
+        file.write_all(data)?;
         file.sync_all()?;
         fs::rename(&tmp, path)
     };

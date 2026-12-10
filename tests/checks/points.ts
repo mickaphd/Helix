@@ -80,7 +80,7 @@ check("Bigger and Smaller change each point from its own size, within the sizes 
     "A#1": { size: 12, color: "#000000" },
     "A#2": { size: 20 },
   });
-  deepStrictEqual(resizePoints(undefined, fig, ["A#0"], -6), { "A#0": { size: 2 } });
+  deepStrictEqual(resizePoints(undefined, fig, ["A#0"], -6), { "A#0": { size: 1 } });
 });
 
 check("a point shows its row's title as its name, else its row number", () => {

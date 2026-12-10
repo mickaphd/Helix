@@ -47,7 +47,16 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
   const layout = xyLayout(options, xName, sets.length, { yName: "Residual" });
   // The line at 0, across the plot.
   layout.shapes = [
-    { type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: 0, y1: 0, line: { color: INK, width: 1, dash: "dot" } },
+    {
+      type: "line",
+      xref: "paper",
+      x0: 0,
+      x1: 1,
+      yref: "y",
+      y0: 0,
+      y1: 0,
+      line: { ...paint.fit("", 0, "dot"), color: options.fitColor ?? INK },
+    },
   ];
   return { data, layout };
 }
@@ -55,6 +64,7 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
 export const residuals: GraphModule = {
   label: "Residual plot",
   family: "xy",
+  legend: true,
   // Residuals lie either side of 0: no log scale on Y, nor on X for their quantiles.
   axes: (options) => ({ x: options.residualsAs === "qq" ? "range" : "scale", y: "range" }),
   points: () => true,

@@ -2,6 +2,7 @@ import * as React from "react";
 import { useProjectStore, type ProjectNode } from "./use-project-store";
 import { parseProjectFile, serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
 import * as native from "../native";
+import { DROP_IMAGES, isImage } from "../views/figures/images";
 import { loadRecents, MAX_RECENTS, saveRecents } from "./recents";
 import { openProjectsOrSay, sayGone } from "../menus";
 import { fileName, fileTitle } from "../lib/paths";
@@ -67,7 +68,7 @@ export function useDocument() {
     const s = latest.current.get();
     const revision = s.revision;
     try {
-      await native.writeFile(target, serializeProjectFile(s));
+      await native.writeFile(target, serializeProjectFile(s, target));
       latest.current.markProjectSaved(target, revision);
       addRecent(target);
       return true;
@@ -108,29 +109,27 @@ export function useDocument() {
       }
       // A file changed as it was read (repaired, or from an older Helix) opens edited: saving
       // it keeps the project as it is now. The sample stays untitled, never to be saved.
+      // What couldn't be read as it was is said by the toolbar's warnings (`Warnings`).
       const edited = parsed.updated && !untitled;
-      latest.current.loadProject({ ...parsed.project, filePath: untitled ? null : path, edited });
+      const issues = parsed.issues.map((i) => i.message);
+      latest.current.loadProject({ ...parsed.project, filePath: untitled ? null : path, edited, issues });
       if (untitled) setUntitled(fileTitle(path));
       else addRecent(path);
-      // The project is loaded; still tell the user what in it couldn't be read as is. Brought
-      // up to date alone, it says nothing: the edited dot shows it, and ⌘S keeps it.
-      const { issues } = parsed;
-      const save = edited ? "Save the project to keep it as it is now." : "";
-      if (issues.length > 0) {
-        const shown = issues.slice(0, 12).map((i) => `• ${i.message}`);
-        if (issues.length > 12) shown.push(`…and ${issues.length - 12} more.`);
-        if (save) shown.push("", save);
-        await native.alert(`Opened with ${issues.length} Issue${issues.length === 1 ? "" : "s"}`, shown.join("\n"));
-      }
     } catch {
       report();
       await native.alert("Couldn't Open Project", "This file is damaged or isn't a valid Helix project.", "error");
     }
   };
 
-  const openPaths = (paths: string[]) => {
+  // Projects dropped open; images go on the figure in sight, if one is.
+  const openPaths = (paths: string[], at: { x: number; y: number }) => {
     const projects = paths.filter(isProjectFile);
-    if (projects.length < paths.length) void native.alert("Can't Open File", "Helix can only open .hlx project files.");
+    const images = paths.filter(isImage);
+    const placed =
+      images.length > 0 &&
+      !window.dispatchEvent(new CustomEvent(DROP_IMAGES, { cancelable: true, detail: { paths: images, at } }));
+    if (projects.length + (placed ? images.length : 0) < paths.length)
+      void native.alert("Can't Open File", "Helix opens .hlx project files, and places images on a figure.");
     if (projects.length) openProjectsOrSay(projects);
   };
 
@@ -140,7 +139,7 @@ export function useDocument() {
     handlers.current = { confirmDiscard, load, openPaths };
   });
   React.useEffect(() => native.onCloseRequested(() => handlers.current.confirmDiscard()), []);
-  React.useEffect(() => native.onDrop((paths) => handlers.current.openPaths(paths)), []);
+  React.useEffect(() => native.onDrop((paths, at) => handlers.current.openPaths(paths, at)), []);
   React.useEffect(() => native.onOpening(({ path, untitled }) => void handlers.current.load(path, untitled)), []);
 
   return { save, recents, forgetRecent, clearRecents };

@@ -312,6 +312,7 @@ export const GRAPH_CASES: [string, TableData, GraphType, Partial<GraphOptions>?]
   ["column", column, "individual"],
   ["column", column, "box-violin", { kind: "violin", showPoints: true }],
   ["column", column, "mean-error", { error: "sd" }],
+  ["column", column, "column-hbars", { center: "median", error: "ci" }],
   ["column", column, "histogram"],
   ["multiple", multiple, "histogram", { xVariable: "Weight", binWidth: 5, stackAs: "percent" }],
   ["column", column, "pie"],

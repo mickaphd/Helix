@@ -76,6 +76,8 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
     picked,
     /** A press with the pointer in hand: true when a drawing takes it (drawing-edit.tsx). */
     press: (e: React.MouseEvent) => tool === "select" && edit.press(e),
+    /** The drawing under the pointer (the pointer in hand), if any. */
+    at: (e: React.MouseEvent) => (tool === "select" ? edit.at(e) : undefined),
     nudge: edit.nudge,
     overlay: edit.overlay,
     choose,

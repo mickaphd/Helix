@@ -15,6 +15,7 @@ import { SidePanel, Toolbar } from "../ui/layout";
 import { clampWidth, INSPECTOR_WIDTH, useLayout } from "../store/use-layout";
 import { clamp, type ProjectNode } from "../store/types";
 import { useProjectActions } from "../store/use-project-store";
+import { Warnings } from "./warnings";
 
 type View = "notes" | "settings";
 
@@ -54,7 +55,16 @@ export function WithInspector({
   return (
     <div className="flex h-full">
       <div className="flex min-w-0 flex-1 flex-col">
-        <Toolbar title={title} tags={tags} actions={!open && buttons} />
+        <Toolbar
+          title={title}
+          tags={tags}
+          actions={
+            <>
+              <Warnings />
+              {!open && buttons}
+            </>
+          }
+        />
         {children}
       </div>
       <SidePanel

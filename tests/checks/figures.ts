@@ -2,10 +2,21 @@
 // graphs (deleted, brought back); read from a file never trusted; their geometry.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { serializeProjectFile } from "../../src/lib/project-file";
+import { relativePath } from "../../src/lib/paths";
 import { searchProject } from "../../src/lib/search";
 import { makeInitialState, reducer } from "../../src/store/use-project-store";
 import type { Figure, ProjectNode } from "../../src/store/types";
-import { defaultPage, fitted, meets, pageOf, placedAt, resized, snapped } from "../../src/views/figures/figure";
+import {
+  defaultPage,
+  fitted,
+  graphSize,
+  meets,
+  pageOf,
+  placedAt,
+  rectOf,
+  resized,
+  snapped,
+} from "../../src/views/figures/figure";
 import { drawingsLayout } from "../../src/views/graphs/drawings/drawings";
 import { check, fileOf, payload, read } from "./shared";
 
@@ -122,8 +133,14 @@ check("a figure's page, a graph placed on it, moved to the magnets and resized",
   deepStrictEqual(pageOf({ ...empty, landscape: true }), { width: 1123, height: 794 });
   // At half the page inside its margins at most, its center where it was dropped, never off the page.
   const graph = payload.nodes.g1; // 640 × 460
-  deepStrictEqual(placedAt(graph, { x: 400, y: 500 }, empty), { graph: "g1", x: 222, y: 372, width: 357 });
-  strictEqual(placedAt(graph, { x: 0, y: 0 }, empty).x, 0);
+  const own = graphSize(graph);
+  deepStrictEqual(placedAt({ graph: "g1" }, own, { x: 400, y: 500 }, empty), {
+    graph: "g1",
+    x: 222,
+    y: 372,
+    width: 357,
+  });
+  strictEqual(placedAt({ graph: "g1" }, own, { x: 0, y: 0 }, empty).x, 0);
   // An edge within reach is drawn to the nearest line, each way, and says which.
   const other = { x: 100, y: 100, width: 200, height: 100 };
   const page = { width: 794, height: 1123 };
@@ -164,4 +181,28 @@ check("a figure's page, a graph placed on it, moved to the magnets and resized",
     [meets(other, { x: 250, y: 150, width: 10, height: 10 }), meets(other, { x: 300, y: 100, width: 10, height: 10 })],
     [true, false],
   );
+});
+
+check("an image on a figure is kept where it is, from the project's folder too, never in the file", () => {
+  deepStrictEqual(
+    [relativePath("/a/b", "/a/b/x.png"), relativePath("/a/b", "/a/c/d/x.png"), relativePath("/a/b", "/x.png")],
+    ["x.png", "../c/d/x.png", "../../x.png"],
+  );
+  const image = { path: "/Users/me/Lab/Images/blot.png", width: 800, height: 400 };
+  const file = fileOf();
+  file.project.nodes.f1 = figureNode("f1", { ...empty, panels: [{ image, x: 10, y: 20, width: 300 }] });
+  file.project.rootOrder.push("f1");
+  const { project, updated } = read(JSON.stringify(file));
+  deepStrictEqual([project.nodes.f1.figure!.panels, updated], [[{ image, x: 10, y: 20, width: 300 }], false]);
+  // Written in a folder, it is found from there first.
+  const saved = read(serializeProjectFile(project, "/Users/me/Lab/Projects/Blots.hlx")).project;
+  strictEqual(saved.nodes.f1.figure!.panels[0].image!.relative, "../Images/blot.png");
+  // Its height keeps the image's proportions; one without a path or a size is left out.
+  strictEqual(rectOf(saved.nodes.f1.figure!.panels[0], saved.nodes).height, 150);
+  file.project.nodes.f1.figure.panels = [
+    { image: { path: "/x.png" }, x: 0, y: 0, width: 300 },
+    { image: { ...image, width: 0 }, x: 0, y: 0, width: 300 },
+    { image, graph: "g1", x: 0, y: 0, width: 300 },
+  ];
+  deepStrictEqual(read(JSON.stringify(file)).project.nodes.f1.figure!.panels, [{ image, x: 0, y: 0, width: 300 }]);
 });

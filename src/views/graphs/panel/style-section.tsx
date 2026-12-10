@@ -23,6 +23,7 @@ import type { SectionContext } from "./panel-controls";
 export const WITH_ERROR_BARS = new Set<GraphType>([
   "individual",
   "mean-error",
+  "column-hbars",
   "grouped-bars",
   "grouped-hbars",
   "grouped-scatter",
@@ -31,7 +32,7 @@ export const WITH_ERROR_BARS = new Set<GraphType>([
 const WITH_CENTER_LINE = new Set<GraphType>(["individual", "grouped-scatter"]);
 
 // ── Style: how the marks look ───────────────────────────────────────────
-// One group per thing drawn (Bars, Box, Points…, Lines, Error bars), each only while
+// One group per thing drawn (Bars, Box, Points…, Lines, Error bars, Legend), each only while
 // it is drawn, after the choice of how the graph is drawn (Draw as, Groups). Inside a
 // group: whether it is shown, then its size or gap, fill, outline and outline color.
 
@@ -41,28 +42,46 @@ export function styleControls(context: SectionContext): React.ReactNode {
   const lines = linesGroup(context);
   const errors = errorsGroup(context);
   const fit = fitGroup(context);
-  return own || lines || errors || fit ? (
+  const legend = legendGroup(context);
+  return own || lines || errors || fit || legend ? (
     <>
       {own}
       {lines}
       {errors}
       {fit}
+      {legend}
     </>
   ) : null;
+}
+
+/** The legend, on a graph that draws one: once it shows several series (a heatmap's color
+ *  legend, always). The same switch on every graph. */
+function legendGroup({ graphType, options, set, seriesNames }: SectionContext) {
+  const { legend, family } = GRAPHS[graphType];
+  if (!legend || (seriesNames.length < 2 && family !== "heatmap")) return null;
+  return (
+    <Group title="Legend">
+      <Toggle label="Show legend" checked={options.showLegend} onChange={(showLegend) => set({ showLegend })} />
+    </Group>
+  );
 }
 
 /** A regression's line or a fitted curve, while drawn: its thickness, dashes and color,
  *  then its 95% band's fill and color, while drawn. */
 function fitGroup({ graphType, options, set, analyses }: SectionContext) {
+  // A QQ plot's line of the normal distribution, a residual plot's line at 0: always drawn.
+  const own = graphType === "qq-plot" || graphType === "residuals";
   const chosen = graphType === "xy-scatter" && analyses.find((a) => a.id === options.regAnalysisId);
-  if (!chosen) return null;
-  const linear = chosen.analysisType === "linear-regression";
+  if (!chosen && !own) return null;
+  const linear = !!chosen && chosen.analysisType === "linear-regression";
   const band = linear && options.regShowBand;
-  if (!options.regShowLine && !band) return null;
+  const line = own || options.regShowLine;
+  if (!line && !band) return null;
+  const zero = graphType === "residuals" && options.residualsAs !== "qq";
   const palette = paletteOf(options);
   return (
     <Group title="Fit">
-      {options.regShowLine && (
+      {line && (
         <>
           <ThicknessRow
             label="Thickness"
@@ -70,12 +89,15 @@ function fitGroup({ graphType, options, set, analyses }: SectionContext) {
             limits={GRAPH_LIMITS.fitWidth}
             onChange={(fitWidth) => set({ fitWidth })}
           />
-          <DashRow value={options.fitDash ?? (linear ? "dash" : "solid")} onChange={(fitDash) => set({ fitDash })} />
+          <DashRow
+            value={options.fitDash ?? (zero ? "dot" : linear || own ? "dash" : "solid")}
+            onChange={(fitDash) => set({ fitDash })}
+          />
           <ColorRow
             label="Color"
             palette={palette}
             color={options.fitColor}
-            same="Same as Series"
+            same={zero ? "Same as Axes" : "Same as Series"}
             onChange={(color) => set({ fitColor: color === SAME_AS_FILL ? undefined : color })}
           />
         </>
@@ -159,7 +181,7 @@ function pointsGroup({ graphType, options, set }: SectionContext, toggle?: React
   );
 }
 
-/** Every series line's thickness and dashes (a survival curve's censored subjects with them). */
+/** Every line's thickness, dashes and color (none: its series', a line of none gray). */
 function linesGroup({ graphType, options, set }: SectionContext) {
   if (!GRAPHS[graphType].lines?.(options)) return null;
   return (
@@ -171,30 +193,13 @@ function linesGroup({ graphType, options, set }: SectionContext) {
         onChange={(lineWidth) => set({ lineWidth })}
       />
       <DashRow value={options.lineDash} onChange={(lineDash) => set({ lineDash })} />
-      {graphType === "survival" && options.survivalMode === "codes" && (
-        <>
-          <Toggle
-            label="Show censored ticks"
-            help="A tick on the curve where a subject left the study without the event (censored)."
-            checked={options.survivalShowCensors}
-            onChange={(survivalShowCensors) => set({ survivalShowCensors })}
-          />
-          <Toggle
-            label="Show 95% CI band"
-            help="Each curve's 95% confidence band, lightly shaded."
-            checked={options.survivalShowBand}
-            onChange={(survivalShowBand) => set({ survivalShowBand })}
-          />
-          {options.xScale === "linear" && (
-            <Toggle
-              label="Show number at risk"
-              help="Under the plot, how many subjects of each group are still followed at each tick of X."
-              checked={options.survivalAtRisk}
-              onChange={(survivalAtRisk) => set({ survivalAtRisk })}
-            />
-          )}
-        </>
-      )}
+      <ColorRow
+        label="Color"
+        palette={paletteOf(options)}
+        color={options.lineColor}
+        same={graphType === "volcano" || graphType === "mean-error" ? "Gray" : "Same as Series"}
+        onChange={(color) => set({ lineColor: color === SAME_AS_FILL ? undefined : color })}
+      />
     </Group>
   );
 }
@@ -208,17 +213,38 @@ function errorsGroup({ graphType, options, set, replicates, summary }: SectionCo
     (graphType === "xy-bar" ||
       graphType === "xy-area" ||
       (graphType === "xy-scatter" && (summary || options.xyReplicates === "mean")));
-  const bars = (WITH_ERROR_BARS.has(graphType) || xyErrors) && options.error !== "none";
+  const errors = (WITH_ERROR_BARS.has(graphType) || xyErrors) && options.error !== "none";
+  const banded = errors && !!GRAPHS[graphType].errorBand?.(options);
+  // A survival curve's 95% band, while shown.
+  const survival = graphType === "survival" && options.survivalShowBand && options.survivalMode !== "counts";
+  const band = survival || (banded && options.errorStyle === "band");
+  const bars = errors && !band;
   const line = WITH_CENTER_LINE.has(graphType);
-  if (!bars && !line) return null;
+  if (!errors && !line && !survival) return null;
   return (
-    <Group title={!bars ? "Center line" : line ? "Center line and error bars" : "Error bars"}>
-      <ThicknessRow
-        label="Thickness"
-        value={options.errorWidth}
-        limits={GRAPH_LIMITS.errorWidth}
-        onChange={(errorWidth) => set({ errorWidth })}
-      />
+    <Group
+      title={survival ? "95% CI band" : !errors ? "Center line" : line ? "Center line and error bars" : "Error bars"}
+    >
+      {banded && (
+        <Choice
+          label="Show as"
+          help="Bars at each center, or a band around the line joining them."
+          value={options.errorStyle}
+          onChange={(errorStyle) => set({ errorStyle })}
+          items={[
+            { value: "bars", label: "Bars" },
+            { value: "band", label: "Band" },
+          ]}
+        />
+      )}
+      {!band && (
+        <ThicknessRow
+          label="Thickness"
+          value={options.errorWidth}
+          limits={GRAPH_LIMITS.errorWidth}
+          onChange={(errorWidth) => set({ errorWidth })}
+        />
+      )}
       {bars && (
         <Stepper
           label="Caps (px)"
@@ -227,6 +253,14 @@ function errorsGroup({ graphType, options, set, replicates, summary }: SectionCo
           {...GRAPH_LIMITS.errorCaps}
           step={1}
           onChange={(errorCaps) => set({ errorCaps })}
+        />
+      )}
+      {band && (
+        <PercentRow
+          label="Fill"
+          value={options.errorFill}
+          limits={GRAPH_LIMITS.errorFill}
+          onChange={(errorFill) => set({ errorFill })}
         />
       )}
       <ColorRow
@@ -244,7 +278,7 @@ function errorsGroup({ graphType, options, set, replicates, summary }: SectionCo
           onChange={(errorDirection) => set({ errorDirection })}
           items={[
             { value: "both", label: "Both" },
-            { value: "above", label: graphType === "grouped-hbars" ? "Right" : "Above" },
+            { value: "above", label: GRAPHS[graphType].horizontal ? "Right" : "Above" },
           ]}
         />
       )}
@@ -285,6 +319,11 @@ function ownStyle(context: SectionContext): React.ReactNode {
       ]}
     />
   );
+  // Points over what is drawn, off by default, with their style once shown.
+  const showPoints = pointsGroup(
+    context,
+    <Toggle label="Show points" checked={options.showPoints} onChange={(showPoints) => set({ showPoints })} />,
+  );
   const boxOrViolin = (
     <>
       <Choice
@@ -300,31 +339,47 @@ function ownStyle(context: SectionContext): React.ReactNode {
         ? shapes("Violin")
         : shapes(
             "Box",
-            <Choice
-              label="Whiskers"
-              help="Min to Max: from the smallest value to the largest. Tukey: to the furthest values within 1.5 × IQR of the box, the values beyond drawn as points."
-              value={options.whiskers}
-              onChange={(whiskers) => set({ whiskers })}
-              items={[
-                { value: "minmax", label: "Min to Max" },
-                { value: "tukey", label: "Tukey" },
-              ]}
-            />,
+            <>
+              <Choice
+                label="Whiskers"
+                help="Min to Max: from the smallest value to the largest. Tukey: to the furthest values within 1.5 × IQR of the box, the values beyond drawn as points."
+                value={options.whiskers}
+                onChange={(whiskers) => set({ whiskers })}
+                items={[
+                  { value: "minmax", label: "Min to Max" },
+                  { value: "tukey", label: "Tukey" },
+                ]}
+              />
+              <PercentRow
+                label="Whisker caps"
+                help="The width of the whiskers' ends, a share of the box's."
+                value={options.whiskerWidth}
+                limits={GRAPH_LIMITS.whiskerWidth}
+                onChange={(whiskerWidth) => set({ whiskerWidth })}
+              />
+            </>,
           )}
-      {pointsGroup(
-        context,
-        <Toggle label="Show points" checked={options.showPoints} onChange={(showPoints) => set({ showPoints })} />,
-      )}
+      {showPoints}
     </>
+  );
+  // Bars behind the points of Individual values and Interleaved scatter, off by default; side
+  // by side (an interleaved scatter of groups), with their gap.
+  const barsBehind = (
+    <Group title="Bars">
+      <Toggle label="Show bars" checked={options.bars} onChange={(bars) => set({ bars })} />
+      {options.bars &&
+        graphType === "grouped-scatter" &&
+        options.groupLayout === "interleaved" &&
+        context.seriesNames.length > 1 &&
+        gap}
+      {options.bars && shapeRows(context)}
+    </Group>
   );
   switch (graphType) {
     case "individual":
       return (
         <>
-          <Group title="Bars">
-            <Toggle label="Show bars" checked={options.bars} onChange={(bars) => set({ bars })} />
-            {options.bars && shapeRows(context)}
-          </Group>
+          {barsBehind}
           {points}
         </>
       );
@@ -370,24 +425,17 @@ function ownStyle(context: SectionContext): React.ReactNode {
         </>
       );
     case "residuals":
-      return (
-        <>
-          <Choice
-            label="Plot"
-            value={options.residualsAs}
-            onChange={(residualsAs) => set({ residualsAs })}
-            items={[
-              { value: "x", label: "Against X" },
-              { value: "qq", label: "QQ plot" },
-            ]}
-          />
-          {points}
-        </>
-      );
     case "qq-plot":
       return points;
     case "xy-bar":
       return shapes("Bars", context.seriesNames.length > 1 && gap);
+    case "column-hbars":
+      return (
+        <>
+          {shapes("Bars")}
+          {showPoints}
+        </>
+      );
     case "grouped-stacked":
     case "histogram":
       return shapes("Bars");
@@ -399,14 +447,24 @@ function ownStyle(context: SectionContext): React.ReactNode {
       return (
         <>
           {groups}
-          {graphType === "grouped-scatter" ? points : shapes("Bars", options.groupLayout === "interleaved" && gap)}
+          {graphType === "grouped-scatter" ? (
+            <>
+              {barsBehind}
+              {points}
+            </>
+          ) : (
+            <>
+              {shapes("Bars", options.groupLayout === "interleaved" && gap)}
+              {graphType === "grouped-hbars" && showPoints}
+            </>
+          )}
         </>
       );
     case "grouped-lines":
     case "volcano":
       return (
         <>
-          {points}
+          {graphType === "grouped-lines" ? showPoints : points}
           {graphType === "volcano" && (
             <Group title="Labels">
               <Stepper
@@ -431,6 +489,28 @@ function ownStyle(context: SectionContext): React.ReactNode {
           onChange={(pieShowPercent) => set({ pieShowPercent })}
         />,
       );
+    case "survival":
+      return (
+        options.survivalShowCensors &&
+        options.survivalMode !== "counts" && (
+          <Group title="Censored ticks">
+            <Stepper
+              label="Size (px)"
+              help="The height of the tick marking each censored subject."
+              value={options.pointSize}
+              {...GRAPH_LIMITS.pointSize}
+              step={1}
+              onChange={(pointSize) => set({ pointSize })}
+            />
+            <ThicknessRow
+              label="Thickness"
+              value={options.pointOutline}
+              limits={GRAPH_LIMITS.lineWidth}
+              onChange={(pointOutline) => set({ pointOutline })}
+            />
+          </Group>
+        )
+      );
     case "heatmap":
       return (
         <Group title="Cells">
@@ -438,11 +518,6 @@ function ownStyle(context: SectionContext): React.ReactNode {
             label="Show values"
             checked={options.heatmapShowValues}
             onChange={(heatmapShowValues) => set({ heatmapShowValues })}
-          />
-          <Toggle
-            label="Show color legend"
-            checked={options.heatmapShowScale}
-            onChange={(heatmapShowScale) => set({ heatmapShowScale })}
           />
         </Group>
       );

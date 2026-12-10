@@ -23,7 +23,7 @@ import {
   type SigComparison,
 } from "../overlays/significance-overlay";
 import { cutoffAsP, cutoffOfP } from "../types/volcano";
-import { Choice, NumRow, Toggle, type SetOptions } from "./panel-controls";
+import { Choice, NumRow, ThicknessRow, Toggle, type SetOptions } from "./panel-controls";
 import type { SectionContext } from "./panel-controls";
 
 // The analyses whose results name pairs of columns with a P value.
@@ -147,7 +147,7 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
         </div>
         <Toggle
           label="Show threshold lines"
-          help="Dashed lines at the two cutoffs."
+          help="Lines at the two cutoffs (their style in Style ▸ Lines)."
           checked={options.volcanoShowThresholds}
           onChange={(volcanoShowThresholds) => set({ volcanoShowThresholds })}
         />
@@ -246,6 +246,14 @@ function SignificanceControls({
               help="The short ticks at each end of a bracket, down to the groups it compares."
               checked={options.sigEnds}
               onChange={(sigEnds) => set({ sigEnds })}
+            />
+          )}
+          {options.sigDisplay !== "letters" && (
+            <ThicknessRow
+              label="Bracket thickness"
+              value={options.sigWidth}
+              limits={GRAPH_LIMITS.sigWidth}
+              onChange={(sigWidth) => set({ sigWidth })}
             />
           )}
           <Stepper

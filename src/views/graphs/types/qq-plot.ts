@@ -33,7 +33,7 @@ export function qqTraces(samples: { name: string; values: number[] }[], paint: P
         showlegend: false,
         x: ends,
         y: ends.map((e) => m + s * e),
-        line: { ...paint.line(name, i), dash: "dash" },
+        line: paint.fit(name, i, "dash"),
         hoverinfo: "skip",
       },
     ];
@@ -51,6 +51,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
 export const qqPlot: GraphModule = {
   label: "QQ plot",
   family: "column",
+  legend: true,
   axes: () => ({ x: "range", y: "scale" }),
   points: () => true,
   build,

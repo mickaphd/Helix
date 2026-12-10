@@ -2,13 +2,13 @@
 // the window, the project windows and what they open, and the menus. Everything else in
 // the app is plain web code.
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, LogicalPosition } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getVersion, setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { Image } from "@tauri-apps/api/image";
 import { CheckMenuItem, Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
 import { emit, listen } from "@tauri-apps/api/event";
-import { message, save } from "@tauri-apps/plugin-dialog";
+import { message, open, save } from "@tauri-apps/plugin-dialog";
 import type { RVector } from "./stats/webr";
 
 /** False when the UI runs in a plain browser (`npm run web`, for development) or in the tests. */
@@ -73,6 +73,15 @@ export function pickSavePath(title: string, defaultPath: string, name: string, e
 // ── Files ──────────────────────────────────────────────────────────────
 
 export const readText = (path: string) => invoke<string>("read_text", { path });
+
+/** An image's bytes (a figure's: PNG, JPEG or TIFF). */
+export const readImage = (path: string) => invoke<ArrayBuffer>("read_image", { path });
+
+/** The images chosen in an Open panel (none if cancelled). */
+export async function chooseImages(title: string, extensions: string[], multiple = true): Promise<string[]> {
+  const chosen = await open({ title, multiple, filters: [{ name: "Images", extensions }] });
+  return chosen === null ? [] : [chosen].flat();
+}
 
 /** Atomic write (temp file + rename). Bytes go as a raw body, not JSON. */
 export function writeFile(path: string, data: string | Uint8Array) {
@@ -225,11 +234,13 @@ export function onOpening(handler: (opening: Opening) => void) {
   return () => void off.then((f) => f());
 }
 
-/** Calls `handler` with the files dropped on the window. */
-export function onDrop(handler: (paths: string[]) => void) {
+/** Calls `handler` with the files dropped on the window, and where (px of the page). */
+export function onDrop(handler: (paths: string[], at: { x: number; y: number }) => void) {
   if (!isNative) return () => {};
   const off = getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
-    if (payload.type === "drop") handler(payload.paths);
+    if (payload.type !== "drop") return;
+    const { x, y } = payload.position.toLogical(devicePixelRatio);
+    handler(payload.paths, { x, y });
   });
   return () => void off.then((f) => f());
 }
@@ -368,11 +379,19 @@ function shifted({ rgba, width, height }: Picture, by: number): Picture {
   return { rgba: wider, width: width + by, height };
 }
 
-/** Shows a native context menu at the pointer (the call returns once it has closed). An
- *  item may show a picture before its text, in a submenu too. */
-export async function popupMenu(items: PopupItem[]) {
+/** Shows a native context menu at the pointer, or `at` a point of the window (under the
+ *  button it drops from); the call returns once it has closed. An item may show a picture
+ *  before its text, in a submenu too. The item chosen acts once the menu has closed: an
+ *  Open panel asked for while macOS closes it never shows. */
+export async function popupMenu(items: PopupItem[], at?: { x: number; y: number }) {
   if (!isNative) return;
   const images: Image[] = [];
+  let shown = true;
+  const chosen: (() => void)[] = [];
+  const later =
+    <T>(action: (id: T) => void) =>
+    (id: T) =>
+      shown ? chosen.push(() => action(id)) : action(id);
   // Each picture becomes an image the menu can show, freed once it has closed; in a menu
   // of pictures alone (as macos.rs tells them: no text; separators aside), centered.
   const withImages = async (list: PopupItem[]): Promise<MenuItems> => {
@@ -380,6 +399,7 @@ export async function popupMenu(items: PopupItem[]) {
     const alone = list.every((item) => !("text" in item) || picture(item));
     return Promise.all(
       list.map(async (item) => {
+        if ("action" in item && typeof item.action === "function") item = { ...item, action: later(item.action) };
         if ("icon" in item && isPicture(item.icon)) {
           const picture = alone ? shifted(item.icon, CENTERING) : item.icon;
           const image = await Image.new(picture.rgba, picture.width, picture.height);
@@ -395,8 +415,10 @@ export async function popupMenu(items: PopupItem[]) {
   };
   return inTurn(async () => {
     const menu = await Menu.new({ items: await withImages(items) });
-    await menu.popup();
+    await menu.popup(at && new LogicalPosition(at.x, at.y));
     await menu.close();
     for (const image of images) void image.close();
+    shown = false;
+    for (const act of chosen) act();
   });
 }

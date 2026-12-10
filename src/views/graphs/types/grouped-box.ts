@@ -48,7 +48,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
             ),
             y: undefined,
             boxpoints: false,
-            whiskerwidth: 0.5,
+            whiskerwidth: options.whiskerWidth,
           },
     );
     if (!options.showPoints && boxPoints(options))
@@ -84,6 +84,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
 export const groupedBox: GraphModule = {
   label: "Box and violin",
   family: "grouped",
+  legend: true,
   axes: CATEGORY_AXES,
   defaults: { fill: 0.5, pointSize: 5, outline: 2 },
   points: boxPoints,

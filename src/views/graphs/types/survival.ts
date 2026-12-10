@@ -9,8 +9,7 @@ import type { GraphOptions } from "../../../store/types";
 import type { GraphModule, GraphFigure } from "..";
 import { pairUp, type Column } from "../../../lib/dataset";
 import { INK, type Paint } from "../plot/paint";
-import { marginsFor, titleOf, XY_AXES, xyLayout } from "../plot/layouts";
-import { withOpacity } from "../../../lib/palettes";
+import { inTableOrder, marginsFor, titleOf, XY_AXES, xyLayout } from "../plot/layouts";
 import { atRisk, kaplanMeier } from "../../../lib/kaplan-meier";
 import { pretty } from "../../../lib/histogram";
 import { maxOf } from "../../../lib/summary";
@@ -54,7 +53,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       traces.push(steps(km.t, percent(km.lower), { width: 0 }), {
         ...steps(km.t, percent(km.upper), { width: 0 }),
         fill: "tonexty",
-        fillcolor: withOpacity(color, 0.2), // light: the curves' bands overlap
+        fillcolor: paint.errorBand(y.name, i),
       });
     }
     traces.push({
@@ -71,7 +70,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
         legendgroup: y.name,
         x: km.censorT,
         y: percent(km.censorS),
-        marker: { color, size: 9, symbol: "line-ns-open", line: { width: 1.5 } },
+        marker: { color, size: options.pointSize, symbol: "line-ns-open", line: { width: options.pointOutline } },
         showlegend: false,
         hoverinfo: "skip",
       });
@@ -79,8 +78,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
     return traces;
   });
 
-  // The groups in table order: Plotly would list them backwards once a band fills.
-  const figure = { data, layout: { ...layout, legend: { ...(layout.legend as object), traceorder: "normal" } } };
+  const figure = { data, layout: inTableOrder(layout) };
   return byCodes && options.survivalAtRisk && options.xScale === "linear"
     ? withAtRisk(figure, xCol, ySeries, options, paint)
     : figure;
@@ -164,4 +162,12 @@ function withAtRisk(figure: GraphFigure, xCol: Column, ySeries: Column[], option
   };
 }
 
-export const survival: GraphModule = { label: "Survival curve", family: "xy", axes: XY_AXES, lines: () => true, build };
+export const survival: GraphModule = {
+  label: "Survival curve",
+  family: "xy",
+  legend: true,
+  axes: XY_AXES,
+  lines: () => true,
+  defaults: { pointSize: 9, pointOutline: 1.5 }, // its censored ticks
+  build,
+};

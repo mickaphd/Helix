@@ -30,7 +30,7 @@ import { dataControls } from "./data-section";
 import { styleControls } from "./style-section";
 import { axesControls } from "./axes-section";
 import type { SectionContext } from "./panel-controls";
-import { VOLCANO_SERIES } from "../types/volcano";
+import { NOT_SIGNIFICANT, NS, VOLCANO_SERIES } from "../types/volcano";
 import { MatchSection } from "./match-graph";
 import { DrawingsSection } from "./drawings-section";
 
@@ -65,8 +65,8 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
   "shape",
   "kind",
   "whiskers",
+  "whiskerWidth",
   "xyStyle",
-  "residualsAs",
   "groupLayout",
   "bars",
   "showPoints",
@@ -81,16 +81,21 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
   "barGap",
   "lineWidth",
   "lineDash",
+  "lineColor",
+  "errorStyle",
   "errorWidth",
   "errorCaps",
+  "errorFill",
   "errorColor",
   "errorDirection",
-  "survivalShowCensors",
-  "survivalShowBand",
-  "survivalAtRisk",
+  "fitWidth",
+  "fitDash",
+  "fitColor",
+  "bandFill",
+  "bandColor",
   "pieShowPercent",
   "heatmapShowValues",
-  "heatmapShowScale",
+  "showLegend",
   "volcanoLabelCount",
 ];
 
@@ -156,11 +161,11 @@ export function FormatPanel(props: Props) {
 
   const palette = paletteOf(options);
   // What each series offers besides its color, while the graph draws it: its points'
-  // shape, its line's dashes (a Mean & error line is one gray connector, not a series'),
+  // shape, its line's dashes (not a Mean & error line, one connector, nor a volcano's cutoffs),
   // the pattern over its fill.
   const offer = {
     shape: module.points?.(options),
-    dash: module.lines?.(options) && family !== "column",
+    dash: module.lines?.(options) && family !== "column" && family !== "volcano",
     pattern: module.patterns?.(options),
   };
   const statistics = statisticsControls(props);
@@ -175,7 +180,7 @@ export function FormatPanel(props: Props) {
           title="Statistics"
           icon={<SigmaIcon />}
           {...fold("Statistics")}
-          action={reset(["sigDisplay", "sigEnds", "sigSize", "sigGap"])}
+          action={reset(["sigDisplay", "sigEnds", "sigWidth", "sigSize", "sigGap"])}
         >
           {statistics}
         </Section>
@@ -202,18 +207,21 @@ export function FormatPanel(props: Props) {
             onChange={(p) => set({ palette: savedPalette(p), series: withoutColors(options.series) })}
             onReverse={() => set({ palette: reversedPalette(palette), series: withoutColors(options.series) })}
           />
-          {seriesNames.map((name) => {
+          {[...seriesNames, ...(family === "volcano" ? [NOT_SIGNIFICANT.key] : [])].map((name) => {
             const own = options.series?.[name];
             return (
               <SeriesRow
                 key={name}
-                label={family === "volcano" ? VOLCANO_SERIES[name] : name}
+                label={family === "volcano" ? (VOLCANO_SERIES[name] ?? NOT_SIGNIFICANT.label) : name}
                 palette={palette}
                 style={{
-                  // Its color is its place's among the table's series (`allSeries`).
+                  // Its color is its place's among the table's series (`allSeries`); a volcano's
+                  // genes not significant, gray.
                   color:
                     own?.color ??
-                    paletteColor(palette, Math.max(0, props.allSeries.indexOf(name)), props.allSeries.length),
+                    (name === NOT_SIGNIFICANT.key
+                      ? NS
+                      : paletteColor(palette, Math.max(0, props.allSeries.indexOf(name)), props.allSeries.length)),
                   shape: own?.shape ?? options.pointShape,
                   dash: own?.dash ?? options.lineDash,
                   pattern: own?.pattern,

@@ -201,15 +201,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
         set({ points: stylePoints(options.points, [text.name], { labelOffset: text.at }) });
     },
     // With the pointer in hand, a press on a drawing is its own (drawing-edit.tsx); a drag
-    // of a significance bracket moves it up or down; a click on a title types it in place,
+    // of a significance bracket moves it along the value axis; a click on a title types it in place,
     // a drag of an axis title moves it from its axis or to it.
     press: (e) => {
       if (draw.tool !== "select") return false;
       if (draw.press(e)) return true;
-      const bracket = plotEl && bracketAt(plotEl, e.clientX, e.clientY);
+      const bracket = plotEl && bracketAt(plotEl, e.clientX, e.clientY, !!horizontal);
       if (bracket) {
         const shifts = options.sigShifts ?? {};
-        dragBracket(plotEl, e, bracket, (d) =>
+        dragBracket(plotEl, e, bracket, !!horizontal, (d) =>
           set({ sigShifts: { ...shifts, [bracket]: placed((shifts[bracket] ?? 0) + d) } }),
         );
         return true;

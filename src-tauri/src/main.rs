@@ -40,6 +40,7 @@ fn main() {
             projects::choose_project,
             projects::cancel_quit,
             files::read_text,
+            files::read_image,
             files::write_file,
             files::read_my_palettes,
             files::write_my_palettes,

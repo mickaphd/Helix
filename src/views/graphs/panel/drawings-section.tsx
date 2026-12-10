@@ -18,20 +18,12 @@ export function drawingNames(drawings: Drawing[]): string[] {
   const counts: Record<string, number> = {};
   return drawings.map((d) => {
     counts[d.kind] = (counts[d.kind] ?? 0) + 1;
-    return d.text?.trim() || `${TOOLS.find((t) => t.tool === d.kind)!.label} ${counts[d.kind]}`;
+    return d.text?.replace(/\s+/g, " ").trim() || `${TOOLS.find((t) => t.tool === d.kind)!.label} ${counts[d.kind]}`;
   });
 }
 
-export function DrawingsSection({
-  drawings,
-  chosen,
-  choose,
-  editText,
-  remove,
-  restack,
-  setBehind,
-  ...fold
-}: {
+/** What the drawings' section and right-click menu do with them. */
+type DrawingActions = {
   drawings: Drawing[];
   chosen: number | null;
   choose: (k: number) => void;
@@ -43,36 +35,38 @@ export function DrawingsSection({
   restack: (k: number, front: boolean) => void;
   /** Draws drawing `k` under the data or over it (a graph's: none on a figure). */
   setBehind?: (k: number, on: boolean) => void;
-  collapsed: boolean;
-  onToggle: (all: boolean) => void;
-}) {
-  if (!drawings.length) return null;
-  const names = drawingNames(drawings);
-  const menu = (k: number) => {
-    choose(k);
-    void popupMenu([
-      { text: "Bring to Front", enabled: k < drawings.length - 1, action: () => restack(k, true) },
-      { text: "Send to Back", enabled: k > 0, action: () => restack(k, false) },
-      ...(setBehind && drawings[k].kind !== "text" && drawings[k].kind !== "arrow"
-        ? [
-            {
-              text: "Behind Data",
-              checked: drawings[k].behind === true,
-              action: () => setBehind(k, !drawings[k].behind),
-            },
-          ]
-        : []),
-      separator,
-      { text: "Delete", action: () => remove([k]) },
-      {
-        text: "Delete All Drawings…",
-        action: async () => {
-          if (await confirmDelete("Delete all the drawings?", "Undo brings them back."))
-            remove(drawings.map((_, i) => i));
-        },
+};
+
+/** Drawing `k`'s right-click menu, in the section and on the plot: it is picked first. */
+export function drawingMenu({ drawings, choose, remove, restack, setBehind }: DrawingActions, k: number) {
+  choose(k);
+  void popupMenu([
+    { text: "Bring to Front", enabled: k < drawings.length - 1, action: () => restack(k, true) },
+    { text: "Send to Back", enabled: k > 0, action: () => restack(k, false) },
+    ...(setBehind && drawings[k].kind !== "text" && drawings[k].kind !== "arrow"
+      ? [{ text: "Behind Data", checked: drawings[k].behind === true, action: () => setBehind(k, !drawings[k].behind) }]
+      : []),
+    separator,
+    { text: "Delete", action: () => remove([k]) },
+    {
+      text: "Delete All Drawings…",
+      action: async () => {
+        if (await confirmDelete("Delete all the drawings?", "Undo brings them back."))
+          remove(drawings.map((_, i) => i));
       },
-    ]);
-  };
+    },
+  ]);
+}
+
+export function DrawingsSection({
+  collapsed,
+  onToggle,
+  ...props
+}: DrawingActions & { collapsed: boolean; onToggle: (all: boolean) => void }) {
+  const { drawings, chosen, choose, editText } = props;
+  if (!drawings.length) return null;
+  const fold = { collapsed, onToggle };
+  const names = drawingNames(drawings);
   return (
     <Section title={`Drawings (${drawings.length})`} icon={<ShapesIcon />} {...fold}>
       <div className="flex flex-col gap-0.5">
@@ -86,7 +80,7 @@ export function DrawingsSection({
             onDoubleClick={() => editText(k)}
             onContextMenu={(e) => {
               e.preventDefault();
-              menu(k);
+              drawingMenu(props, k);
             }}
             after={
               <span

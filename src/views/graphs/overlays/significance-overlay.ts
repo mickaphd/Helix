@@ -1,12 +1,12 @@
 // Significance on a graph of columns, or of a grouped table's cells: an analysis's pairwise
 // comparisons drawn as brackets (a line with two down-ticks and "*", "ns" or the P value)
-// between the two compared, or as letters over each. Positions use the category X axis for
+// between the two compared, or as letters over each (right of them on horizontal bars). Positions use the category X axis for
 // X and data coordinates for Y, each bracket above the tallest mark it spans (bars, points,
 // error bars), the Y auto-range grown to fit.
 import type { AnalysisOutcome, ComparedCell } from "../../../stats/types";
 import type { GraphOptions, GraphType, ProjectNode } from "../../../store/types";
 import type { Column } from "../../../lib/dataset";
-import { addToLayout, type GraphFigure } from "..";
+import { addToLayout, GRAPHS, type GraphFigure } from "..";
 import { isSignificant, pStars, pText } from "../../../lib/format";
 import { centers, errors } from "../plot/traces";
 import { groupOffset, perRowStats, rowCountOf, rowLabels, separatedPositions } from "../plot/rows";
@@ -68,21 +68,24 @@ export function deriveComparisons(outcome: AnalysisOutcome | null): SigCompariso
 }
 
 /** The highest drawn Y for each column, so a bracket can clear the actual marks —
- *  bars/points/whiskers AND the error-bar cap. `mean-error` draws only the center
- *  ± error, so its top is center+error; the point/box families also draw every raw
+ *  bars/points/whiskers AND the error-bar cap. `mean-error` and horizontal bars draw only
+ *  the center ± error, so its top is center+error; the point/box families also draw every raw
  *  value, so their top includes the data max. Aligned to `columns` order. */
 function columnTops(
   columns: Column[],
   graphType: GraphType,
   center: GraphOptions["center"],
   error: GraphOptions["error"],
+  showPoints: boolean,
 ): number[] {
   const middle = centers(columns, center);
   const err = errors(columns, error);
   return columns.map((c, i) => {
     if (c.values.length === 0) return 0;
     const errTop = middle[i] + (err?.[i] ?? 0);
-    return graphType === "mean-error" ? errTop : c.values.reduce((a, b) => Math.max(a, b), errTop);
+    return graphType === "mean-error" || (graphType === "column-hbars" && !showPoints)
+      ? errTop
+      : c.values.reduce((a, b) => Math.max(a, b), errTop);
   });
 }
 
@@ -119,8 +122,8 @@ function heights(spots: Spot[], scale: GraphOptions["yScale"]) {
  *  bracket-drag.ts). */
 export const bracketName = (key: string) => `sig:${key}`;
 
-/** A line of bracket `name`, from (x0, y0) to (x1, y1) in data coordinates. */
-const segment = (name: string, x0: number, x1: number, y0: number, y1: number) => ({
+/** A line of bracket `name`, `width` px thick, from (x0, y0) to (x1, y1) in data coordinates. */
+const segment = (name: string, width: number, x0: number, x1: number, y0: number, y1: number) => ({
   name,
   type: "line",
   xref: "x",
@@ -129,7 +132,7 @@ const segment = (name: string, x0: number, x1: number, y0: number, y1: number) =
   x1,
   y0,
   y1,
-  line: { color: INK, width: 1.2 },
+  line: { color: INK, width },
   layer: "above",
 });
 
@@ -143,7 +146,7 @@ const segment = (name: string, x0: number, x1: number, y0: number, y1: number) =
  *  log10 of them (`onAxis`). */
 /** How a comparison's label is drawn: its size as chosen, else from the graph's text; how far
  *  above where it stands, in px (`yshift`: the same on any scale). */
-type Label = { size?: number; gap: number; fontSize: number };
+type Label = { size?: number; gap: number; fontSize: number; width: number };
 
 /** The size of a comparison's label until one is chosen, following the graph's text (Text ▸
  *  Size): its letters or P value a point above it, its stars, small glyphs, 1.8 times it. */
@@ -157,6 +160,7 @@ function significanceOverlay(
   scale: GraphOptions["yScale"],
   local: boolean,
   label: Label,
+  room: { px: number; across: boolean },
   shifts: GraphOptions["sigShifts"] = {},
 ): { shapes: unknown[]; annotations: unknown[]; top: number } {
   const { log, lift, tops, maxTop, floor, value } = heights(spots, scale);
@@ -187,44 +191,69 @@ function significanceOverlay(
 
   // Interval-graph packing: each bracket takes the lowest free level (no X overlap).
   const levels: [number, number][][] = [];
-  const shapes: unknown[] = [];
-  const annotations: unknown[] = [];
-  let top = maxTop;
-
-  const stars = display !== "pvalue";
-  for (const c of resolved) {
+  const placedAt = resolved.map((c) => {
     let level = levels.findIndex((band) => band.every(([lo, hi]) => c.hi < lo || c.lo > hi));
     if (level === -1) {
       level = levels.length;
       levels.push([]);
     }
     levels[level].push([c.lo, c.hi]);
+    return level;
+  });
 
-    // Base gap above what it clears, then extra room per stacked level so brackets never
-    // crowd each other (a bigger star label needs the headroom); then where it was moved,
-    // in these units, so it keeps its place on any scale and as the data change.
-    const yL = baseOf(c.lo, c.hi) + unit * (1 + level * 1.7 + (shifts[c.key] ?? 0));
+  const stars = display !== "pvalue";
+  const size = label.size ?? labelSize(label.fontSize, stars);
+  const texts = resolved.map((c) => (stars ? pStars(c.p) : pText(c.p)));
+  // The room a label takes from its bar to the next bar up, in px: its height above it, or
+  // across (lying bars) its width beside it; the gap chosen added.
+  const need =
+    Math.max(0, label.gap) +
+    (room.across
+      ? 10 + Math.max(...texts.map((t) => t.length)) * size * (stars ? 0.42 : 0.48)
+      : 8 + size * (stars ? 0.4 : 1.1));
+  // Base gap above what it clears, then a step per stacked level, wide enough in px for a
+  // label (the axis's px per unit estimated from the graph's size, the range growing with
+  // the levels: a few rounds settle it); then where it was moved, in these units, so it
+  // keeps its place on any scale and as the data change.
+  const levelOf = (i: number, step: number) =>
+    baseOf(resolved[i].lo, resolved[i].hi) + unit * (1 + placedAt[i] * step + (shifts[resolved[i].key] ?? 0));
+  // Above the highest bar, room for its label too.
+  let [step, head] = [1.7, 1.6];
+  for (let round = 0; round < 8; round++) {
+    const high = Math.max(maxTop, ...resolved.map((_, i) => levelOf(i, step))) + unit * head;
+    const perUnit = (room.px / ((high - floor) * 1.1)) * unit;
+    step = Math.min(Math.max(1.7, need / perUnit), 24);
+    head = Math.max(1.6, step);
+  }
+
+  const shapes: unknown[] = [];
+  const annotations: unknown[] = [];
+  let top = maxTop;
+  resolved.forEach((c, i) => {
+    const yL = levelOf(i, step);
     const [y, foot] = [value(yL), value(yL - unit * 0.35)];
     const name = bracketName(c.key);
-    shapes.push(segment(name, c.lo, c.hi, y, y));
-    if (ends) shapes.push(segment(name, c.lo, c.lo, y, foot), segment(name, c.hi, c.hi, y, foot));
+    const line = (x0: number, x1: number, y1: number) => segment(name, label.width, x0, x1, y, y1);
+    shapes.push(line(c.lo, c.hi, y));
+    if (ends) shapes.push(line(c.lo, c.lo, foot), line(c.hi, c.hi, foot));
     annotations.push({
       name,
       unit, // Helix's own, for a drag (bracket-drag.ts): the units its shift is kept in
       xref: "x",
       yref: "y",
       x: (c.lo + c.hi) / 2,
-      // Stars, small glyphs, are drawn larger than the graph's text and sit snug on the
-      // bracket; the P-value label keeps a hair of breathing room.
-      y: yL + unit * (stars ? 0.02 : 0.08),
-      text: stars ? pStars(c.p) : pText(c.p),
+      // The P-value label keeps a hair of breathing room above its bar.
+      y: yL + unit * (stars ? 0 : 0.08),
+      text: texts[i],
       showarrow: false,
       yanchor: "bottom",
-      yshift: label.gap,
-      font: { color: INK, size: label.size ?? labelSize(label.fontSize, stars) },
+      // Stars are drawn high in their line (asterisks stand at the letters' tops): taken down
+      // to sit snug on the bar (beside it, `turned` centers them).
+      yshift: label.gap - (stars && !room.across ? size * 0.45 : 0),
+      font: { color: INK, size },
     });
-    top = Math.max(top, yL + unit * 1.6); // headroom for the bracket + its label
-  }
+    top = Math.max(top, yL + unit * head);
+  });
 
   return { shapes, annotations, top: value(top) };
 }
@@ -318,7 +347,9 @@ function lettersOverlay(
 }
 
 /** The grouped graphs that draw stars: each group's values at a row stand side by side. */
-export const GROUPED_STARS = new Set<GraphType>(["grouped-bars", "grouped-scatter", "grouped-box"]);
+export const GROUPED_STARS = new Set<GraphType>(["grouped-bars", "grouped-hbars", "grouped-scatter", "grouped-box"]);
+/** Those of bars (upright or lying), placed by Plotly in a row's slot. */
+const GROUPED_BARS = new Set<GraphType>(["grouped-bars", "grouped-hbars"]);
 
 /** A grouped graph's spots: each group at each row, at its place on the axis (bars side by
  *  side in a row's slot, Plotly's 0.2 gap between rows; points and boxes at their offsets;
@@ -336,7 +367,7 @@ function groupedSpots(
   const xOf = (g: number, r: number) =>
     separated
       ? separated.posOf(g, r)
-      : graphType === "grouped-bars"
+      : GROUPED_BARS.has(graphType)
         ? r - 0.4 + (0.8 * (g + 0.5)) / n
         : r + groupOffset(g, n);
   return groups.flatMap((group, g) => {
@@ -344,7 +375,8 @@ function groupedSpots(
     return Array.from({ length: rows }, (_, r) => {
       const values = valuesAt(group.columns, r);
       const bar = center[r] == null ? -Infinity : center[r]! + (error?.[r] ?? 0);
-      const top = graphType === "grouped-bars" ? bar : Math.max(bar, ...values);
+      // Bars clear their error bar; their points too, when shown.
+      const top = GROUPED_BARS.has(graphType) && !options.showPoints ? bar : Math.max(bar, ...values);
       return { key: spotKey(group.name, r), x: xOf(g, r), top, mid: center[r] ?? 0 };
     }).filter((s) => Number.isFinite(s.top));
   });
@@ -362,14 +394,15 @@ export function addSignificance(
   titles?: (string | null)[],
 ) {
   const letters = options.sigDisplay === "letters";
-  const label = { size: options.sigSize, gap: options.sigGap, fontSize: options.fontSize };
+  const label = { size: options.sigSize, gap: options.sigGap, fontSize: options.fontSize, width: options.sigWidth };
   const selected = letters ? comparisons : comparisons.filter((c) => (options.sigPairs ?? []).includes(c.key));
   if (!selected.length) return;
   const grouped = GROUPED_STARS.has(graphType);
+  const across = !!GRAPHS[graphType].horizontal;
   const middle = centers(columns, options.center);
   const spots = grouped
     ? groupedSpots(columns, graphType, options, titles)
-    : columnTops(columns, graphType, options.center, options.error).map((top, i) => ({
+    : columnTops(columns, graphType, options.center, options.error, options.showPoints).map((top, i) => ({
         key: columns[i].name,
         x: i,
         top,
@@ -385,10 +418,42 @@ export function addSignificance(
         options.yScale,
         grouped,
         label,
+        // The value axis's length, about: the graph's height (width, lying) less its margins.
+        { px: 0.55 * (across ? options.width : options.height), across },
         options.sigShifts,
       );
-  addToLayout(fig, overlay);
-  const yaxis = (fig.layout.yaxis ??= {}) as Record<string, unknown>;
-  const range = (yaxis.autorangeoptions ??= {}) as Record<string, unknown>;
+  // Lying bars: the same brackets turned, right of what they compare (their value axis is X).
+  addToLayout(fig, across ? turned(overlay) : overlay);
+  const axis = (fig.layout[across ? "xaxis" : "yaxis"] ??= {}) as Record<string, unknown>;
+  const range = (axis.autorangeoptions ??= {}) as Record<string, unknown>;
   range.include = overlay.top;
+}
+
+/** An overlay drawn over a vertical value axis, turned for a horizontal one: X and Y swapped,
+ *  each text right of where it stood above. */
+function turned(overlay: { shapes: unknown[]; annotations: unknown[] }) {
+  const shapes = (overlay.shapes as Record<string, unknown>[]).map(({ x0, x1, y0, y1, xref, yref, ...s }) => ({
+    ...s,
+    x0: y0,
+    x1: y1,
+    y0: x0,
+    y1: x1,
+    xref: yref,
+    yref: xref,
+  }));
+  const annotations = (overlay.annotations as Record<string, unknown>[]).map(
+    ({ x, y, xref, yref, yshift, yanchor: _, ...a }) => ({
+      ...a,
+      // Asterisks stand high in their line: taken down to face the middle of the bar.
+      yshift: /^\*+$/.test(String(a.text)) ? -(a.font as { size: number }).size * 0.25 : 0,
+      x: y,
+      y: x,
+      xref: yref,
+      yref: xref,
+      xshift: yshift,
+      xanchor: "left",
+      yanchor: "middle",
+    }),
+  );
+  return { shapes, annotations };
 }

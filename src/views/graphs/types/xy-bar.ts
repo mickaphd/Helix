@@ -38,6 +38,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
 export const xyBar: GraphModule = {
   label: "Column or bar",
   family: "xy",
+  legend: true,
   axes: XY_AXES,
   patterns: () => true,
   rightAxis: true,

@@ -1,5 +1,5 @@
 // The Format panel's Data section: which of the table's data sets a graph shows, and what
-// it draws of them (center, error bars, replicates, a volcano's columns). Null when it has
+// it draws of them (center, error bars, replicates, a survival curve's band, a volcano's columns). Null when it has
 // nothing for this graph, and the section is left out.
 import * as React from "react";
 import { Checkbox, Input } from "../../../ui/controls";
@@ -8,7 +8,7 @@ import { toggled } from "../../analyses/wizards";
 import type { GraphOptions } from "../../../store/types";
 import { volcanoAxes, volcanoPair } from "../types/volcano";
 import { MAX_BINS } from "../../../lib/histogram";
-import { Choice, ColumnSelectRow, NumRow, type SetOptions } from "./panel-controls";
+import { Choice, ColumnSelectRow, NumRow, Toggle, type SetOptions } from "./panel-controls";
 import { WITH_ERROR_BARS } from "./style-section";
 import type { SectionContext } from "./panel-controls";
 
@@ -167,20 +167,60 @@ function dataOptions(c: SectionContext): React.ReactNode {
         />
       );
     case "survival":
-      // A Survival table holds event codes; survivor counts are an XY table's.
+      // A Survival table holds event codes; survivor counts are an XY table's. What is drawn
+      // of the subjects (censored, the band, the number at risk) comes with event codes alone.
       return (
-        c.tableType === "xy" && (
-          <Choice
-            label="Data format"
-            help="What the Y columns hold: 1 (event) or 0 (censored) for each subject, or how many subjects survive at each X."
-            value={options.survivalMode}
-            onChange={(survivalMode) => set({ survivalMode })}
-            items={[
-              { value: "codes", label: "Event codes" },
-              { value: "counts", label: "Survivor counts" },
-            ]}
-          />
-        )
+        <>
+          {c.tableType === "xy" && (
+            <Choice
+              label="Data format"
+              help="What the Y columns hold: 1 (event) or 0 (censored) for each subject, or how many subjects survive at each X."
+              value={options.survivalMode}
+              onChange={(survivalMode) => set({ survivalMode })}
+              items={[
+                { value: "codes", label: "Event codes" },
+                { value: "counts", label: "Survivor counts" },
+              ]}
+            />
+          )}
+          {options.survivalMode === "codes" && (
+            <>
+              <Toggle
+                label="Show censored ticks"
+                help="A tick on the curve where a subject left the study without the event (censored)."
+                checked={options.survivalShowCensors}
+                onChange={(survivalShowCensors) => set({ survivalShowCensors })}
+              />
+              <Toggle
+                label="Show 95% CI band"
+                help="Each curve's 95% confidence band, shaded (its fill and color in Style)."
+                checked={options.survivalShowBand}
+                onChange={(survivalShowBand) => set({ survivalShowBand })}
+              />
+              {options.xScale === "linear" && (
+                <Toggle
+                  label="Show number at risk"
+                  help="Under the plot, how many subjects of each group are still followed at each tick of X."
+                  checked={options.survivalAtRisk}
+                  onChange={(survivalAtRisk) => set({ survivalAtRisk })}
+                />
+              )}
+            </>
+          )}
+        </>
+      );
+    case "residuals":
+      return (
+        <Choice
+          label="Plot"
+          help="Each residual against its X, or the residuals' QQ plot (how close to a normal distribution they are)."
+          value={options.residualsAs}
+          onChange={(residualsAs) => set({ residualsAs })}
+          items={[
+            { value: "x", label: "Against X" },
+            { value: "qq", label: "QQ plot" },
+          ]}
+        />
       );
     case "xy-scatter":
       if (c.tableType === "multiple") return <VariablePair numericNames={c.numericNames} options={options} set={set} />;

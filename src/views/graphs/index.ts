@@ -20,6 +20,7 @@ import type { Paint } from "./plot/paint";
 import { individual } from "./types/individual";
 import { boxViolin } from "./types/box-violin";
 import { meanError } from "./types/mean-error";
+import { columnHbars } from "./types/column-hbars";
 import { xyScatter } from "./types/xy-scatter";
 import { xyBar } from "./types/xy-bar";
 import { xyArea } from "./types/xy-area";
@@ -75,6 +76,9 @@ export interface GraphModule {
   horizontal?: true;
   /** It can draw some data sets against a right Y axis (`y2Sets`, `withRightAxis`). */
   rightAxis?: true;
+  /** It draws a legend once it shows more than one series (a heatmap, its color legend):
+   *  `showLegend` is then offered. */
+  legend?: true;
   /** Its rows can stand at their titles' values, on a numeric X axis (`rowsAt`). */
   placesRows?: true;
   /** The palette a new graph of this type takes (Okabe-Ito when unset). */
@@ -84,8 +88,10 @@ export interface GraphModule {
   defaults?: Partial<GraphOptions>;
   /** Whether it draws points with these options (their style is then offered). */
   points?: (options: GraphOptions) => boolean;
-  /** Whether it draws series lines with these options (their thickness is then offered). */
+  /** Whether it draws lines with these options (their thickness, dashes, color are then offered). */
   lines?: (options: GraphOptions) => boolean;
+  /** Whether its error can be a band around the line joining its centers (`errorStyle`). */
+  errorBand?: (options: GraphOptions) => boolean;
   /** Whether it fills bars, areas or slices a series' pattern can cover. */
   patterns?: (options: GraphOptions) => boolean;
   build: (
@@ -110,6 +116,7 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   individual,
   "box-violin": boxViolin,
   "mean-error": meanError,
+  "column-hbars": columnHbars,
   "xy-scatter": xyScatter,
   "xy-bar": xyBar,
   "xy-area": xyArea,
@@ -206,7 +213,7 @@ const optionsFor = (types: GraphType[]): SelectorOption<GraphType>[] =>
   types.map((value) => ({ value, label: titleCase(GRAPHS[value].label) }));
 
 /** Graph types scoped per table type — a Column table's columns are independent
- *  groups (bars/box/points), an XY table's are X + Y data series (scatter/line/
+ *  groups (bars, upright or lying/box/points), an XY table's are X + Y data series (scatter/line/
  *  bar/area against a shared X) — so the graphs that make sense differ too.
  *  Grouped tables (groups × replicates, rows = X categories) plot one series per
  *  group across the rows: interleaved scatter / box and violin / bars / stacked /
@@ -215,7 +222,16 @@ const optionsFor = (types: GraphType[]): SelectorOption<GraphType>[] =>
  *  variables) and Contingency (counts) plot as a heatmap too.
  *  Mirrors `ANALYSIS_OPTIONS_BY_TABLE`. */
 export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>[]> = {
-  column: optionsFor(["individual", "box-violin", "mean-error", "histogram", "qq-plot", "pie", "donut"]),
+  column: optionsFor([
+    "individual",
+    "box-violin",
+    "mean-error",
+    "column-hbars",
+    "histogram",
+    "qq-plot",
+    "pie",
+    "donut",
+  ]),
   xy: optionsFor(["xy-scatter", "xy-bar", "xy-area", "residuals", "survival", "volcano"]),
   grouped: optionsFor([
     "grouped-scatter",
@@ -235,7 +251,8 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
 
 /** The graphs of a table of summaries: those that draw each data set's mean and its error. */
 const SUMMARY_GRAPHS: Partial<Record<TableType, SelectorOption<GraphType>[]>> = {
-  column: [{ value: "mean-error", label: "Mean and Error" }], // no median: the mean typed
+  // No median: the mean typed.
+  column: [{ value: "mean-error", label: "Mean and Error" }, ...optionsFor(["column-hbars"])],
   xy: optionsFor(["xy-scatter", "xy-bar", "xy-area"]),
   grouped: optionsFor(["grouped-bars", "grouped-lines", "grouped-stacked", "grouped-hbars", "heatmap"]),
 };
@@ -250,12 +267,12 @@ export type GraphGlyph = "bars" | "hbars" | "points" | "lines" | "box" | "pie" |
 export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {}): GraphGlyph {
   switch (type) {
     case "individual":
+    case "grouped-scatter":
       return options.bars ? "bars" : "points";
     case "mean-error":
       return options.shape === "point" ? "points" : options.shape === "line" ? "lines" : "bars";
     case "xy-scatter":
       return options.xyStyle === "line" || options.xyStyle === "points+line" ? "lines" : "points";
-    case "grouped-scatter":
     case "volcano":
     case "qq-plot":
     case "residuals":
@@ -263,6 +280,7 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
     case "grouped-lines":
     case "xy-area":
       return "lines";
+    case "column-hbars":
     case "grouped-hbars":
       return "hbars";
     case "box-violin":

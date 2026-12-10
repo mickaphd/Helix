@@ -19,6 +19,7 @@ export type GraphType =
   | "individual"
   | "box-violin"
   | "mean-error"
+  | "column-hbars"
   | "xy-scatter"
   | "xy-bar"
   | "xy-area"
@@ -65,6 +66,7 @@ export const GRAPH_CHOICES = {
     "circle-open-dot", "square-open-dot", "diamond-open-dot", "triangle-up-open-dot", "triangle-down-open-dot"],
   lineDash: ["solid", "dash", "dot", "dashdot"],
   errorDirection: ["both", "above"],
+  errorStyle: ["bars", "band"],
   background: ["white", "transparent"],
 } as const;
 type Choice<K extends keyof typeof GRAPH_CHOICES> = (typeof GRAPH_CHOICES)[K][number];
@@ -87,13 +89,16 @@ export const GRAPH_LIMITS = {
   fill: { min: 0, max: 1 },
   pointFill: { min: 0, max: 1 },
   barGap: { min: 0, max: 0.5 },
-  pointSize: { min: 2, max: 20 },
+  pointSize: { min: 1, max: 20 },
   outline: { min: 0, max: 6 },
   pointOutline: { min: 0, max: 6 },
   lineWidth: { min: 0.5, max: 6 },
+  sigWidth: { min: 0.5, max: 6 },
+  whiskerWidth: { min: 0, max: 1 },
   errorWidth: { min: 0.5, max: 6 },
   fitWidth: { min: 0.5, max: 6 },
   bandFill: { min: 0, max: 1 },
+  errorFill: { min: 0, max: 1 },
   axisWidth: { min: 0.5, max: 6 },
   errorCaps: { min: 0, max: 20 },
   xTitleGap: { min: 0, max: 40 },
@@ -124,6 +129,7 @@ export interface GraphOptions {
   // A box's whiskers: to the minimum and maximum, or Tukey's (to the furthest values within
   // 1.5 × IQR of the quartiles, those beyond drawn one by one).
   whiskers: Choice<"whiskers">;
+  whiskerWidth: number; // the width of their ends, a share of the box's
   showPoints: boolean; // overlay individual points on box/violin
   // XY scatter: markers only, connecting line only, or both
   xyStyle: Choice<"xyStyle">;
@@ -180,13 +186,15 @@ export interface GraphOptions {
   // `sigDisplay`: star marks, raw P values, or letters over every group (no brackets);
   // `sigEnds`: a bracket's ends turned down to its two groups, or its bar alone;
   // `sigSize`: its stars', P values' or letters' size, px (none: from the graph's text,
-  // `labelSize`); `sigGap`: how far above its bar (or what a letter tops) they stand, px.
+  // `labelSize`); `sigGap`: how far above its bar (or what a letter tops) they stand, px;
+  // `sigWidth`: its bar's thickness, px.
   sigAnalysisId?: string;
   sigPairs?: string[];
   sigDisplay: Choice<"sigDisplay">;
   sigEnds: boolean;
   sigSize?: number;
   sigGap: number;
+  sigWidth: number;
   // A regression of the table drawn on an XY scatter: a linear one's line and 95% band,
   // computed from the plotted pairs (regression-overlay.ts, checked against R's), or a
   // nonlinear one's curve from its result (fitted-curve.ts); and its note.
@@ -205,7 +213,9 @@ export interface GraphOptions {
   // Heatmap: each cell's value colored along the graph's gradient palette (a Grouped
   // table's cells, each group's center on its row).
   heatmapShowValues: boolean;
-  heatmapShowScale: boolean;
+  // Its legend (a heatmap's color legend), on a graph that has one (its module's `legend`),
+  // drawn once it shows more than one series. Before 1.1.5 a heatmap's was `heatmapShowScale`.
+  showLegend: boolean;
   // Survival curve (Survival and XY tables) — see survival.ts. Two data entry modes:
   // "codes" = one row per subject, cell is an event code (1 = event, 0 = censored)
   // at the paired X (time); computed via Kaplan-Meier. "counts" = cell is the
@@ -264,9 +274,11 @@ export interface GraphOptions {
   pointOutlineColor?: string;
   // The gap between the bars of a row on interleaved grouped bars, as a fraction of the row.
   barGap: number;
-  // Every series line's thickness (px) and dashes; a series' dashes win.
+  // Every line's thickness (px), dashes and color (none: its series', a line of none gray);
+  // a series' dashes win.
   lineWidth: number;
   lineDash: LineDash;
+  lineColor?: string;
   // The data sets it shows (columns, a grouped table's groups, an XY table's Y data sets),
   // by name; none: all of them. One table, many graphs of some of its data sets.
   sets?: string[];
@@ -289,11 +301,15 @@ export interface GraphOptions {
   yTitleGap: number;
   y2TitleGap: number;
   // Error bars, and the mean or median line drawn with them: thickness and cap width (px),
-  // color (none: the series'), and whether they go both ways or only above (right).
+  // color (none: the series'), and whether they go both ways or only above (right). Or a
+  // band around a line of centers (`errorStyle`, XY scatter and connected lines; a survival
+  // curve's 95% band always), filled at `errorFill`.
   errorWidth: number;
   errorCaps: number;
   errorColor?: string;
   errorDirection: Choice<"errorDirection">;
+  errorStyle: Choice<"errorStyle">;
+  errorFill: number;
   // A regression's line or a fitted curve (Style ▸ Fit): thickness, dashes (none: a
   // linear regression's dashed, a curve solid) and color (none: its data set's); its 95%
   // band's fill and color (none: the line's).
@@ -321,6 +337,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   shape: "bar",
   kind: "box",
   whiskers: "minmax",
+  whiskerWidth: 0.5,
   showPoints: false,
   xyStyle: "points",
   xyReplicates: "mean",
@@ -331,13 +348,14 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   sigDisplay: "stars",
   sigEnds: true,
   sigGap: 0,
+  sigWidth: 1,
   regShowLine: true,
   regShowBand: true,
   regBand: "confidence",
   residualsAs: "x",
   regShowEquation: true,
   heatmapShowValues: false,
-  heatmapShowScale: true,
+  showLegend: true,
   survivalMode: "codes",
   survivalShowCensors: true,
   survivalShowBand: false,
@@ -376,6 +394,8 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   fitWidth: 1.5,
   bandFill: 0.5,
   errorDirection: "both",
+  errorStyle: "bars",
+  errorFill: 0.2,
   background: "white",
   width: 640,
   height: 460,
@@ -576,14 +596,30 @@ export type PageSize = keyof typeof PAGES;
 /** A placed graph's width on its page, px. */
 export const PANEL_WIDTH: Limits = { min: 40, max: 2000 };
 
-/** A graph placed on a figure (`graph`: its id): its top left corner and its width on the
- *  page, px; its height keeps the graph's own proportions. */
+/** A graph placed on a figure (`graph`: its id), or an image of the disk (`image`): its top
+ *  left corner and its width on the page, px; its height keeps the graph's or the image's
+ *  own proportions. */
 export interface Panel {
-  graph: string;
+  graph?: string;
+  image?: PanelImage;
   x: number;
   y: number;
   width: number;
 }
+
+/** An image placed on a figure: never copied into the project, only where it is, from the
+ *  project's folder (`relative`, tried first: the folder can move as a whole) and from the
+ *  disk's root (`path`); its size in px, so its place keeps its proportions while it is missing. */
+export interface PanelImage {
+  path: string;
+  relative?: string;
+  width: number;
+  height: number;
+}
+/** An image's size as a figure keeps it, px: its proportions within reason. */
+export const IMAGE_SIZE: Limits = { min: 1, max: 100000 };
+/** The images a figure takes. */
+export const IMAGE_TYPES = ["png", "jpg", "jpeg", "tif", "tiff"];
 
 /** A figure: its page, the graphs placed on it (the first under the others), and what is
  *  drawn by hand over them. */

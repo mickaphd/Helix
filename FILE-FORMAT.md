@@ -130,6 +130,37 @@ and later) names the pairs its Bonferroni, Šidák, Holm-Šidák or Fisher's LSD
 test, each as its two data sets' names joined by a NUL character (`"Control\u0000High"`);
 without it, every pair.
 
+`analysisType` is one of `"descriptive-statistics"`, `"compare-two-groups"`,
+`"one-sample-t"`, `"anova"`, `"kruskal-wallis"`, `"rm-anova"`, `"friedman"`,
+`"shapiro-wilk"`, `"outliers"`, `"correlation"`, `"linear-regression"`,
+`"logistic-regression"`, `"area-under-curve"`, `"nonlinear-regression"`,
+`"two-way-anova"`, `"multiple-t-tests"`, `"correlation-matrix"`, `"multiple-regression"`,
+`"chi-square"`, `"survival"` or `"cox"`. Its params, each optional (absent: the wizard's
+default), and only these (any other value is left out as the file is read):
+
+- Yes or no: `paired`, `gaussian`, `equalVariance` (Student's rather than Welch's),
+  `ratio` (a paired test of ratios), `lognormal` (geometric means: the test runs on the
+  logarithms), `forceOrigin` (a line through 0), `pooledSd` (multiple t tests: one SD for
+  every row), `equalSd` (`false`: Welch's ANOVA), `sphericity` (`false`: the
+  Geisser-Greenhouse correction), `mixed` (a mixed-effects model, for subjects missing
+  values), `interpolate` (the unknowns' X from a standard curve), `rout` (a curve's outliers
+  left out), `grubbs` (Grubbs' test rather than ROUT).
+- Choices: `tails` (`"two-sided"`, `"less"`, `"greater"`); `posthoc` (`"none"`, `"tukey"`,
+  `"bonferroni"`, `"sidak"`, `"holm-sidak"`, `"fisher"`, `"dunnett"`, `"games-howell"`,
+  `"t3"`; on ranks `"none"` or `"dunn"`); `design` of a two-way ANOVA (`"ordinary"`,
+  `"repeated-measures"`, `"nonparametric"`) and its `posthocTarget` (`"groups"` within each
+  row, or `"rows"` within each group); `model` of a nonlinear regression (see
+  `NONLINEAR_MODELS` in `src/stats/types.ts`: `"sigmoidal-4pl-logx"`, `"michaelis-menten"`…);
+  `compare` (`"ec50"`, or `"all"`: one curve for both); `method` (`"pearson"`,
+  `"spearman"`); `mode` (`"x-vs-every-y"`, `"two-datasets"`, `"matrix"`); `correction`
+  (`"holm"`, `"fdr"`, `"none"`); `curveTest` (`"logrank"`, `"trend"`, `"gehan"`); `test` of a
+  contingency table (`"fisher"`, `"yates"`, `"chi-square"`, `"trend"`).
+- Numbers: `hypotheticalValue`, `baseline` (an area's), `q` (ROUT's, in %, 0.01 to 50) and
+  `ecx` (an ECF, in %, 1 to 99).
+- Names of the table's data sets: `x`, `y`, `dependent`, `reference` (a Cox regression's),
+  `control` (Dunnett's: a group, or on a two-way ANOVA a row's title), `compareWith` (the
+  curve compared); lists of them: `ys`, `datasets`, `predictors`, `sets`, `compared`.
+
 ### Graph
 
 ```json
@@ -139,6 +170,12 @@ without it, every pair.
   "graphOptions": { "center": "mean", "error": "sem", "width": 640, "height": 460, … }
 }
 ```
+
+`graphType` is one of `"individual"`, `"box-violin"`, `"mean-error"`, `"column-hbars"`,
+`"xy-scatter"`, `"xy-bar"`, `"xy-area"`, `"grouped-bars"`, `"grouped-scatter"`,
+`"grouped-lines"`, `"grouped-stacked"`, `"grouped-hbars"`, `"grouped-box"`, `"pie"`,
+`"donut"`, `"heatmap"`, `"survival"`, `"volcano"`, `"histogram"`, `"qq-plot"` or
+`"residuals"`. A type this version doesn't know is kept, and says it comes from a newer Helix.
 
 `graphOptions` holds every display setting (see `GraphOptions` in
 `src/store/types.ts`). A missing setting takes its default.
@@ -164,7 +201,7 @@ A graph's colors and style are its own:
   gradient of one color runs from it to itself).
   `reversed: true`: its colors are written from the last (Reverse Colors).
 - `series`: the series styled by hand, by column or group name (a volcano's are
-  `"down"` and `"up"`): `color`, `shape` of its points, `dash` of its line (`"solid"`,
+  `"down"` and `"up"`, and from Helix 1.1.5 `"ns"`, its genes not significant): `color`, `shape` of its points, `dash` of its line (`"solid"`,
   `"dash"`, `"dot"`, `"dashdot"`) and `pattern` over its bars, area or slice
   (`"diagonal"`, `"back-diagonal"`, `"crosshatch"`, `"horizontal"`, `"vertical"`,
   `"grid"`, `"dots"`); the others take the palette's color for their place and the
@@ -179,22 +216,41 @@ A graph's colors and style are its own:
   inserted or deleted rows.
 - `fill`: how opaque bars, boxes, violins and areas are, from 0 to 1; `pointFill`,
   points.
-- `pointSize` (2 to 20) and `pointOutline` (0 to 6), in pixels, and `pointShape`
+- `pointSize` (1 to 20; 2 before Helix 1.1.5) and `pointOutline` (0 to 6), in pixels, and `pointShape`
   (`"circle"`, `"square"`, `"diamond"`, `"triangle-up"`, `"triangle-down"`, or each as a
-  ring round a dot: `"circle-open-dot"`… `"triangle-down-open-dot"`): every point of the graph.
+  ring round a dot: `"circle-open-dot"`… `"triangle-down-open-dot"`): every point of the graph;
+  on a survival curve (Helix 1.1.5 and later), its censored ticks' height and thickness.
 - `outline` (in pixels, 0 to 6) and `outlineColor`: the outline of bars, boxes, violins,
   areas and pie slices; `pointOutlineColor`, of points. Without a color, an outline takes
   the color of what it outlines.
 - `barGap`: on interleaved grouped bars and XY bars, the gap between the bars of a row
-  (or of an X), as a fraction of it, 0 (side by side) to 0.5.
-- `lineWidth`, `lineDash`: every series line's thickness (in pixels, 0.5 to 6) and dashes.
+  (or of an X), as a fraction of it, 0 (side by side) to 0.5; on an interleaved scatter
+  with bars, between its bars.
+- `bars`: `true` draws a bar at the center (mean or median) behind the points of
+  Individual values and, from Helix 1.1.5, of an Interleaved scatter.
+- `showPoints`: `true` draws every value over a box or violin and, from Helix 1.1.5, over
+  horizontal bars, and a Connected lines graph's points (absent `errorStyle`, a file from
+  before 1.1.5, they are shown, as they always were).
+- `lineWidth`, `lineDash`: every line's thickness (in pixels, 0.5 to 6) and dashes; from Helix
+  1.1.5 `lineColor` (none: each series' color; on Mean and error's line and a volcano's
+  cutoff lines, which also take `lineWidth` and `lineDash` from then, gray).
 - `errorWidth` (0.5 to 6) and `errorCaps` (0 to 20), in pixels, `errorColor` (none: each
   series' color) and `errorDirection` (`"both"` or `"above"`: up, or right on horizontal
-  bars): error bars, and the mean or median line drawn with them.
+  bars): error bars, and the mean or median line drawn with them. Helix 1.1.5 and later:
+  `errorStyle` (`"bars"` or `"band"`: a band around the line of centers, on an XY scatter,
+  Connected lines and Mean and error drawn as a line) and `errorFill` (0 to 1; absent: 0.2), the band's opacity, and a
+  survival curve's 95% band's.
 - `fitWidth` (0.5 to 6, pixels), `fitDash` (as `lineDash`; none: a linear regression's line
   dashed, a curve solid) and `fitColor` (none: its data set's color), Helix 1.1.3 and later:
   a regression's line or fitted curve; `bandFill` (0 to 1) and `bandColor` (none: the
-  line's color), its 95% band.
+  line's color), its 95% band. From Helix 1.1.5 also a QQ plot's line (dashed) and a residual
+  plot's line at 0 (dotted; none: black).
+- Absent `errorStyle` (a file from before 1.1.5), a graph keeps the look it had then: a
+  volcano's cutoff lines 1 px and dashed, a survival curve's censored ticks 9 px high and
+  1.5 px thick, a QQ plot's line as thick as its `lineWidth`, a residual plot's 1 px, its
+  brackets 1.2 px.
+- `showLegend` (Helix 1.1.5 and later): `false` hides the graph's legend (a heatmap's color
+  legend). Before, a heatmap's was `heatmapShowScale`, read as `showLegend`.
 - `legend` and `note`: texts moved by hand. The legend (or a heatmap's color legend),
   as a fraction of the plot area from its bottom-left corner; the note (a fit's
   equation), in pixels from the plot's top-left corner, `y` downward. Without them,
@@ -203,7 +259,8 @@ A graph's colors and style are its own:
   its ends turned down to its two groups.
 - `sigSize` and `sigGap` (Helix 1.1.4 and later): the size of a graph's stars, P values or
   letters, in px (8 to 48; none: from the graph's text size), and how far above their bracket
-  (or their group) they stand, in px (−40 to 30; 0 by default).
+  (or their group) they stand, in px (−40 to 30; 0 by default). `sigWidth` (Helix 1.1.5 and
+  later): a bracket's thickness, in px (0.5 to 6; absent: 1.2).
 - `sigShifts` (Helix 1.1.2 and later): significance brackets moved by hand, up or down, by
   comparison (its two data sets' names joined by a NUL character, `"Control\u0000High"`):
   how far, in the brackets' own steps (1 is the gap Helix leaves under the lowest one), so a
@@ -227,7 +284,7 @@ A graph's colors and style are its own:
   a line's ends (an arrow's head at `x1`, `y1`) or a rectangle's or ellipse's opposite
   corners. Its line: `color` (none: the axes' ink), `width` (0.5 to 6 pixels; from 0, no outline, for a rectangle or an ellipse), `dash` (as a
   series' `dash`; an arrow is always drawn solid); its fill: `fill` (none: none) and
-  `opacity` (0 to 1); its `text` (along a line, inside a shape, or the text drawn),
+  `opacity` (0 to 1); its `text` (along a line, inside a shape, or the text drawn; a "\n" breaks its line),
   `fontSize` (8 to 72, before Helix 1.1.4 28; none: the graph's) and `textColor` (none: its
   line's); `behind` (Helix 1.1.4, `true` or absent): a line, rectangle or ellipse drawn
   under the graph's data. A drawing of an unknown kind, or without a place, is left out
@@ -252,7 +309,8 @@ A graph's colors and style are its own:
   across.
 - `whiskers` (Helix 1.1.1 and later): a box's whiskers, `"minmax"` (to the minimum and
   maximum) or `"tukey"` (to the furthest values within 1.5 × IQR of the quartiles, the
-  values beyond drawn one by one).
+  values beyond drawn one by one). `whiskerWidth` (Helix 1.1.5 and later): their ends'
+  width, a share of the box's (0 to 1; 0.5 by default).
 - `rowsAt` (Helix 1.1.1 and later): connected lines place their rows `"order"`, one after
   another, or at their titles' `"values"`, on a numeric X axis, when every row holding
   data is titled by a number.
@@ -264,6 +322,40 @@ A graph's colors and style are its own:
   `"mean"` (its `center`, mean or median, with its `error`), or `"each"` replicate.
 - `binWidth` (Helix 1.0.9 and later): a `"histogram"` graph's bin width, in the values'
   units; without it (or at 0 and under), R's own bins.
+
+The other settings, each by graph type where it applies:
+
+- `title` (the graph's title; empty: none), `axisWidth` (the axes' and ticks' thickness, 0.5
+  to 6 pixels) and `background` (`"white"` or `"transparent"`: the sheet, as exported; a
+  JPEG stays white).
+- `xyStyle`: an XY scatter's `"points"`, `"line"` or `"points+line"`.
+- `pieValue`: a slice is its column's `"sum"` or `"mean"`; `pieShowPercent`: slices
+  labeled by their percent (`true`) or their value.
+- `groupLayout`: a grouped table's groups `"interleaved"` within each row, or
+  `"separated"`, each its own block.
+- `sigAnalysisId` (an analysis's id: the stars come from its comparisons), `sigPairs` (the
+  comparisons bracketed, by key; empty: none) and `sigDisplay` (`"stars"`, `"pvalue"` or
+  `"letters"`, a compact letter display over every group).
+- `regAnalysisId` (an analysis's id: the regression or fitted curve drawn on an XY
+  scatter), `regShowLine`, `regShowBand` (its 95% band), `regBand` (`"confidence"` or
+  `"prediction"`) and `regShowEquation` (its note). An analysis the file doesn't have is
+  forgotten as the file is read: nothing is drawn of it.
+- `residualsAs`: a residual plot's residuals against `"x"`, or their `"qq"` plot.
+- `xVariable`, `yVariable`: a Multiple Variables table's scatter's (or histogram's) variables,
+  by column name; without them, the first two holding numbers.
+- `heatmapShowValues`: each cell's value written on it.
+- `survivalMode`: a survival curve's cells are event `"codes"` (1 event, 0 censored) or
+  survivor `"counts"`; `survivalShowCensors` (ticks at censored subjects), `survivalShowBand`
+  (each curve's 95% band) and `survivalAtRisk` (the number at risk under the plot).
+- A volcano's columns by name: `volcanoX` (the effect), `volcanoY` (its significance) and
+  `volcanoLabel` (the genes' names; without it, the row titles); on a grouped table, the
+  two groups compared, `volcanoGroupA` and `volcanoGroupB`, its X `volcanoEffect`
+  (`"log2ratio"` of the means, or their `"difference"`) and its Y `volcanoSignificance`
+  (Welch's `"pvalue"` or its Benjamini-Hochberg `"fdr"`). `volcanoYIsPValue`: Y holds P
+  values, plotted as −log10 (`true`), or −log10 already. Its cutoffs, `volcanoFcThreshold`
+  (on X, 0 and above) and `volcanoPThreshold` (on the plotted −log10 scale: 1.3 is
+  P = 0.05), drawn when `volcanoShowThresholds`; `volcanoLabelCount` (0 to 50): how many of
+  the most significant genes are named.
 
 A `"dose-response"` graph (before Helix 1.0.7) fitted its own curve, from `doseY` (its data
 set) and `doseModel`. It opens as an `"xy-scatter"` drawing the curve of a new
@@ -285,7 +377,11 @@ itself is; Helix before 1.1.4 leaves a figure out.
   "id": "figure_r7s8", "type": "figure", "name": "Figure 1", "parentId": null,
   "figure": {
     "page": "a4", "landscape": false,
-    "panels": [{ "graph": "graph_p5q6", "x": 40, "y": 40, "width": 357 }],
+    "panels": [
+      { "graph": "graph_p5q6", "x": 40, "y": 40, "width": 357 },
+      { "image": { "path": "/Users/me/Lab/Blots/blot.png", "relative": "../Blots/blot.png",
+                   "width": 800, "height": 400 }, "x": 420, "y": 40, "width": 300 }
+    ],
     "drawings": [{ "kind": "text", "x0": 30, "y0": 30, "text": "A", "fontSize": 20 }]
   }
 }
@@ -296,6 +392,10 @@ itself is; Helix before 1.1.4 leaves a figure out.
 - `panels`: the graphs placed on it, the first under the others: `graph`, a graph's id; its
   top left corner (`x`, `y`) and `width` on the page, px (40 to 2000). Its height keeps the
   graph's own proportions. A graph may be placed several times; a panel of a graph the file
-  doesn't have is left out.
+  doesn't have is left out. From Helix 1.1.5, a panel may hold an `image` instead (PNG, JPEG
+  or TIFF), never copied into the file: where it is on the disk (`path`), and from the
+  project file's folder (`relative`, written at each save, looked at first), and its size in
+  px (`width`, `height`, 1 to 100000: its height on the page keeps its proportions, found or not). An
+  image found nowhere is shown as an empty box. Helix before 1.1.5 leaves such a panel out.
 - `drawings` (optional): what was drawn by hand on the page (panel letters, arrows…), as a
   graph's `drawings`, at px of the page (y down), over the graphs.

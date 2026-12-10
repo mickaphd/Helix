@@ -29,7 +29,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
             ...boxTrace([i], [c.values], options.whiskers),
             y: undefined,
             boxpoints: false,
-            whiskerwidth: 0.5,
+            whiskerwidth: options.whiskerWidth,
           },
     );
     if (options.showPoints) data.push(columnPoints(paint, c, i));

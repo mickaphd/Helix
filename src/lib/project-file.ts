@@ -23,9 +23,11 @@ import {
   type GraphPalette,
   type NodeType,
   type Figure,
+  type Panel,
   type PageSize,
   PAGES,
   PANEL_WIDTH,
+  IMAGE_SIZE,
   PALETTE_KINDS,
   type PaletteColor,
   type PaletteKind,
@@ -72,6 +74,7 @@ import { GRAPHS, graphOptions } from "../views/graphs";
 import { ANALYSES } from "../stats";
 import { isGrouped } from "./dataset";
 import { seriesKeyOf } from "./columns";
+import { folderOf, relativePath } from "./paths";
 import { regroupTable, summaryColumns } from "../views/tables/table-data";
 import { transformTable } from "./transform";
 
@@ -87,8 +90,25 @@ export interface ProjectFilePayload {
 
 // ── Writing ──────────────────────────────────────────────────────────────
 
-export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeId }: ProjectFilePayload): string {
-  const project: ProjectFilePayload = { nodes, rootOrder, childOrder, activeNodeId };
+/** The project as its file's text; written at `path`, the images of its figures are found
+ *  from its folder first (`relative`). */
+export function serializeProjectFile(
+  { nodes, rootOrder, childOrder, activeNodeId }: ProjectFilePayload,
+  path?: string,
+): string {
+  const withImages = (n: ProjectNode): ProjectNode => {
+    if (!path || !n.figure?.panels.some((p) => p.image)) return n;
+    const panels = n.figure.panels.map((p) =>
+      p.image ? { ...p, image: { ...p.image, relative: relativePath(folderOf(path), p.image.path) } } : p,
+    );
+    return { ...n, figure: { ...n.figure, panels } };
+  };
+  const project: ProjectFilePayload = {
+    nodes: Object.fromEntries(Object.entries(nodes).map(([id, n]) => [id, withImages(n)])),
+    rootOrder,
+    childOrder,
+    activeNodeId,
+  };
   return format({ app: "helix", schemaVersion: 1, savedAt: new Date().toISOString(), project }, "") + "\n";
 }
 
@@ -153,7 +173,7 @@ const OPTIONAL_OPTIONS = {
   sigAnalysisId: "text", sigPairs: "texts", sigSize: "number", regAnalysisId: "text", xVariable: "text", yVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text",
   palette: "palette", series: "styles", points: "pointStyles",
-  outlineColor: "color", pointOutlineColor: "color", errorColor: "color", fitColor: "color", bandColor: "color", fitDash: "dash",
+  outlineColor: "color", pointOutlineColor: "color", errorColor: "color", lineColor: "color", fitColor: "color", bandColor: "color", fitDash: "dash",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // Options whose text is the user's (titles, column names), not a choice from a list.
@@ -420,10 +440,24 @@ function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColo
   return { data, colors: { series: colors(seriesColors), cells: colors(pointColors) }, beyond };
 }
 
+/** What a graph of each type drew before 1.1.5, when these had no setting yet. */
+const BEFORE_1_1_5 = (o: Obj): Record<string, Obj> => ({
+  "grouped-lines": { showPoints: true },
+  "qq-plot": { fitWidth: o.lineWidth ?? 2, fitDash: undefined, fitColor: undefined },
+  residuals: { fitWidth: 1, fitDash: undefined, fitColor: undefined },
+  survival: { pointSize: 9, pointOutline: 1.5, errorColor: undefined },
+  volcano: { lineWidth: 1, lineDash: "dash" },
+});
+
 /** Every option, of the right type, one of its choices and within its limits: a missing
  *  or wrong one takes its default, a number beyond its limits the nearest it can be. */
-function readOptions(raw: unknown): GraphOptions {
-  const o = isObj(raw) ? canonical(raw, [...Object.keys(DEFAULT_GRAPH_OPTIONS), ...Object.keys(OPTIONAL_OPTIONS)]) : {};
+function readOptions(raw: unknown, type?: string): GraphOptions {
+  const known = [...Object.keys(DEFAULT_GRAPH_OPTIONS), ...Object.keys(OPTIONAL_OPTIONS)];
+  const { heatmapShowScale, ...o } = isObj(raw) ? canonical(raw, [...known, "heatmapShowScale"]) : ({} as Obj);
+  // Before 1.1.5 a heatmap's color legend had its own switch, now every graph's `showLegend`.
+  if (heatmapShowScale === false && o.showLegend === undefined) o.showLegend = false;
+  // Before 1.1.5 (no `errorStyle`), what has since become a setting was drawn as it was then.
+  if (o.errorStyle === undefined) Object.assign(o, BEFORE_1_1_5(o)[type ?? ""], { sigWidth: 1.2 });
   const out: Obj = { ...o, ...DEFAULT_GRAPH_OPTIONS };
   for (const [key, fallback] of Object.entries(DEFAULT_GRAPH_OPTIONS)) {
     const v = typeof o[key] === "string" && !FREE_TEXT_OPTIONS.has(key) ? lower(o[key]) : o[key];
@@ -477,11 +511,19 @@ const NODE_TYPES: NodeType[] = ["table", "analysis", "graph", "figure"];
 function readFigure(v: unknown): Figure {
   // What this version doesn't know of a figure or a panel is kept.
   const { drawings: raw, ...f } = isObj(v) ? canonical(v, ["page", "landscape", "panels", "drawings"]) : {};
-  const panels = (Array.isArray(f.panels) ? f.panels : []).flatMap((raw) => {
-    const p = isObj(raw) ? canonical(raw, ["graph", "x", "y", "width"]) : {};
+  const panels = (Array.isArray(f.panels) ? f.panels : []).flatMap((raw): Panel[] => {
+    const p = isObj(raw) ? canonical(raw, ["graph", "image", "x", "y", "width"]) : {};
     const width = within(p.width, PANEL_WIDTH);
-    if (typeof p.graph !== "string" || !isFiniteNumber(p.x) || !isFiniteNumber(p.y) || width === undefined) return [];
-    return [{ ...p, graph: p.graph, x: p.x, y: p.y, width }];
+    if (!isFiniteNumber(p.x) || !isFiniteNumber(p.y) || width === undefined) return [];
+    // A graph, or an image (then never a graph too).
+    const { graph, ...rest } = p as Record<string, unknown>;
+    const placed = { ...rest, x: p.x, y: p.y, width };
+    if (p.image === undefined) return typeof graph === "string" ? [{ ...placed, graph }] : [];
+    const i = isObj(p.image) ? canonical(p.image, ["path", "relative", "width", "height"]) : {};
+    const size = [i.width, i.height].flatMap((n) => (isFiniteNumber(n) && n > 0 ? [clamp(n, IMAGE_SIZE)] : []));
+    if (typeof i.path !== "string" || !i.path || size.length < 2) return [];
+    const relative = typeof i.relative === "string" ? { relative: i.relative } : {};
+    return [{ ...placed, image: { ...i, path: i.path, ...relative, width: size[0], height: size[1] } }];
   });
   const drawings = readDrawings(raw);
   return {
@@ -553,7 +595,7 @@ function readNode(
   } else {
     delete node.transform;
     node.graphType = lower(n.graphType) as ProjectNode["graphType"];
-    node.graphOptions = readOptions(n.graphOptions);
+    node.graphOptions = readOptions(n.graphOptions, node.graphType);
     if (!isIn(GRAPHS, node.graphType) && (node.graphType as string) !== DOSE_GRAPH) {
       issues.push({ message: `Graph “${node.name}” uses a chart this version doesn't know.` });
     }
@@ -648,8 +690,9 @@ export function parseProjectFile(
   const activeNodeId = nodeOf(project.activeNodeId) ? (project.activeNodeId as string) : rootOrder[0];
 
   for (const node of Object.values(nodes)) {
-    // A figure keeps the graphs the file has.
-    if (node.figure) node.figure.panels = node.figure.panels.filter((p) => nodeOf(p.graph)?.type === "graph");
+    // A figure keeps its images and the graphs the file has.
+    if (node.figure)
+      node.figure.panels = node.figure.panels.filter((p) => p.image || nodeOf(p.graph)?.type === "graph");
     if (node.type === "graph") {
       if (!node.graphOptions!.palette) colorsFromHelix1(node, tableColors[node.parentId!]?.series);
       pointsFromCells(node, tableColors[node.parentId!]?.cells);
@@ -665,10 +708,10 @@ export function parseProjectFile(
         message: `Graph “${node.name}” isn't a chart Helix offers for a ${TABLES[tableType].label} table.`,
       });
     }
+    // An analysis gone (deleted by an older Helix): the graph draws no stars or fit of it.
     const o = node.graphOptions!;
-    if ((o.sigAnalysisId && !nodeOf(o.sigAnalysisId)) || (o.regAnalysisId && !nodeOf(o.regAnalysisId))) {
-      issues.push({ message: `Graph “${node.name}” refers to an analysis that no longer exists.` });
-    }
+    if (o.sigAnalysisId && !nodeOf(o.sigAnalysisId)) Object.assign(o, { sigAnalysisId: undefined, sigPairs: [] });
+    if (o.regAnalysisId && !nodeOf(o.regAnalysisId)) delete o.regAnalysisId;
   }
 
   const read = { nodes, rootOrder, childOrder, activeNodeId };

@@ -37,7 +37,9 @@ export function drawingParts(
   const ay = (v: number) => (log.y ? Math.log10(v) : v);
   const font = (d: Drawing) => ({ family: FONT, size: d.fontSize ?? fontSize, color: d.textColor ?? d.color ?? INK });
   const line = (d: Drawing) => ({ color: d.color ?? INK, width: d.width, dash: d.dash });
-  const label = (d: Drawing) => (d.text ? { label: { text: d.text, font: font(d) } } : {});
+  // Words on several lines (⌥Return in the field) break where they were typed.
+  const words = (d: Drawing) => (d.text ?? "").replaceAll("\n", "<br>");
+  const label = (d: Drawing) => (d.text ? { label: { text: words(d), font: font(d) } } : {});
   const shapes: unknown[] = [];
   const annotations: unknown[] = [];
   drawings.forEach((d, i) => {
@@ -96,7 +98,7 @@ export function drawingParts(
           x: ax(d.x0),
           y: ay(d.y0),
           showarrow: false,
-          text: d.text ?? "",
+          text: words(d),
           font: font(d),
         });
         break;

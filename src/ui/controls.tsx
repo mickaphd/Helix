@@ -60,6 +60,16 @@ export const Input = ({ className, ...props }: React.ComponentProps<"input">) =>
   <input className={cn(FIELD, className)} {...props} />
 );
 
+/** A text field of as many lines as its text holds (a new line by ⌥Return, the owner's call). */
+export const TextLines = ({ className, ...props }: React.ComponentProps<"textarea">) => (
+  <textarea
+    rows={Math.min(String(props.value ?? "").split("\n").length, 6)}
+    wrap="off"
+    className={cn(FIELD, "h-auto resize-none py-1", className)}
+    {...props}
+  />
+);
+
 /** A number field whose value is `null` while empty or invalid. */
 export function NumberInput({
   value,

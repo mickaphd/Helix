@@ -33,13 +33,14 @@ interface Property {
 
 // prettier-ignore
 const PROPERTIES: Property[] = [
-  { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds", "sigSize", "sigGap"] },
-  { id: "layout", label: "Layout", keys: ["kind", "shape", "xyStyle", "residualsAs", "groupLayout", "whiskers", "showPoints", "bars", "survivalShowCensors", "survivalShowBand", "survivalAtRisk", "volcanoLabelCount", "pieShowPercent", "heatmapShowValues", "heatmapShowScale"], help: "How it is drawn (Draw as, Groups, Show…), from a graph of the same type." },
+  { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds", "sigWidth", "sigSize", "sigGap"] },
+  { id: "layout", label: "Layout", keys: ["kind", "shape", "xyStyle", "residualsAs", "groupLayout", "whiskers", "whiskerWidth", "showPoints", "bars", "survivalShowCensors", "survivalShowBand", "survivalAtRisk", "volcanoLabelCount", "pieShowPercent", "heatmapShowValues"], help: "How it is drawn (Draw as, Groups, Show…), from a graph of the same type." },
   { id: "points", label: "Points", keys: ["pointSize", "pointShape", "pointFill", "pointOutline", "pointOutlineColor"] },
   { id: "shapes", label: "Fill and outline", keys: ["fill", "outline", "outlineColor", "barGap"] },
-  { id: "lines", label: "Lines", keys: ["lineWidth", "lineDash"] },
+  { id: "lines", label: "Lines", keys: ["lineWidth", "lineDash", "lineColor"] },
   { id: "fit", label: "Fit", keys: ["fitWidth", "fitDash", "fitColor", "bandFill", "bandColor"] },
-  { id: "errors", label: "Error bars", keys: ["errorWidth", "errorCaps", "errorColor", "errorDirection"] },
+  { id: "errors", label: "Error bars", keys: ["errorStyle", "errorWidth", "errorCaps", "errorFill", "errorColor", "errorDirection"] },
+  { id: "legend", label: "Legend", keys: ["showLegend"] },
   { id: "colors", label: "Colors", keys: ["palette"], series: ["color"] },
   { id: "marks", label: "Series marks", series: ["shape", "dash", "pattern"], help: "Each series' shape, dash and pattern, in order." },
   { id: "styled", label: "Points styled one by one", keys: ["points"], off: true, help: "Taken only between graphs of the same table." },

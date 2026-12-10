@@ -28,6 +28,8 @@ function chromeLayout(options: GraphOptions): Record<string, unknown> {
     // rescales the whole plot, so the axes/bars resize instead of adding space.
     dragmode: false,
     font: { color: INK, family: FONT, size: options.fontSize },
+    // A legend has no background: moved over the plot, it hides nothing.
+    legend: { bgcolor: "rgba(0,0,0,0)" },
     margin: marginsFor(options),
     // xref: "paper" centers over the plot area (inside the margins), matching where the
     // X-axis title centers — the default "container" ref centers over the whole figure
@@ -47,7 +49,19 @@ function chromeLayout(options: GraphOptions): Record<string, unknown> {
 }
 
 /** The legend, right of the plot, or where it was moved. */
-const legendOf = (options: GraphOptions) => ({ x: 1.02, y: 1, xanchor: "left", ...options.legend });
+const legendOf = (options: GraphOptions) => ({
+  bgcolor: "rgba(0,0,0,0)",
+  x: 1.02,
+  y: 1,
+  xanchor: "left",
+  ...options.legend,
+});
+
+/** Its legend in the series' order: Plotly lists them backwards once a band fills. */
+export const inTableOrder = (layout: Record<string, unknown>) => ({
+  ...layout,
+  legend: { ...(layout.legend as object), traceorder: "normal" },
+});
 
 /** An axis's title, `gap` px from its tick labels; none without text. */
 const axisTitle = (text: string, gap: number) => (text ? { title: { text, standoff: gap } } : {});
@@ -356,7 +370,7 @@ export function xyLayout(
 ): Record<string, unknown> {
   return {
     ...chromeLayout(options),
-    showlegend: seriesCount > 1,
+    showlegend: options.showLegend && seriesCount > 1,
     legend: legendOf(options),
     xaxis: valueXAxis(options, xName),
     yaxis: valueYAxis(options, opts.zeroBase, opts.yName),
@@ -369,7 +383,8 @@ export function xyLayout(
 export function groupedBarLayout(
   options: GraphOptions,
   seriesCount: number,
-  opts: { horizontal?: boolean; separated?: SeparatedAxis } = {},
+  /** `separated`: the rows' ticks on a numeric axis (Separated blocks, or rows numbered). */
+  opts: { horizontal?: boolean; separated?: Omit<SeparatedAxis, "posOf"> } = {},
 ): Record<string, unknown> {
   const value = valueYAxis(options, true);
   // Separated blocks need numeric positions with gaps between them, so they use
@@ -386,7 +401,7 @@ export function groupedBarLayout(
   };
   return {
     ...chromeLayout(options),
-    showlegend: seriesCount > 1,
+    showlegend: options.showLegend && seriesCount > 1,
     legend: legendOf(options),
     xaxis: opts.horizontal ? value : category,
     yaxis: opts.horizontal ? category : value,
@@ -402,10 +417,11 @@ export function groupedScatterLayout(
   seriesCount: number,
   separated?: SeparatedAxis,
   atValues?: boolean,
+  zeroBase?: boolean,
 ): Record<string, unknown> {
   return {
     ...chromeLayout(options),
-    showlegend: seriesCount > 1,
+    showlegend: options.showLegend && seriesCount > 1,
     legend: legendOf(options),
     xaxis: atValues
       ? valueXAxis(options)
@@ -420,7 +436,7 @@ export function groupedScatterLayout(
           ...axisChrome(options),
           ...axisTitle(titleOf(options, "x"), options.xTitleGap),
         },
-    yaxis: valueYAxis(options),
+    yaxis: valueYAxis(options, zeroBase),
   };
 }
 
@@ -494,7 +510,16 @@ export function withRightAxis(
       yaxis2: rightColor ? inColor(yaxis2, rightColor) : yaxis2,
       ...(options.legend
         ? {}
-        : { legend: { orientation: "h", x: 0.5, xanchor: "center", y: 1.02, yanchor: "bottom" } }),
+        : {
+            legend: {
+              ...(fig.layout.legend as object),
+              orientation: "h",
+              x: 0.5,
+              xanchor: "center",
+              y: 1.02,
+              yanchor: "bottom",
+            },
+          }),
     },
   };
 }

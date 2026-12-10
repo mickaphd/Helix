@@ -11,7 +11,7 @@ import {
   convertCommaDecimals,
   deleteColumns,
   deleteRows,
-  hasCommaDecimals,
+  commaDecimals,
   insertColumns,
   insertRows,
   isRangeExcluded,
@@ -163,7 +163,7 @@ export function gridMenu({
       action: () => update(deleteColumns(data, firstData, count), `Delete ${plural(count, "Column")}`),
     });
   }
-  if (hasCommaDecimals(data)) {
+  if (commaDecimals(data)) {
     const text = "Convert Decimal Commas to Points";
     items.push(SEPARATOR, { text, action: () => update(convertCommaDecimals(data), text) });
   }

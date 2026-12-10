@@ -26,7 +26,7 @@ import { withOpacity } from "../../../lib/palettes";
 import { pointKeyOf } from "../../../lib/columns";
 import { num } from "../../../lib/format";
 
-const NS = "#B8BEC9"; // not significant (fixed muted grey)
+export const NS = "#B8BEC9"; // not significant: muted gray, unless colored (series "ns")
 
 /** A gene's key: its row, whatever columns its values come from (see `pointKeyOf`). */
 const geneKey = (row: number) => pointKeyOf("", row);
@@ -78,8 +78,10 @@ export function volcanoAxes<T extends { name: string }>(numeric: T[], all: T[], 
 export const cutoffAsP = (cutoff: number) => Number((10 ** -cutoff).toPrecision(3));
 export const cutoffOfP = (p: number) => -Math.log10(p);
 
-/** A volcano's two colored series, by key: what it calls them. */
+/** A volcano's two colored series, by key: what it calls them. The genes not significant are
+ *  a third, "ns", gray unless colored, out of the palette's places. */
 export const VOLCANO_SERIES: Record<string, string> = { down: "Down-regulated", up: "Up-regulated" };
+export const NOT_SIGNIFICANT = { key: "ns", label: "Not significant" };
 
 function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: (string | null)[]): GraphFigure {
   const axes = volcanoAxes(
@@ -104,6 +106,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   const fc = options.volcanoFcThreshold;
   const down = paint.color("down", 0);
   const up = paint.color("up", 1);
+  const ns = options.series?.ns?.color ?? NS;
   // The significance cutoff, on the plotted (-log10) scale: "what you type = where the
   // line sits", and a gene at or above it passes.
   const sigY = options.volcanoPThreshold;
@@ -139,13 +142,13 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
     const key = geneKey(r);
     const own = options.points?.[key];
     const name = names[r] ?? "";
-    const color = own?.color ?? (!sig ? NS : xv >= 0 ? up : down);
+    const color = own?.color ?? (!sig ? ns : xv >= 0 ? up : down);
     genes.push({
       x: xv,
       y: yv,
       key,
       color,
-      shape: own?.shape ?? (!sig ? options.pointShape : paint.shape(xv >= 0 ? "up" : "down")),
+      shape: own?.shape ?? paint.shape(!sig ? "ns" : xv >= 0 ? "up" : "down"),
       size: own?.size ?? paint.size,
       fill: own?.fill ?? options.pointFill,
       outline: own?.outline ?? paint.outline,
@@ -179,9 +182,10 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   const xs = genes.map((g) => g.x);
   const ys = genes.map((g) => g.y);
 
-  // Dashed guide lines: vertical at ±FC (or a single x=0 line when FC is 0),
+  // Guide lines (Style ▸ Lines): vertical at ±FC (or a single x=0 line when FC is 0),
   // horizontal at the significance cutoff.
   if (options.volcanoShowThresholds) {
+    const guide = { color: options.lineColor ?? GUIDE, width: options.lineWidth, dash: options.lineDash };
     const vline = (x: number) => ({
       type: "line",
       xref: "x",
@@ -190,7 +194,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
       x1: x,
       y0: 0,
       y1: 1,
-      line: { color: GUIDE, width: 1, dash: "dash" },
+      line: guide,
     });
     const shapes: unknown[] = fc > 0 ? [vline(fc), vline(-fc)] : [vline(0)];
     if (Number.isFinite(sigY)) {
@@ -202,7 +206,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
         x1: 1,
         y0: sigY,
         y1: sigY,
-        line: { color: GUIDE, width: 1, dash: "dash" },
+        line: guide,
       });
     }
     layout.shapes = shapes;
@@ -222,7 +226,8 @@ export const volcano: GraphModule = {
   family: "volcano",
   axes: () => ({ x: "range", y: "range" }),
   palette: "coolwarm",
-  defaults: { pointSize: 5, pointOutline: 0, pointFill: 0.75 },
+  defaults: { pointSize: 5, pointOutline: 0, pointFill: 0.75, lineWidth: 1, lineDash: "dash" },
+  lines: (options) => options.volcanoShowThresholds,
   points: () => true,
   build,
 };

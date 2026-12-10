@@ -91,7 +91,7 @@ async function tiffOf(png: Blob, dpi: number) {
 }
 
 /** What is exported, as alerts and the save panel name it. */
-export type Exported = "Graph" | "Figure";
+type Exported = "Graph" | "Figure";
 
 /** Saves what `draw` draws, of `size` px, as a file the user names (`name` proposed). */
 export async function saveImage(

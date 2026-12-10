@@ -424,15 +424,39 @@ export function dataEdge(data: TableData, r: number, c: number, dr: number, dc: 
   return { r, c };
 }
 
-// A number written with a decimal comma ("1,23"): R only understands ".".
+// A number written with a decimal comma ("1,23"): R only understands ".". One that could be
+// a thousands separator ("1,234") is taken as a decimal comma only in a table holding a
+// certain one ("2,5", "0,125"): it is never turned into a value a thousand times smaller.
 const COMMA_DECIMAL = /^-?\d+,\d+$/;
+const THOUSANDS = /^-?[1-9]\d{0,2},\d{3}$/;
 
-export const hasCommaDecimals = (data: TableData) =>
-  data.rows.some((row) => row.some((cell) => cell !== null && COMMA_DECIMAL.test(cell)));
+const commaCounts = new WeakMap<TableData, { count: number; sure: boolean }>();
+/** The numbers of a table written with a decimal comma: how many (text to Helix), and
+ *  whether one is certain; counted once per version of the table. */
+function commasOf(data: TableData) {
+  let found = commaCounts.get(data);
+  if (!found) {
+    found = { count: 0, sure: false };
+    for (const row of data.rows)
+      for (const cell of row)
+        if (cell !== null && COMMA_DECIMAL.test(cell)) {
+          found.count++;
+          found.sure ||= !THOUSANDS.test(cell);
+        }
+    commaCounts.set(data, found);
+  }
+  return found;
+}
+
+/** How many of its cells hold a number written with a decimal comma ("1,5"). */
+export const commaDecimals = (data: TableData) => {
+  const { count, sure } = commasOf(data);
+  return sure ? count : 0;
+};
 
 export function convertCommaDecimals(data: TableData): TableData {
   const fix = (cell: Cell) => (cell !== null && COMMA_DECIMAL.test(cell) ? cell.replace(",", ".") : cell);
-  return { ...data, rows: data.rows.map((row) => row.map(fix)) };
+  return commaDecimals(data) ? { ...data, rows: data.rows.map((row) => row.map(fix)) } : data;
 }
 
 // ── Clipboard ──────────────────────────────────────────────────────────

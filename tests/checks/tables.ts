@@ -17,6 +17,8 @@ import { analysisOptions } from "../../src/views/analyses";
 import { tCrit95 } from "../../src/lib/student-t";
 import {
   columnsBeyond,
+  commaDecimals,
+  convertCommaDecimals,
   deleteColumns,
   freshColumnNames,
   newGroupedTable,
@@ -538,7 +540,7 @@ check("Tables of summaries: each data set's Mean, SD or SEM and N, drawn and kep
   // Only the graphs of a mean and its error, and the tests computed from summaries.
   deepStrictEqual(
     graphOptions("column", "sd").map((o) => o.value),
-    ["mean-error"],
+    ["mean-error", "column-hbars"],
   );
   deepStrictEqual(
     (["column", "grouped", "xy"] as const).map((t) => analysisOptions(t, "sem").map((o) => o.value)),
@@ -591,4 +593,32 @@ check("Tables of summaries: each data set's Mean, SD or SEM and N, drawn and kep
   };
   const one = read(JSON.stringify(file));
   deepStrictEqual([one.project.nodes.t1.data!.rows.length, one.issues.length > 0], [1, true]);
+});
+
+check("numbers typed with a decimal comma are counted, then turned into points", () => {
+  const data: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["1,5", "1,5", "-2,25"],
+      [null, "1,234.5", "x,1"],
+    ],
+  };
+  strictEqual(commaDecimals(data), 3); // a row title too, never "1,234.5" nor "x,1"
+  const fixed = convertCommaDecimals(data);
+  deepStrictEqual([fixed.rows[0], commaDecimals(fixed)], [["1.5", "1.5", "-2.25"], 0]);
+  // "1,234" may be a thousand and more: a decimal comma only beside a certain one.
+  const thousands: TableData = { columns: ["Title", "A"], rows: [[null, "1,234"]] };
+  strictEqual(commaDecimals(thousands), 0);
+  strictEqual(convertCommaDecimals(thousands), thousands);
+  const french: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      [null, "1,234"],
+      [null, "0,125"],
+    ],
+  };
+  deepStrictEqual(convertCommaDecimals(french).rows, [
+    [null, "1.234"],
+    [null, "0.125"],
+  ]);
 });

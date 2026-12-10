@@ -6,6 +6,7 @@ import { pointKeyOf } from "../../../lib/columns";
 import { boxOf, maxOf, mean, median, minOf, sd, sem } from "../../../lib/summary";
 import { tCrit95 } from "../../../lib/student-t";
 import { seriesPoints, type Paint } from "./paint";
+import { withOpacity } from "../../../lib/palettes";
 
 /** A trace as `withCaps` reads it. */
 interface ErrorTrace {
@@ -32,6 +33,41 @@ export function vectorTraces(data: unknown[]): unknown[] {
  *  Plotly draws each at its x instead of setting them side by side (with their caps'
  *  twins, which share it). */
 export const COLUMN_BAR = { type: "bar", width: 0.6, offsetgroup: "column" } as const;
+
+/** A line of centers `trace` (named for its series, its `index`) with its `errors`: as bars
+ *  on it, or as a band under it (`errorStyle`): its two edges, the upper filled down to the
+ *  lower, one legend item with the line (hiding it hides them all). None where an error is. */
+export function withErrors(
+  trace: { name: string; x: unknown[]; y: (number | null)[] },
+  errors: (number | null)[] | null | undefined,
+  options: GraphOptions,
+  paint: Paint,
+  index: number,
+  color?: string, // the band's, when the line has no series
+): unknown[] {
+  if (!errors) return [trace];
+  if (options.errorStyle === "bars") return [{ ...trace, error_y: paint.errorBars(trace.name, index, errors) }];
+  const edge = (sign: number) => ({
+    type: "scatter",
+    mode: "lines",
+    name: trace.name,
+    legendgroup: trace.name,
+    showlegend: false,
+    x: trace.x,
+    y: trace.y.map((c, k) => (c == null || errors[k] == null ? null : c + sign * errors[k]!)),
+    line: { width: 0 },
+    hoverinfo: "skip",
+  });
+  return [
+    edge(-1),
+    {
+      ...edge(1),
+      fill: "tonexty",
+      fillcolor: color ? withOpacity(color, options.errorFill) : paint.errorBand(trace.name, index),
+    },
+    { ...trace, legendgroup: trace.name },
+  ];
+}
 
 /** The caps of error bars that go one way only: Plotly caps both ends, so those bars
  *  have none, and each such trace gets an invisible twin whose zero-long error bars, at
@@ -226,6 +262,14 @@ export function columnPoints(paint: Paint, c: Column, i: number) {
     hoverinfo: "y",
   };
 }
+
+/** Points drawn along X (on bars lying across): the trace with its X and Y swapped. */
+export const lying = ({ x, y, ...trace }: { x: unknown; y: unknown; [key: string]: unknown }) => ({
+  ...trace,
+  x: y,
+  y: x,
+  hoverinfo: "x",
+});
 
 /** A trace as `pointsOverAxes` reads it. */
 interface MarkersTrace {

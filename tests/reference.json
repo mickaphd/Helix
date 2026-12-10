@@ -19777,6 +19777,9 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -20263,6 +20266,9 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -20439,6 +20445,9 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -20489,6 +20498,190 @@
     "fixedrange": true,
     "automargin": true,
     "rangemode": "tozero"
+   }
+  }
+ },
+ "graph column-hbars column": {
+  "data": [
+   {
+    "type": "bar",
+    "width": 0.6,
+    "offsetgroup": "column",
+    "orientation": "h",
+    "x": [
+     12.3
+    ],
+    "y": [
+     0
+    ],
+    "marker": {
+     "color": "rgba(0,0,0,1)",
+     "line": {
+      "color": "#000000",
+      "width": 1.5
+     }
+    },
+    "error_x": {
+     "type": "data",
+     "array": [
+      5.327332065
+     ],
+     "color": "#000000",
+     "thickness": 1.5,
+     "width": 6
+    },
+    "hoverinfo": "x"
+   },
+   {
+    "type": "bar",
+    "width": 0.6,
+    "offsetgroup": "column",
+    "orientation": "h",
+    "x": [
+     14.9
+    ],
+    "y": [
+     1
+    ],
+    "marker": {
+     "color": "rgba(213,94,0,1)",
+     "line": {
+      "color": "#D55E00",
+      "width": 1.5
+     }
+    },
+    "error_x": {
+     "type": "data",
+     "array": [
+      0.7808552906
+     ],
+     "color": "#D55E00",
+     "thickness": 1.5,
+     "width": 6
+    },
+    "hoverinfo": "x"
+   },
+   {
+    "type": "bar",
+    "width": 0.6,
+    "offsetgroup": "column",
+    "orientation": "h",
+    "x": [
+     19.65
+    ],
+    "y": [
+     2
+    ],
+    "marker": {
+     "color": "rgba(86,180,233,1)",
+     "line": {
+      "color": "#56B4E9",
+      "width": 1.5
+     }
+    },
+    "error_x": {
+     "type": "data",
+     "array": [
+      1.136915518
+     ],
+     "color": "#56B4E9",
+     "thickness": 1.5,
+     "width": 6
+    },
+    "hoverinfo": "x"
+   },
+   {
+    "type": "bar",
+    "width": 0.6,
+    "offsetgroup": "column",
+    "orientation": "h",
+    "x": [
+     10.75
+    ],
+    "y": [
+     3
+    ],
+    "marker": {
+     "color": "rgba(0,158,115,1)",
+     "line": {
+      "color": "#009E73",
+      "width": 1.5
+     }
+    },
+    "error_x": {
+     "type": "data",
+     "array": [
+      1.989028941
+     ],
+     "color": "#009E73",
+     "thickness": 1.5,
+     "width": 6
+    },
+    "hoverinfo": "x"
+   }
+  ],
+  "layout": {
+   "paper_bgcolor": "#ffffff",
+   "plot_bgcolor": "#ffffff",
+   "dragmode": false,
+   "font": {
+    "color": "#111827",
+    "family": "Arial",
+    "size": 13
+   },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
+   },
+   "margin": {
+    "l": 16,
+    "r": 16,
+    "t": 16,
+    "b": 16
+   },
+   "showlegend": false,
+   "xaxis": {
+    "showgrid": false,
+    "zeroline": false,
+    "linecolor": "#111827",
+    "linewidth": 1,
+    "ticks": "outside",
+    "tickwidth": 1,
+    "exponentformat": "none",
+    "fixedrange": true,
+    "automargin": true,
+    "rangemode": "tozero"
+   },
+   "yaxis": {
+    "tickmode": "array",
+    "tickvals": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "ticktext": [
+     "Control",
+     "Low",
+     "High",
+     "Sparse"
+    ],
+    "autotickangles": [
+     0,
+     90
+    ],
+    "range": [
+     -0.5,
+     3.5
+    ],
+    "showgrid": false,
+    "zeroline": false,
+    "linecolor": "#111827",
+    "linewidth": 1,
+    "ticks": "outside",
+    "tickwidth": 1,
+    "exponentformat": "none",
+    "fixedrange": true,
+    "automargin": true
    }
   }
  },
@@ -20636,6 +20829,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -20643,11 +20842,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -20733,6 +20927,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -20740,11 +20940,6 @@
     "b": 16
    },
    "showlegend": false,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -20830,6 +21025,9 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -20888,6 +21086,9 @@
     "color": "#111827",
     "family": "Arial",
     "size": 13
+   },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
    },
    "margin": {
     "l": 16,
@@ -21171,6 +21372,13 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left",
+    "traceorder": "normal"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -21178,11 +21386,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -21314,6 +21517,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -21321,11 +21530,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -21387,6 +21591,7 @@
       "width": 1.5
      }
     },
+    "hoverinfo": "x+y",
     "error_y": {
      "type": "data",
      "array": [
@@ -21399,8 +21604,7 @@
      "color": "#000000",
      "thickness": 1.5,
      "width": 6
-    },
-    "hoverinfo": "x+y"
+    }
    },
    {
     "type": "scatter",
@@ -21427,6 +21631,7 @@
       "width": 1.5
      }
     },
+    "hoverinfo": "x+y",
     "error_y": {
      "type": "data",
      "array": [
@@ -21438,8 +21643,7 @@
      "color": "#E69F00",
      "thickness": 1.5,
      "width": 6
-    },
-    "hoverinfo": "x+y"
+    }
    }
   ],
   "layout": {
@@ -21451,6 +21655,13 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left",
+    "traceorder": "normal"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -21458,11 +21669,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -21766,6 +21972,13 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left",
+    "traceorder": "normal"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -21773,11 +21986,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -21894,6 +22102,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -21901,11 +22115,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -22000,6 +22209,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -22007,11 +22222,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -22144,6 +22354,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -22151,11 +22367,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -22300,6 +22511,13 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left",
+    "traceorder": "normal"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -22307,12 +22525,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left",
-    "traceorder": "normal"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -22633,6 +22845,13 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left",
+    "traceorder": "normal"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -22640,12 +22859,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left",
-    "traceorder": "normal"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -23362,6 +23575,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -23369,11 +23588,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "tickmode": "array",
     "tickvals": [
@@ -23553,6 +23767,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -23560,11 +23780,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "tickmode": "array",
     "tickvals": [
@@ -23669,6 +23884,7 @@
       "width": 1.5
      }
     },
+    "hoverinfo": "x+y",
     "error_y": {
      "type": "data",
      "array": [
@@ -23681,8 +23897,7 @@
      "color": "#000000",
      "thickness": 1.5,
      "width": 6
-    },
-    "hoverinfo": "x+y"
+    }
    },
    {
     "type": "scatter",
@@ -23717,6 +23932,7 @@
       "width": 1.5
      }
     },
+    "hoverinfo": "x+y",
     "error_y": {
      "type": "data",
      "array": [
@@ -23729,8 +23945,7 @@
      "color": "#E69F00",
      "thickness": 1.5,
      "width": 6
-    },
-    "hoverinfo": "x+y"
+    }
    },
    {
     "type": "scatter",
@@ -23765,6 +23980,7 @@
       "width": 1.5
      }
     },
+    "hoverinfo": "x+y",
     "error_y": {
      "type": "data",
      "array": [
@@ -23777,8 +23993,7 @@
      "color": "#56B4E9",
      "thickness": 1.5,
      "width": 6
-    },
-    "hoverinfo": "x+y"
+    }
    }
   ],
   "layout": {
@@ -23790,6 +24005,13 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left",
+    "traceorder": "normal"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -23797,11 +24019,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "tickmode": "array",
     "tickvals": [
@@ -23942,6 +24159,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -23949,11 +24172,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "category",
     "autotickangles": [
@@ -24117,6 +24335,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -24124,11 +24348,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "showgrid": false,
     "zeroline": false,
@@ -25250,6 +25469,9 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -25909,6 +26131,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -25916,11 +26144,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "tickmode": "array",
     "tickvals": [
@@ -26128,6 +26351,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -26135,11 +26364,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "tickmode": "array",
     "tickvals": [
@@ -27333,6 +27557,9 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -27501,6 +27728,13 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left",
+    "traceorder": "normal"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -27508,11 +27742,6 @@
     "b": 16
    },
    "showlegend": false,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -27631,6 +27860,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -27638,11 +27873,6 @@
     "b": 16
    },
    "showlegend": false,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -27864,6 +28094,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -27871,11 +28107,6 @@
     "b": 16
    },
    "showlegend": false,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -28097,6 +28328,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -28104,11 +28341,6 @@
     "b": 16
    },
    "showlegend": false,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,
@@ -28299,6 +28531,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -28306,11 +28544,6 @@
     "b": 16
    },
    "showlegend": true,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "category",
     "autotickangles": [
@@ -29419,6 +29652,9 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -29480,6 +29716,12 @@
     "family": "Arial",
     "size": 13
    },
+   "legend": {
+    "bgcolor": "rgba(0,0,0,0)",
+    "x": 1.02,
+    "y": 1,
+    "xanchor": "left"
+   },
    "margin": {
     "l": 16,
     "r": 16,
@@ -29487,11 +29729,6 @@
     "b": 16
    },
    "showlegend": false,
-   "legend": {
-    "x": 1.02,
-    "y": 1,
-    "xanchor": "left"
-   },
    "xaxis": {
     "type": "linear",
     "showgrid": false,

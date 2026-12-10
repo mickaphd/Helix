@@ -27,6 +27,8 @@ export interface Paint {
   pattern: (key: string, index: number) => { shape: string; fgcolor: string; bgcolor: string } | undefined;
   /** Its error bars of `errors` (Plotly's `error_y` or `error_x`; none where null). */
   errorBars: (key: string, index: number, errors: (number | null)[]) => Record<string, unknown>;
+  /** The fill of its error band (the error bars' color, at `errorFill`). */
+  errorBand: (key: string, index: number) => string;
   /** Its fitted line or curve (`dash`: unless chosen) and the 95% band's fill. */
   fit: (key: string, index: number, dash: LineDash) => { color: string; width: number; dash: LineDash };
   band: (key: string, index: number) => string;
@@ -102,7 +104,7 @@ export function paintOf(options: GraphOptions, count: number, order?: string[]):
     color,
     edge,
     line: (key, index) => ({
-      color: color(key, index),
+      color: options.lineColor ?? color(key, index),
       width: options.lineWidth,
       dash: options.series?.[key]?.dash ?? options.lineDash,
     }),
@@ -124,6 +126,7 @@ export function paintOf(options: GraphOptions, count: number, order?: string[]):
         width: above ? 0 : options.errorCaps,
       };
     },
+    errorBand: (key, index) => withOpacity(errorColor(key, index), options.errorFill),
     centerLine: (key, index) => ({ color: errorColor(key, index), width: options.errorWidth }),
     fit: (key, index, dash) => ({
       color: options.fitColor ?? color(key, index),

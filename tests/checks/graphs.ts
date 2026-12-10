@@ -9,12 +9,15 @@ import {
   type GraphOptions,
   type GraphType,
   type ProjectNode,
+  type TableData,
 } from "../../src/store/types";
 import { newGroupedTable, renameGroup, writeBlock } from "../../src/views/tables/table-data";
 import { followTable } from "../../src/store/references";
 import { pairKey } from "../../src/lib/columns";
 import {
   NAMED_COLORS,
+  hexOf,
+  opacityOf,
   PALETTES,
   paletteNamed,
   paletteOf,
@@ -32,6 +35,7 @@ import {
   type GraphFigure,
 } from "../../src/views/graphs";
 import { readTable } from "../../src/lib/dataset";
+import type { ComparedCell } from "../../src/stats/types";
 import { answersFor, WIZARDS } from "../../src/views/analyses/wizards";
 import {
   starsFit,
@@ -220,6 +224,162 @@ check("bars and points have their own fill; new bars under points start half-opa
   strictEqual(newGraphOptions("grouped-bars").fill, 1);
 });
 
+check("every graph with a legend says so, Show legend hides it, and it has no background", () => {
+  const col = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      [null, "1", "2"],
+      [null, "2", "3"],
+      [null, "3", "5"],
+    ],
+  };
+  const xy = {
+    columns: ["Title", "X", "A", "B"],
+    rows: [
+      [null, "1", "1", "0"],
+      [null, "2", "0", "1"],
+      [null, "3", "1", "1"],
+    ],
+  };
+  const gr = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [
+      ["r1", "1", "2", "3", "4"],
+      ["r2", "2", "3", "4", "6"],
+    ],
+  };
+  type Drawn = { layout: { showlegend?: boolean; legend?: { bgcolor?: string } }; data: { showscale?: boolean }[] };
+  const shown = (f: Drawn) => f.layout.showlegend === true || f.data.some((t) => t.showscale === true);
+  for (const type of Object.keys(GRAPHS) as GraphType[]) {
+    const { family, legend } = GRAPHS[type];
+    const data = family === "xy" ? xy : family === "grouped" || family === "heatmap" ? gr : col;
+    const fresh = newGraphOptions(type);
+    const drawn = figureOf(type, data, fresh) as Drawn;
+    strictEqual(shown(drawn), !!legend, type);
+    if (legend) strictEqual(drawn.layout.legend?.bgcolor, "rgba(0,0,0,0)", type);
+    // Moved, or above the plot beside a right Y axis, still none.
+    const moved = figureOf(type, data, { ...fresh, legend: { x: 0.1, y: 0.1 } }) as Drawn;
+    if (legend) strictEqual(moved.layout.legend?.bgcolor, "rgba(0,0,0,0)", type);
+    ok(!shown(figureOf(type, data, { ...fresh, showLegend: false }) as Drawn), type);
+  }
+});
+
+check("horizontal bars draw their stars right of the bars, as upright bars draw them above", () => {
+  const data: TableData = {
+    columns: ["Title", "Ctrl:Y1", "Ctrl:Y2", "Drug:Y1", "Drug:Y2"],
+    rows: [
+      ["r1", "4", "6", "7", "9"],
+      ["r2", "5", "5", "10", "12"],
+    ],
+  };
+  const cell = (group: string, row: number) => ({ group, row });
+  const comparisons = [0, 1].map((r) => ({
+    key: `k${r}`,
+    group1: "Ctrl",
+    group2: "Drug",
+    p: 0.01,
+    cells: [cell("Ctrl", r), cell("Drug", r)] as [ComparedCell, ComparedCell],
+  }));
+  type Part = Record<string, unknown>;
+  const drawn = (type: GraphType) => {
+    const options = { ...newGraphOptions(type), sigAnalysisId: "a", sigPairs: ["k0", "k1"] };
+    const fig = figureOf(type, data, options);
+    addSignificance(fig, readTable(data).numeric, type, options, comparisons, ["r1", "r2"]);
+    return fig.layout as { shapes: Part[]; annotations: Part[]; xaxis: Part; yaxis: Part };
+  };
+  const up = drawn("grouped-bars");
+  const across = drawn("grouped-hbars");
+  // The same brackets, X and Y swapped; their texts right of them, the X range taking them in.
+  deepStrictEqual(
+    across.shapes.map((s) => [s.y0, s.y1, s.x0, s.x1]),
+    up.shapes.map((s) => [s.x0, s.x1, s.y0, s.y1]),
+  );
+  deepStrictEqual(
+    across.annotations.map((a) => [a.y, a.x, a.xanchor, a.text]),
+    up.annotations.map((a) => [a.x, a.y, "left", a.text]),
+  );
+  deepStrictEqual(across.xaxis.autorangeoptions, up.yaxis.autorangeoptions);
+});
+
+check("a Column table's horizontal bars are its upright bars turned, their stars too", () => {
+  const data = treatments(["Vehicle", "Low", "High"]);
+  const comparisons = [{ key: "k", group1: "Vehicle", group2: "High", p: 0.001 }];
+  type Part = Record<string, unknown>;
+  const drawn = (type: GraphType) => {
+    const options = { ...newGraphOptions(type), sigAnalysisId: "a", sigPairs: ["k"] };
+    const fig = figureOf(type, data, options);
+    addSignificance(fig, readTable(data).numeric, type, options, comparisons);
+    const layout = fig.layout as { shapes: Part[]; xaxis: Part; yaxis: Part };
+    return { bars: fig.data as Part[], ...layout };
+  };
+  const up = drawn("mean-error");
+  const across = drawn("column-hbars");
+  deepStrictEqual(
+    across.bars.map((b) => [b.y, b.x, (b.error_x as Part).array]),
+    up.bars.map((b) => [b.x, b.y, (b.error_y as Part).array]),
+  );
+  deepStrictEqual(across.yaxis.ticktext, up.xaxis.ticktext);
+  deepStrictEqual(
+    across.shapes.map((s) => [s.y0, s.y1, s.x0, s.x1]),
+    up.shapes.map((s) => [s.x0, s.x1, s.y0, s.y1]),
+  );
+});
+
+check("horizontal bars can show their points, each over its own bar", () => {
+  type Trace = { type: string; x: number[]; y: number[]; orientation?: string };
+  const column = treatments(["Vehicle", "Low", "High"]);
+  const fresh = newGraphOptions("column-hbars");
+  ok(!(figureOf("column-hbars", column, fresh).data as Trace[]).some((t) => t.type === "scatter"));
+  const traces = figureOf("column-hbars", column, { ...fresh, showPoints: true }).data as Trace[];
+  const points = traces.filter((t) => t.type === "scatter");
+  // Each column's values along X, around its bar's place on Y.
+  deepStrictEqual(
+    points.map((p) => p.x),
+    [0, 1, 2].map((c) => [1, 2, 3].map((r) => r + c)),
+  );
+  ok(points.every((p, i) => p.y.every((y) => Math.abs(y - i) < 0.3)));
+  const groupedData: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [
+      ["r1", "1", "3", "5", "7"],
+      ["r2", "2", "4", "6", "8"],
+    ],
+  };
+  const fig = figureOf("grouped-hbars", groupedData, { ...newGraphOptions("grouped-hbars"), showPoints: true });
+  const bars = (fig.data as Trace[]).filter((t) => t.type === "bar");
+  const dots = (fig.data as Trace[]).filter((t) => t.type === "scatter");
+  // The rows numbered (their names as ticks), each group's points near its bar's center.
+  deepStrictEqual(bars[0].y, [0, 1]);
+  deepStrictEqual((fig.layout.yaxis as { ticktext: string[] }).ticktext, ["r1", "r2"]);
+  ok(dots[0].y.every((y) => [-0.2, 0.8].some((at) => Math.abs(y - at) < 0.1)));
+  ok(dots[1].y.every((y) => [0.2, 1.2].some((at) => Math.abs(y - at) < 0.1)));
+});
+
+check("an interleaved scatter can draw its bars behind its points", () => {
+  type Trace = { type: string; x: number[]; y: number[] };
+  const data: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [
+      ["r1", "1", "3", "5", "7"],
+      ["r2", "2", "4", null, null],
+    ],
+  };
+  const fresh = newGraphOptions("grouped-scatter");
+  ok(!(figureOf("grouped-scatter", data, fresh).data as Trace[]).some((t) => t.type === "bar"));
+  const traces = figureOf("grouped-scatter", data, { ...fresh, bars: true }).data as Trace[];
+  const bars = traces.filter((t) => t.type === "bar");
+  // One bar per group and row holding values, at the mean, drawn before (under) its points.
+  deepStrictEqual(
+    bars.map((b) => b.y),
+    [[2, 3], [6]],
+  );
+  const pointsA = traces.find((t) => t.type !== "bar")!;
+  ok(traces.indexOf(bars[0]) < traces.indexOf(pointsA));
+  deepStrictEqual(bars[0].x, [0 - 0.28, 1 - 0.28]);
+  strictEqual(graphGlyph("grouped-scatter", { bars: true }), "bars");
+  strictEqual(graphGlyph("grouped-scatter", {}), "points");
+});
+
 check("outlines take the color of what they outline, or the one chosen", () => {
   const data = twoColumns;
   // Each column's bar, then its points: the traces with an outline.
@@ -323,7 +483,8 @@ check("letters: groups sharing one don't differ, “a” the highest, and only w
     [[23], [36], [21], 21],
   );
   deepStrictEqual([sizes("stars", 13, { sigSize: 30 }), sizes("letters", 13, { sigSize: 30 })[0]], [[30], 30]);
-  deepStrictEqual([labels("stars", 13)[0].yshift, labels("pvalue", 13, { sigGap: -4 })[0].yshift], [0, -4]);
+  // Stars come down to sit snug on their bar (asterisks stand high in their line).
+  deepStrictEqual([labels("stars", 13)[0].yshift, labels("pvalue", 13, { sigGap: -4 })[0].yshift], [-23 * 0.45, -4]);
 });
 
 check("100 % stacked bars: each row's segments make 100", () => {
@@ -675,9 +836,11 @@ check("texts moved by hand stay where they were dropped", () => {
   const xy = { columns: ["Title", "X", "Y1", "Y2"], rows: [[null, "1", "2", "3"]] };
   const moved: GraphOptions = { ...newGraphOptions("xy-scatter"), legend: { x: 0.5, y: 0.2 }, note: { x: 30, y: 40 } };
   deepStrictEqual(figureOf("xy-scatter", xy, moved).layout.legend, {
+    bgcolor: "rgba(0,0,0,0)",
     x: 0.5,
     y: 0.2,
     xanchor: "left",
+    traceorder: "normal",
   });
   const heat = GRAPHS.heatmap.build(readTable(xy).numeric, moved, paintOf(moved, 0)).data[0] as { colorbar?: object };
   deepStrictEqual(heat.colorbar, { exponentformat: "none", x: 0.5, y: 0.2 });
@@ -876,7 +1039,155 @@ check("the sidebar's icon of a graph says what it draws", () => {
   strictEqual(graphGlyph("xy-scatter", { xyStyle: "points+line" }), "lines");
   strictEqual(graphGlyph("xy-scatter", {}), "points");
   strictEqual(graphGlyph("grouped-hbars"), "hbars");
+  strictEqual(graphGlyph("column-hbars"), "hbars");
   strictEqual(graphGlyph("box-violin"), "box");
   strictEqual(graphGlyph("heatmap"), "cells");
   for (const type of Object.keys(GRAPHS) as GraphType[]) ok(graphGlyph(type, newGraphOptions(type)), type);
+});
+
+check("error bands: around the centers, filled at the band's Fill, on every graph that offers one", () => {
+  type Trace = { name: string; y: (number | null)[]; fill?: string; fillcolor?: string; error_y?: object };
+  const xy = {
+    columns: ["Title", "X", "A:Y1", "A:Y2"],
+    rows: [
+      [null, "1", "1", "3"],
+      [null, "2", "2", "6"],
+    ],
+    groups: 1,
+    replicates: 2,
+  };
+  const gr = {
+    columns: ["Title", "A:Y1", "A:Y2"],
+    rows: [
+      ["r1", "1", "3"],
+      ["r2", "2", "6"],
+    ],
+  };
+  for (const [type, data] of [
+    ["xy-scatter", xy],
+    ["grouped-lines", gr],
+  ] as const) {
+    const options = { ...newGraphOptions(type), xyReplicates: "mean" as const, error: "sd" as const };
+    const bars = figureOf(type, data, options).data as Trace[];
+    ok(bars.length === 1 && bars[0].error_y, type);
+    const [lower, upper, line] = figureOf(type, data, { ...options, errorStyle: "band", errorFill: 0.3 })
+      .data as Trace[];
+    const sd = [Math.SQRT2, 2 * Math.SQRT2];
+    deepStrictEqual(
+      [lower.y, upper.y, line.y],
+      [
+        [2 - sd[0], 4 - sd[1]],
+        [2 + sd[0], 4 + sd[1]],
+        [2, 4],
+      ],
+      type,
+    );
+    deepStrictEqual([upper.fill, opacityOf(upper.fillcolor!), line.error_y], ["tonexty", 0.3, undefined], type);
+  }
+  // A survival curve's 95% band too: no transparency is fixed.
+  const surv = readTable({ columns: ["Title", "Days", "A"], rows: [1, 2, 3, 4].map((d) => [null, `${d}`, "1"]) });
+  const options = { ...newGraphOptions("survival"), survivalShowBand: true, errorFill: 0.45 };
+  const band = (GRAPHS.survival.build(surv.numeric, options, paintOf(options, 1)).data as Trace[]).find((t) => t.fill);
+  strictEqual(opacityOf(band!.fillcolor!), 0.45);
+});
+
+check("Connected lines show their points or not; before 1.1.5 they always did", () => {
+  const gr = { columns: ["Title", "A:Y1"], rows: [["r1", "1"]] };
+  const modes = [true, false].map(
+    (showPoints) =>
+      (figureOf("grouped-lines", gr, { ...newGraphOptions("grouped-lines"), showPoints }).data[0] as { mode: string })
+        .mode,
+  );
+  deepStrictEqual(modes, ["lines+markers", "lines"]);
+  const older = fileOf();
+  older.project.nodes.g1.graphType = "grouped-lines";
+  Object.assign(older.project.nodes.g1.graphOptions, { showPoints: false, errorStyle: undefined });
+  strictEqual(read(JSON.stringify(older)).project.nodes.g1.graphOptions!.showPoints, true);
+});
+
+check("nothing drawn keeps a fixed look: brackets, guide lines, censored ticks, whiskers, line colors", () => {
+  type Shape = { line: { width: number; dash?: string; color: string } };
+  type Trace = { line?: { color: string }; fillcolor?: string; marker?: { size: number; line: { width: number } } };
+  // A bracket's thickness.
+  const key = pairKey("A", "B");
+  const sig = { ...newGraphOptions("individual"), sigPairs: [key], sigWidth: 2.5 };
+  const fig: GraphFigure = { data: [], layout: {} };
+  addSignificance(fig, readTable(treatments(["A", "B"])).columns, "individual", sig, [
+    { key, group1: "A", group2: "B", p: 0.01 },
+  ]);
+  ok((fig.layout.shapes as Shape[]).every((s) => s.line.width === 2.5));
+  // A residual plot's line at 0 and a QQ plot's line: the Fit's.
+  const fit = { fitWidth: 3, fitDash: "dashdot" as const, fitColor: "#FF0000" };
+  const xy = { columns: ["Title", "X", "Y"], rows: [1, 2, 3, 4].map((x) => [null, `${x}`, `${x * x}`]) };
+  const zero = (figureOf("residuals", xy, { ...newGraphOptions("residuals"), ...fit }).layout.shapes as Shape[])[0];
+  deepStrictEqual(zero.line, { color: "#FF0000", width: 3, dash: "dashdot" });
+  const qq = figureOf("qq-plot", twoColumns, { ...newGraphOptions("qq-plot"), ...fit }).data[1] as Shape;
+  deepStrictEqual(qq.line, { color: "#FF0000", width: 3, dash: "dashdot" });
+  // A volcano's cutoff lines: its Lines.
+  const lines = { lineWidth: 2.5, lineDash: "dot" as const, lineColor: "#00FF00" };
+  const volcano = figureOf("volcano", genes, { ...volcanoOptions, ...lines }).layout.shapes as Shape[];
+  ok(
+    volcano.length && volcano.every((s) => s.line.width === 2.5 && s.line.dash === "dot" && s.line.color === "#00FF00"),
+  );
+  // Its genes not significant: gray, or their color.
+  const nsColors = (options: object) =>
+    new Set(
+      (figureOf("volcano", genes, { ...volcanoOptions, ...options }).data as { marker: { color: string[] } }[]).flatMap(
+        (t) => t.marker.color.map(hexOf),
+      ),
+    );
+  ok(nsColors({}).has("#B8BEC9") && nsColors({ series: { ns: { color: "#FF00FF" } } }).has("#FF00FF"));
+  // Every line's color, a series' or the one chosen; the mean line of Mean and error too.
+  const two = {
+    columns: ["Title", "A:Y1", "B:Y1"],
+    rows: [
+      ["r1", "1", "2"],
+      ["r2", "3", "4"],
+    ],
+  };
+  const series = figureOf("grouped-lines", two, { ...newGraphOptions("grouped-lines"), lineColor: "#00FF00" });
+  deepStrictEqual(
+    (series.data as Trace[]).map((t) => t.line?.color),
+    ["#00FF00", "#00FF00"],
+  );
+  const mean = { ...newGraphOptions("mean-error"), shape: "line" as const, error: "sd" as const };
+  strictEqual(
+    (figureOf("mean-error", treatments(["A", "B"]), { ...mean, lineColor: "#00FF00" }).data[0] as Trace).line!.color,
+    "#00FF00",
+  );
+  // ... whose error can be a band too, in the error bars' color.
+  const banded = figureOf("mean-error", treatments(["A", "B"]), { ...mean, errorStyle: "band", errorColor: "#0000FF" });
+  strictEqual(hexOf((banded.data as Trace[])[1].fillcolor!), "#0000FF");
+  // A survival curve's censored ticks.
+  const surv = readTable({
+    columns: ["Title", "Days", "A"],
+    rows: [
+      [null, "1", "1"],
+      [null, "2", "0"],
+      [null, "3", "1"],
+    ],
+  });
+  const options = { ...newGraphOptions("survival"), pointSize: 14, pointOutline: 3 };
+  const ticks = (GRAPHS.survival.build(surv.numeric, options, paintOf(options, 1)).data as Trace[]).find(
+    (t) => t.marker,
+  );
+  deepStrictEqual([ticks!.marker!.size, ticks!.marker!.line.width], [14, 3]);
+  // A box's whisker caps.
+  const box = figureOf("box-violin", twoColumns, { ...newGraphOptions("box-violin"), whiskerWidth: 0.8 }).data[0];
+  strictEqual((box as { whiskerwidth: number }).whiskerwidth, 0.8);
+});
+
+check("a graph from before 1.1.5 looks as it did then", () => {
+  const older = (type: string, options: object) => {
+    const file = fileOf();
+    file.project.nodes.g1.graphType = type;
+    Object.assign(file.project.nodes.g1.graphOptions, { errorStyle: undefined, ...options });
+    return read(JSON.stringify(file)).project.nodes.g1.graphOptions!;
+  };
+  const was = (type: string, options: object, keys: string[]) =>
+    keys.map((k) => (older(type, options) as unknown as Record<string, unknown>)[k]);
+  deepStrictEqual(was("volcano", { lineWidth: 2, lineDash: "solid" }, ["lineWidth", "lineDash"]), [1, "dash"]);
+  deepStrictEqual(was("survival", { pointSize: 7 }, ["pointSize", "pointOutline"]), [9, 1.5]);
+  deepStrictEqual(was("qq-plot", { lineWidth: 3 }, ["fitWidth"]), [3]);
+  deepStrictEqual(was("residuals", {}, ["fitWidth", "sigWidth"]), [1, 1.2]);
 });

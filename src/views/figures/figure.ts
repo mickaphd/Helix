@@ -8,6 +8,7 @@ import {
   type Figure,
   type PageSize,
   type Panel,
+  type PanelImage,
   type ProjectNode,
 } from "../../store/types";
 
@@ -35,22 +36,37 @@ export function graphSize(graph: ProjectNode | undefined) {
   return { width: o.width, height: o.height };
 }
 
-/** Where a placed graph stands on the page: its height keeps the graph's proportions. */
-export function rectOf(panel: Panel, graph: ProjectNode | undefined): Rect {
-  const own = graphSize(graph);
+/** A panel's own size: its image's, or its graph's. */
+export const sizeOf = (panel: Panel, nodes: Record<string, ProjectNode>) =>
+  panel.image ?? graphSize(nodes[panel.graph ?? ""]);
+
+/** `figure` with panel `k` showing `image`, at the same place and width. */
+export const withImage = (figure: Figure, k: number, image: PanelImage): Figure => ({
+  ...figure,
+  panels: figure.panels.map((p, i) => (i === k ? { ...p, image } : p)),
+});
+
+/** Where a placed graph or image stands on the page: its height keeps its proportions. */
+export function rectOf(panel: Panel, nodes: Record<string, ProjectNode>): Rect {
+  const own = sizeOf(panel, nodes);
   return { x: panel.x, y: panel.y, width: panel.width, height: (panel.width * own.height) / own.width };
 }
 
-/** Graph `graph` placed with its center at `at`, within the page: at its own size, or half
- *  the page's width inside its margins (two columns) if that is smaller. */
-export function placedAt(graph: ProjectNode, at: { x: number; y: number }, figure: Figure): Panel {
-  const own = graphSize(graph);
+/** A graph or an image (`what`, of size `own`) placed with its center at `at`, within the
+ *  page: at its own size, or half the page's width inside its margins (two columns) if that
+ *  is smaller. */
+export function placedAt(
+  what: Pick<Panel, "graph" | "image">,
+  own: { width: number; height: number },
+  at: { x: number; y: number },
+  figure: Figure,
+): Panel {
   const page = pageOf(figure);
   const width = Math.round(clamp(Math.min(own.width, (page.width - 2 * MARGIN) / 2), PANEL_WIDTH));
   const height = (width * own.height) / own.width;
   const x = clamp(at.x - width / 2, { min: 0, max: Math.max(0, page.width - width) });
   const y = clamp(at.y - height / 2, { min: 0, max: Math.max(0, page.height - height) });
-  return { graph: graph.id, x: Math.round(x), y: Math.round(y), width };
+  return { ...what, x: Math.round(x), y: Math.round(y), width };
 }
 const MARGIN = 40;
 

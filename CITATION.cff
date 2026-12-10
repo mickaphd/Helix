@@ -12,7 +12,7 @@ abstract: >-
 doi: 10.5281/zenodo.24156418
 url: "https://www.helix-desktop.com"
 repository-code: "https://github.com/mickaphd/Helix"
-license: GPL-3.0-or-later
+license: AGPL-3.0-or-later
 keywords:
   - statistics
   - data analysis

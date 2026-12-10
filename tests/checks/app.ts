@@ -65,6 +65,18 @@ check("new items are named among the names taken, and only ever in a table", () 
   strictEqual(reducer(s, { type: "create", node: { ...graph, id: "g4", parentId: "g2" } }), s);
 });
 
+check("a graph forgets a deleted analysis it drew, and draws it again with Undo", () => {
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    ...read(serializeProjectFile(fileOf().project)).project,
+    filePath: null,
+  });
+  s = reducer(s, { type: "remove", id: "a1" });
+  strictEqual(s.nodes.g1.graphOptions!.regAnalysisId, undefined);
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes.g1.graphOptions!.regAnalysisId, "a1");
+});
+
 check("a deleted table comes back with its analyses and graphs", () => {
   let s = makeInitialState();
   const tableId = s.rootOrder[0];

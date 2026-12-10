@@ -15,8 +15,9 @@ import {
   groupPoints,
   separatedPositions,
 } from "../plot/rows";
-import { groupedBarLayout, groupedScatterLayout, CATEGORY_AXES, withRightAxis } from "../plot/layouts";
+import { groupedBarLayout, groupedScatterLayout, CATEGORY_AXES, inTableOrder, withRightAxis } from "../plot/layouts";
 import { seriesColors, seriesMarker, seriesPoints, type Paint } from "../plot/paint";
+import { COLUMN_BAR, lying, withErrors } from "../plot/traces";
 
 /** Interleaved / stacked / horizontal bars: one bar trace per group, bar height =
  *  the group's center (mean/median) per row. Stacked bars omit error whiskers
@@ -39,6 +40,14 @@ function buildGroupedBars(
   const separated =
     mode === "group" && options.groupLayout === "separated" ? separatedPositions(groups.length, labels) : undefined;
 
+  // Points need a numeric axis: the rows then stand at 0, 1… with their names as ticks.
+  const withPoints = horizontal && options.showPoints;
+  const numbered = withPoints &&
+    !separated && {
+      tickvals: labels.map((_, r) => r),
+      ticktext: labels,
+      range: [-0.5, rows - 0.5] as [number, number],
+    };
   const stats = groups.map((g) => perRowStats(g.columns, rows, options.center, showError ? options.error : "none"));
   // 100 % stacked bars: each group's share of its row's total.
   const percent = mode === "stack" && options.stackAs === "percent";
@@ -51,7 +60,11 @@ function buildGroupedBars(
 
   const data = groups.map((g, i) => {
     const { center, error } = stats[i];
-    const x = separated ? Array.from({ length: rows }, (_, r) => separated.posOf(i, r)) : labels;
+    const x = separated
+      ? Array.from({ length: rows }, (_, r) => separated.posOf(i, r))
+      : withPoints
+        ? Array.from({ length: rows }, (_, r) => r)
+        : labels;
     return {
       type: "bar",
       name: g.name,
@@ -68,16 +81,33 @@ function buildGroupedBars(
     };
   });
 
+  // Lying bars can show every value over its bar, spread across it, at the bar's center in
+  // its row's slot (as Plotly places a row's bars side by side), or in its own block.
+  const points = withPoints
+    ? groups.map((g, i) => {
+        const at = (r: number) => (separated ? separated.posOf(i, r) : r - 0.4 + (0.8 * (i + 0.5)) / groups.length);
+        const { x, y, keys } = groupPoints(g, i, rows, at);
+        return lying({
+          type: "scatter",
+          mode: "markers",
+          x,
+          y,
+          ...seriesPoints(paint, g.name, i, keys),
+          showlegend: false,
+        });
+      })
+    : [];
+
   // A row's bars apart by `barGap`, so their outlines never overlap.
   const gap = mode === "group" && !separated ? { bargroupgap: options.barGap } : {};
   return {
-    data,
+    data: [...data, ...points],
     layout: {
       ...groupedBarLayout(
         // Percent bars say so on their axis, until it is titled by hand.
         percent && !options.yLabel ? { ...options, yLabel: "Percent of total" } : options,
         groups.length,
-        { horizontal, separated },
+        { horizontal, separated: separated || numbered || undefined },
       ),
       barmode: mode,
       ...gap,
@@ -103,11 +133,11 @@ function buildGroupedLines(
   const values = options.rowsAt === "values" ? rowValues(columns, titles) : undefined;
   const x = values ?? labels.map((_, i) => i);
 
-  const data = groups.map((g, i) => {
+  const data = groups.flatMap((g, i) => {
     const { center, error } = perRowStats(g.columns, rows, options.center, options.error);
-    return {
+    const line = {
       type: "scatter",
-      mode: "lines+markers",
+      mode: options.showPoints ? "lines+markers" : "lines",
       name: g.name,
       x,
       y: center,
@@ -115,23 +145,19 @@ function buildGroupedLines(
       connectgaps: false,
       line: paint.line(g.name, i),
       marker: seriesMarker(paint, g.name, i),
-      ...(error
-        ? {
-            error_y: paint.errorBars(g.name, i, error),
-          }
-        : {}),
       hoverinfo: "x+y",
     };
+    return withErrors(line, error, options, paint, i);
   });
 
   const layout = groupedScatterLayout(options, labels, groups.length, undefined, !!values);
-  return withRightAxis({ data, layout }, options, seriesColors(groups, paint));
+  return withRightAxis({ data, layout: inTableOrder(layout) }, options, seriesColors(groups, paint));
 }
 
 /** Interleaved scatter (individual values): every replicate as a jittered point,
  *  groups fanned out within each row (or, in "Separated" layout, given their own
- *  block of categories), plus a short center line and optional error whiskers
- *  per group. */
+ *  block of categories), plus a short center line, optional error whiskers and
+ *  optional bars behind, per group. */
 function buildGroupedScatter(
   columns: Column[],
   options: GraphOptions,
@@ -145,8 +171,26 @@ function buildGroupedScatter(
   const separated = options.groupLayout === "separated" ? separatedPositions(total, labels) : undefined;
   const data: unknown[] = [];
 
+  // Bars behind the points (as Individual values' on a Column table): one per group and row,
+  // at its center, as wide as the group's place, `barGap` apart.
+  const barWidth = separated || total <= 1 ? COLUMN_BAR.width : (0.56 / (total - 1)) * (1 - options.barGap);
+
   groups.forEach((g, gi) => {
     const basePos = (r: number) => (separated ? separated.posOf(gi, r) : r + groupOffset(gi, total));
+    const { center, error } = perRowStats(g.columns, rows, options.center, options.error);
+
+    if (options.bars) {
+      const held = center.flatMap((c, r) => (c == null ? [] : [r]));
+      data.push({
+        ...COLUMN_BAR,
+        width: barWidth,
+        x: held.map(basePos),
+        y: held.map((r) => center[r]),
+        marker: paint.bars(g.name, gi),
+        hoverinfo: "skip",
+        showlegend: false,
+      });
+    }
 
     // The individual points for this group.
     const points = groupPoints(g, gi, rows, basePos);
@@ -161,7 +205,6 @@ function buildGroupedScatter(
     });
 
     // Center line + optional error whiskers at each row for this group.
-    const { center, error } = perRowStats(g.columns, rows, options.center, options.error);
     const lineX: (number | null)[] = [];
     const lineY: (number | null)[] = [];
     center.forEach((c, r) => {
@@ -205,7 +248,7 @@ function buildGroupedScatter(
     }
   });
 
-  return { data, layout: groupedScatterLayout(options, labels, total, separated) };
+  return { data, layout: groupedScatterLayout(options, labels, total, separated, false, options.bars) };
 }
 
 // ── The grouped graphs that these builders draw ──────────────────────────
@@ -214,6 +257,7 @@ function buildGroupedScatter(
 export const groupedBars: GraphModule = {
   label: "Interleaved bars",
   family: "grouped",
+  legend: true,
   axes: CATEGORY_AXES,
   patterns: () => true,
   build: (columns, options, paint, titles) => buildGroupedBars(columns, options, "group", false, paint, titles),
@@ -224,6 +268,7 @@ export const groupedBars: GraphModule = {
 export const groupedStacked: GraphModule = {
   label: "Stacked bars",
   family: "grouped",
+  legend: true,
   axes: () => ({ x: "labels", y: "range" }),
   patterns: () => true,
   build: (columns, options, paint, titles) =>
@@ -234,20 +279,25 @@ export const groupedStacked: GraphModule = {
 export const groupedHbars: GraphModule = {
   label: "Horizontal bars",
   family: "grouped",
+  legend: true,
   axes: () => ({ x: "scale", y: "labels" }),
   horizontal: true,
+  points: (options) => options.showPoints,
   patterns: () => true,
   build: (columns, options, paint, titles) => buildGroupedBars(columns, options, "group", true, paint, titles),
 };
 
 /** Grouped "Interleaved scatter" (individual values): every replicate as a jittered point,
- *  groups fanned out within each row, with a center line + error. */
+ *  groups fanned out within each row, with a center line + error, and bars behind if asked. */
 export const groupedScatter: GraphModule = {
   label: "Interleaved scatter",
   family: "grouped",
+  legend: true,
   axes: CATEGORY_AXES,
   points: () => true,
+  patterns: (options) => options.bars,
   build: buildGroupedScatter,
+  defaults: { fill: 0.5 },
 };
 
 /** Grouped "Connected lines": one line per group through its per-row centers, the
@@ -255,10 +305,13 @@ export const groupedScatter: GraphModule = {
 export const groupedLines: GraphModule = {
   label: "Connected lines",
   family: "grouped",
+  legend: true,
   axes: (options, rowValues) => ({ x: options.rowsAt === "values" && rowValues ? "scale" : "labels", y: "scale" }),
   placesRows: true,
   rightAxis: true,
-  points: () => true,
+  points: (options) => options.showPoints,
   lines: () => true,
+  defaults: { showPoints: true },
+  errorBand: () => true,
   build: buildGroupedLines,
 };

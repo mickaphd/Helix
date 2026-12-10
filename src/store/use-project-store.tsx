@@ -60,6 +60,8 @@ interface ProjectState extends Content {
   filePath: string | null;
   /** True if there are changes since the last save. Drives the close-button dot. */
   isDirty: boolean;
+  /** What of its file couldn't be read as it was (`Warnings`), until it is saved. */
+  issues: string[];
   /** Monotonic content-revision counter, bumped on every mutating action. A save
    *  snapshots it before writing and only clears `isDirty` if it hasn't changed
    *  by the time the (async) write resolves — so an edit made mid-save is never
@@ -109,6 +111,8 @@ type Action =
       filePath: string | null;
       /** Changed as it was read (repaired, or from an older Helix): to be saved. */
       edited?: boolean;
+      /** What couldn't be read as it was. */
+      issues?: string[];
     }
   | { type: "markSaved"; filePath: string; savedRevision: number };
 
@@ -152,6 +156,7 @@ export function makeInitialState(): ProjectState {
     selector: null,
     filePath: null,
     isDirty: false,
+    issues: [],
     revision: 0,
     past: [],
     future: [],
@@ -210,9 +215,18 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         if (n.transform && remove.has(n.transform.from)) {
           const { transform: _, ...rest } = n;
           nodes[id] = rest;
-        } else if (n.figure?.panels.some((p) => remove.has(p.graph))) {
+        } else if (n.figure?.panels.some((p) => remove.has(p.graph ?? ""))) {
           // A figure leaves out the graphs removed.
-          nodes[id] = { ...n, figure: { ...n.figure, panels: n.figure.panels.filter((p) => !remove.has(p.graph)) } };
+          nodes[id] = {
+            ...n,
+            figure: { ...n.figure, panels: n.figure.panels.filter((p) => !remove.has(p.graph ?? "")) },
+          };
+        } else if (remove.has(n.graphOptions?.sigAnalysisId ?? "") || remove.has(n.graphOptions?.regAnalysisId ?? "")) {
+          // A graph forgets the analysis removed whose stars or fit it drew (Undo brings both back).
+          const o = { ...n.graphOptions! };
+          if (remove.has(o.sigAnalysisId ?? "")) Object.assign(o, { sigAnalysisId: undefined, sigPairs: [] });
+          if (remove.has(o.regAnalysisId ?? "")) o.regAnalysisId = undefined;
+          nodes[id] = { ...n, graphOptions: o };
         } else nodes[id] = n;
       }
       const rootOrder = state.rootOrder.filter((id) => !remove.has(id));
@@ -382,6 +396,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         selector: null,
         filePath: action.filePath,
         isDirty: action.edited ?? false,
+        issues: action.issues ?? [],
         revision: state.revision, // bumped by the reducer wrapper (load is a MUTATING action)
         past: [],
         future: [],
@@ -394,6 +409,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         ...state,
         filePath: action.filePath,
         isDirty: state.revision !== action.savedRevision,
+        issues: [], // the file now holds the project as it is
       };
   }
 }
@@ -517,6 +533,8 @@ interface ProjectActions {
     filePath: string | null;
     /** Changed as it was read: it opens edited, so saving keeps it as it is now. */
     edited?: boolean;
+    /** What couldn't be read as it was. */
+    issues?: string[];
   }) => void;
   markProjectSaved: (filePath: string, savedRevision: number) => void;
 }
@@ -529,6 +547,7 @@ interface ProjectContextValue extends ProjectActions {
   selector: ProjectState["selector"];
   filePath: string | null;
   isDirty: boolean;
+  issues: string[];
   /** What Undo and Redo would take back or replay ("Paste"), if anything. */
   undoName?: string;
   redoName?: string;
@@ -675,6 +694,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       selector: state.selector,
       filePath: state.filePath,
       isDirty: state.isDirty,
+      issues: state.issues,
       undoName: state.past.at(-1)?.label,
       redoName: state.future.at(-1)?.label,
     };
