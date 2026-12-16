@@ -58,7 +58,7 @@ import {
   multiple,
   malformation,
 } from "./tables";
-import { near, statOf } from "./shared";
+import { near, sourceOf, statOf } from "./shared";
 
 /** A graph's regression line, its r and bands are R's; data sets fitted together are each fitted as alone; replicates are each a point; a logistic curve is R's probability. */
 async function regressions(out: string[]) {
@@ -601,13 +601,13 @@ async function anovas(out: string[]) {
       `rg=drop1(aov(k~r*g),~.)$"Sum of Sq"[3]/var(k))`,
   );
   if (
-    [statOf(srh, "Group H"), statOf(srh, "Row H")].some(
+    [sourceOf(srh, "g", "stat"), sourceOf(srh, "r", "stat")].some(
       (x, i) => x == null || Math.abs(x - [ranks.g!, ranks.r!][i]) > 1e-9,
     ) ||
-    Math.abs(statOf(srh, "Group H")! - ranks.rg!) > 1e-9
+    Math.abs(sourceOf(srh, "g", "stat")! - ranks.rg!) > 1e-9
   )
     out.push(
-      `Scheirer-Ray-Hare: H ${statOf(srh, "Group H")}, ${statOf(srh, "Row H")}; by hand ${ranks.g}, ${ranks.r}; factors swapped ${ranks.rg}`,
+      `Scheirer-Ray-Hare: H ${sourceOf(srh, "g", "stat")}, ${sourceOf(srh, "r", "stat")}; by hand ${ranks.g}, ${ranks.r}; factors swapped ${ranks.rg}`,
     );
   // Tukey after a repeated-measures ANOVA equals R's TukeyHSD on the same model.
   const rm = await runAnalysis("rm-anova", column, { posthoc: "tukey" });
@@ -643,10 +643,9 @@ async function anovas(out: string[]) {
       's<-anova(lm(Y~gs),X=~1,test="Spherical");' +
       'c(row=s$"G-G Pr"[1],inter=s$"G-G Pr"[2],pair=min(1,10*t.test(Y[1:3,1],Y[1:3,3],paired=TRUE)$p.value))',
   );
-  const two = "error" in gg2 ? {} : Object.fromEntries(gg2.stats.map((s) => [s.label, s.value]));
   for (const [ours, theirs, what] of [
-    [two["Row P value"], mlm2.row, "row"],
-    [two["Interaction P value"], mlm2.inter, "interaction"],
+    [sourceOf(gg2, "r", "p"), mlm2.row, "row"],
+    [sourceOf(gg2, "i", "p"), mlm2.inter, "interaction"],
     ["error" in gg2 ? null : gg2.comparisons?.[1].p, mlm2.pair, "Day 1 vs. Day 3 (A)"],
   ] as const)
     if (ours == null || theirs == null || Math.abs(ours - theirs) > 1e-9)
@@ -1005,6 +1004,18 @@ async function summaries(out: string[]) {
       for (const r of b.stats)
         if (!same(statOf(a, r.label), r.value))
           out.push(`Summaries, ${what}, ${r.label}: ${statOf(a, r.label)} vs. ${r.value}`);
+      for (const s of b.sources ?? [])
+        for (const field of ["ss", "df", "ms", "stat", "p"] as const)
+          if (s[field] !== undefined && !same(sourceOf(a, s.key, field), s[field]))
+            out.push(`Summaries, ${what}, ${s.source} ${field}: ${sourceOf(a, s.key, field)} vs. ${s[field]}`);
+      b.groupMeans?.forEach((g, k) => {
+        if (!same(a.groupMeans?.[k]?.mean, g.mean))
+          out.push(`Summaries, ${what}, ${g.name}'s mean: ${a.groupMeans?.[k]?.mean} vs. ${g.mean}`);
+      });
+      b.rowMeans?.forEach((r, k) => {
+        if (!same(a.rowMeans?.[k]?.mean, r.mean))
+          out.push(`Summaries, ${what}, ${r.name}'s mean: ${a.rowMeans?.[k]?.mean} vs. ${r.mean}`);
+      });
       b.groups.forEach((g, i) => {
         const h = a.groups[i];
         for (const key of ["mean", "sd", "sem", "n", "ciLow", "ciHigh"] as const)

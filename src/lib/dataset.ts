@@ -2,7 +2,7 @@
 // share, so they always agree on the data: excluded cells read as blank, each cell
 // is parsed once (numeric.ts decides what a number is), and the reading is cached
 // per table version. An edit makes a new TableData, so the cache is never stale.
-import { hasXColumn, type TableData, type TableType } from "../store/types";
+import { hasXColumn, type Factors, type TableData, type TableType } from "../store/types";
 import { excludedKey, seriesKeyOf } from "./columns";
 import { parseCell } from "./numeric";
 
@@ -20,6 +20,8 @@ export interface Column {
   /** The data set it belongs to: a grouped table's group or an XY table's data set of
    *  replicates ("A" for "A:Y1"), else (absent) the column itself. */
   set?: string;
+  /** Each row's point key, where it isn't its own (a grouped graph turned over: `arranged`). */
+  keys?: string[];
   /** A table of summaries' data set (its means in `byRow`): the SD and N typed on each row,
    *  an SD taken from a SEM (× √N) where N is typed. */
   spread?: { sd: (number | null)[]; n: (number | null)[] };
@@ -35,6 +37,8 @@ export interface Dataset {
   /** What an analysis runs on, in table order: each column, or a grouped table's groups
    *  (holding numbers or not). */
   sets: DataSet[];
+  /** A grouped table's factors, as named. */
+  factors?: Factors;
 }
 
 /** A column, or a grouped table's group with its sub-columns. */
@@ -73,6 +77,7 @@ export function readTable(data: TableData): Dataset {
       columns,
       numeric: columns.filter((c) => c.values.length > 0),
       sets: byGroup(columns),
+      ...(data.factors ? { factors: data.factors } : {}),
     };
     cache.set(data, dataset);
   }

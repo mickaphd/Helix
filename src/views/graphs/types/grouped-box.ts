@@ -8,7 +8,9 @@ import type { GraphModule, GraphFigure } from "..";
 import { groupsOf, type Column } from "../../../lib/dataset";
 import { beyondWhiskers, boxPoints, boxTrace } from "../plot/traces";
 import { CATEGORY_AXES, groupedScatterLayout } from "../plot/layouts";
-import { groupOffset, groupPoints, rowCountOf, rowLabels, separatedPositions } from "../plot/rows";
+import { turnable } from "./grouped";
+import { groupOffset, groupPlace, groupPoints, rowCountOf, separatedPositions } from "../plot/rows";
+import { rowLabels } from "../../../lib/columns";
 import { seriesPoints, type Paint } from "../plot/paint";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: (string | null)[]): GraphFigure {
@@ -18,7 +20,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   const total = groups.length;
   const separated = options.groupLayout === "separated" ? separatedPositions(total, labels) : undefined;
   // A shape fills most of the room its group has in a row, never more than a column's.
-  const width = separated || total < 2 ? 0.5 : Math.min(0.5, (0.56 / (total - 1)) * 0.8);
+  const width = separated ? 0.5 : Math.min(0.5, groupPlace(total) * 0.8);
   const data: unknown[] = [];
 
   groups.forEach((g, gi) => {
@@ -88,5 +90,5 @@ export const groupedBox: GraphModule = {
   axes: CATEGORY_AXES,
   defaults: { fill: 0.5, pointSize: 5, outline: 2 },
   points: boxPoints,
-  build,
+  build: turnable(build),
 };

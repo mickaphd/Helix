@@ -3,23 +3,27 @@
 // gap, by dragging the title.
 import * as React from "react";
 import { clamp, GRAPH_LIMITS, type Limits } from "../../../store/types";
-import { trackPointer } from "../../../ui/pointer";
+import { DRAG, trackPointer } from "../../../ui/pointer";
 import { setTitleGap } from "./plotly";
+import { keepPlace, placeOf, useKeptScroll } from "../../../store/places";
 
 export type Size = { width: number; height: number };
 
 // The view's zoom, 25 % to 800 % (a figure's graphs lie small on their page).
 const ZOOM = { min: 0.25, max: 8 };
 
-/** The view's zoom over `canvas` (the scrolling desk) and `sheet`: Ctrl+scroll or a pinch
+/** Item `id`'s view: its zoom over `canvas` (the scrolling desk) and `sheet`, as it was left: Ctrl+scroll or a pinch
  *  zooms round the pointer, the spot of the sheet under it staying there, the view
  *  scrolling once the sheet has its new size (a non-passive listener, so the page itself
  *  doesn't zoom). `settled`: the zoom once a gesture has ended. */
 export function useSheetZoom(
+  id: string,
   canvas: React.RefObject<HTMLDivElement | null>,
   sheet: React.RefObject<HTMLDivElement | null>,
 ) {
-  const [zoom, setZoom] = React.useState(1);
+  const [zoom, setZoom] = React.useState(() => placeOf<number>(id, "zoom") ?? 1);
+  React.useEffect(() => keepPlace(id, "zoom", zoom), [id, zoom]);
+  useKeptScroll(id, canvas);
   // The spot under the pointer, as a fraction of the sheet.
   const anchor = React.useRef<{ x: number; y: number; fx: number; fy: number } | null>(null);
   React.useEffect(() => {
@@ -109,7 +113,7 @@ export function dragTitleGap(
     (ev) => {
       // Away from its axis: down from X, left of the left Y axis, right of the right one.
       const away = axis === "x" ? ev.clientY - start : axis === "y" ? start - ev.clientX : ev.clientX - start;
-      moved ||= Math.abs(away) > 3;
+      moved ||= Math.abs(away) > DRAG;
       const now = clamp(Math.round(gap + away / zoom), limits);
       if (now !== next) void setTitleGap(el, axis, (next = now));
     },

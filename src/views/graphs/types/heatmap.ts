@@ -8,7 +8,8 @@ import type { GraphModule, GraphFigure } from "..";
 import type { Column } from "../../../lib/dataset";
 import { colorscaleOf, paletteOf } from "../../../lib/palettes";
 import { heatmapLayout } from "../plot/layouts";
-import { rowCountOf, rowLabels } from "../plot/rows";
+import { rowCountOf } from "../plot/rows";
+import { rowLabels } from "../../../lib/columns";
 import type { Paint } from "../plot/paint";
 
 function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?: (string | null)[]): GraphFigure {

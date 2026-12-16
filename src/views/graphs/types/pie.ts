@@ -41,6 +41,8 @@ function makePie(hole: number, label: string): GraphModule {
           sort: false,
           hoverinfo: "label+value+percent",
         },
+        // Draws nothing: Plotly makes the hidden axes drawings stand on only for a trace on them.
+        { type: "scatter", mode: "markers", x: [null], y: [null], hoverinfo: "skip" },
       ],
       layout: pieLayout(options),
     };

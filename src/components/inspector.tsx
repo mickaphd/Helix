@@ -27,12 +27,15 @@ type View = "notes" | "settings";
 export function WithInspector({
   title,
   tags,
+  tools,
   node,
   settings,
   children,
 }: {
   title: string;
   tags: string[];
+  /** What the view is worked on with (the drawing tools), in its toolbar. */
+  tools?: React.ReactNode;
   node: ProjectNode;
   settings?: React.ReactNode;
   children: React.ReactNode;
@@ -58,9 +61,11 @@ export function WithInspector({
         <Toolbar
           title={title}
           tags={tags}
+          notice={<Warnings />}
           actions={
             <>
-              <Warnings />
+              {tools}
+              {tools && !open && <div className="h-4 w-px shrink-0 bg-separator" />}
               {!open && buttons}
             </>
           }
@@ -82,7 +87,7 @@ export function WithInspector({
 }
 
 /** Notes, then Settings (also View ▸ Show Notes ⌥⌘N, Show Inspector ⌥⌘I): each shows the
- *  panel with its view, or hides it when shown (gray, as the sidebar's button). The note's icon has
+ *  panel with its view, or hides it when shown (pressed, as the drawing tool in hand). The note's icon has
  *  lines once the item has a note. */
 function PanelButtons({ shown, hasNote, hasSettings }: { shown: View | null; hasNote: boolean; hasSettings: boolean }) {
   const { setLayout } = useLayout();
@@ -97,7 +102,7 @@ function PanelButtons({ shown, hasNote, hasSettings }: { shown: View | null; has
     </IconButton>
   );
   return (
-    <div className="flex gap-1">
+    <div className="flex shrink-0 gap-1">
       {button("notes", "Notes", hasNote ? <NoteIcon /> : <NoteBlankIcon />)}
       {button("settings", "Inspector", <SlidersHorizontalIcon />, hasSettings)}
     </div>
@@ -120,7 +125,7 @@ function Notes({ node }: { node: ProjectNode }) {
 }
 
 /** How the sections of a panel (`all`, in their order) fold: each by its title, every one
- *  with ⌥; open or not as this Mac last had them, for every graph and figure. */
+ *  with ⌥; open or not as this Mac last had them, for every graph, figure and table. */
 export function useFold(all: readonly string[]) {
   const { openSections: open, setOpenSections } = useLayout();
   return (title: string) => ({
@@ -137,8 +142,8 @@ export function useFold(all: readonly string[]) {
   });
 }
 
-/** A titled inspector group with a hairline divider. With `onToggle`, clicking
- *  the title collapses or expands it (`all`: with ⌥, its siblings too). */
+/** A titled inspector group with a hairline divider. Clicking the title
+ *  collapses or expands it (`all`: with ⌥, its siblings too). */
 export function Section({
   title,
   icon,
@@ -151,28 +156,25 @@ export function Section({
   /** Shown before the title, as the sidebar's icons. */
   icon?: React.ReactNode;
   action?: React.ReactNode;
-  collapsed?: boolean;
-  onToggle?: (all: boolean) => void;
+  collapsed: boolean;
+  onToggle: (all: boolean) => void;
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2 border-b border-separator px-3 py-3 last:border-b-0">
-      <div className="flex items-center justify-between">
+    <div className="border-b border-separator px-3 py-1 last:border-b-0">
+      <div className="flex h-6 items-center justify-between">
         <button
           type="button"
-          onClick={(e) => onToggle?.(e.altKey)}
-          disabled={!onToggle}
+          onClick={(e) => onToggle(e.altKey)}
           className="flex items-center gap-1.5 text-small-strong uppercase tracking-wide text-primary"
         >
-          {onToggle && (
-            <CaretRightIcon className={cn("size-3.5 text-secondary transition-transform", !collapsed && "rotate-90")} />
-          )}
+          <CaretRightIcon className={cn("size-3.5 text-secondary transition-transform", !collapsed && "rotate-90")} />
           {icon && <span className="text-secondary [&_svg]:size-4">{icon}</span>}
           {title}
         </button>
         {action}
       </div>
-      {!collapsed && <div className="flex flex-col gap-2">{children}</div>}
+      {!collapsed && <div className="flex flex-col gap-1.5 pt-1 pb-2">{children}</div>}
     </div>
   );
 }
@@ -183,8 +185,8 @@ export function Section({
 export function Row({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
   const id = React.useId();
   return (
-    <div role="group" aria-labelledby={id} title={help} className="flex flex-col gap-1">
-      <span id={id} className="text-small text-secondary">
+    <div role="group" aria-labelledby={id} title={help} className="flex flex-col">
+      <span id={id} className="flex min-h-6 items-center text-small text-secondary">
         {label}
       </span>
       {children}
@@ -192,8 +194,14 @@ export function Row({ label, help, children }: { label: string; help?: string; c
   );
 }
 
+/** A sentence among the settings: one line of it is as tall as a setting's. */
+export const Hint = ({ children }: { children: React.ReactNode }) => (
+  <p className="py-[5px] text-small text-secondary">{children}</p>
+);
+
 /** A setting's line, its name then its control: as tall as a stepper's buttons, so every
- *  line is, whatever its control (a switch, a color, a picture). */
+ *  line is, whatever its control (a switch, a color, a picture). Every text of a panel (a
+ *  name over its control, a group's title, a `Hint`) takes that height: they all stand evenly. */
 export const SETTING_LINE = "flex min-h-6 items-center justify-between gap-2";
 
 /** A stepper's columns, −, its value and +: what the series' buttons line up on too. */
@@ -247,7 +255,8 @@ export function Stepper({
 }
 
 /** A row of a section's list (a graph's drawings, a figure's graphs): its icon, its name and
- *  what follows (`after`), in the accent color when picked. A click picks it. */
+ *  what follows (`after`), a line as the sidebar's: in the accent color from edge to edge
+ *  when picked. A click picks it. */
 export function ItemRow({
   icon,
   name,
@@ -264,12 +273,12 @@ export function ItemRow({
     <button
       type="button"
       className={cn(
-        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-regular [&>svg]:size-4 [&>svg]:shrink-0",
-        picked ? "bg-accent text-white" : "hover:bg-control [&>svg]:text-secondary",
+        "flex h-6 w-full min-w-0 items-center gap-1.5 px-3 text-left text-regular",
+        picked && "bg-accent text-white",
       )}
       {...props}
     >
-      {icon}
+      <span className={cn("[&>svg]:size-4", picked ? "[&>svg]:text-white" : "text-secondary")}>{icon}</span>
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {after}
     </button>

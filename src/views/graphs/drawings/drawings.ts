@@ -3,11 +3,12 @@
 // annotations. The one place that turns a drawing into Plotly's objects, and that says
 // where a drawing lies, how a drag moves it and how its handles resize it; adding a kind
 // is a case here.
-import type { Drawing, GraphOptions } from "../../../store/types";
+import { clamp, DRAWING_FONT_SIZE, type Drawing, type GraphOptions } from "../../../store/types";
 import { addToLayout, type GraphFigure } from "..";
 import { withOpacity } from "../../../lib/palettes";
 import { placed } from "../../../lib/format";
-import { FONT } from "../plot/texts";
+import { hiddenAxis } from "../plot/layouts";
+import { FONT, styledFont } from "../plot/texts";
 import { INK } from "../plot/paint";
 
 /** Which of the plot's axes, as drawn, are on a log scale. */
@@ -35,9 +36,14 @@ export function drawingParts(
 ): { shapes: unknown[]; annotations: unknown[] } {
   const ax = (v: number) => (log.x ? Math.log10(v) : v);
   const ay = (v: number) => (log.y ? Math.log10(v) : v);
-  const font = (d: Drawing) => ({ family: FONT, size: d.fontSize ?? fontSize, color: d.textColor ?? d.color ?? INK });
+  const font = (d: Drawing) => ({
+    family: FONT,
+    size: d.fontSize ?? fontSize,
+    color: d.textColor ?? d.color ?? INK,
+    ...styledFont(d.textStyle),
+  });
   const line = (d: Drawing) => ({ color: d.color ?? INK, width: d.width, dash: d.dash });
-  // Words on several lines (⌥Return in the field) break where they were typed.
+  // Words on several lines (Return in the field) break where they were typed.
   const words = (d: Drawing) => (d.text ?? "").replaceAll("\n", "<br>");
   const label = (d: Drawing) => (d.text ? { label: { text: words(d), font: font(d) } } : {});
   const shapes: unknown[] = [];
@@ -136,7 +142,7 @@ export function drawingsShown(
 }
 
 /** Where a drag puts drawing `k`, now `d`, on a plot already drawn (its `layout`): only its
- *  shape's and its annotation's places, which Plotly redraws alone, the rest of the plot
+ *  shape's and its annotation's places, and a text's size, which Plotly redraws alone, the rest of the plot
  *  untouched (a drag's live preview, as `relayout` takes it). */
 export function previewUpdate(
   layout: { shapes?: { name?: string }[]; annotations?: { name?: string }[] },
@@ -155,6 +161,10 @@ export function previewUpdate(
   };
   places("shapes", shapes[0], ["x0", "y0", "x1", "y1"]);
   places("annotations", annotations[0], ["x", "y", "ax", "ay"]);
+  if (d.kind === "text") {
+    const i = layout.annotations?.findIndex((a) => a.name === name) ?? -1;
+    if (i >= 0) update[`annotations[${i}].font.size`] = d.fontSize ?? fontSize;
+  }
   return update;
 }
 
@@ -166,23 +176,14 @@ export function drawingsLayout(
   fontSize: number,
   tool: DrawTool,
 ) {
-  const axis = (range: number[]) => ({
-    range,
-    fixedrange: true,
-    showgrid: false,
-    zeroline: false,
-    showline: false,
-    showticklabels: false,
-    ticks: "",
-  });
   return {
     ...size,
     margin: { l: 0, r: 0, t: 0, b: 0, pad: 0 },
     paper_bgcolor: "rgba(0,0,0,0)",
     plot_bgcolor: "rgba(0,0,0,0)",
     showlegend: false,
-    xaxis: axis([0, size.width]),
-    yaxis: axis([size.height, 0]),
+    xaxis: hiddenAxis([0, size.width]),
+    yaxis: hiddenAxis([size.height, 0]),
     ...drawingParts(drawings, { x: false, y: false }, fontSize),
     dragmode: drawMode(tool) ?? false,
     newshape: NEW_SHAPE,
@@ -248,8 +249,8 @@ export function moved(d: Drawing, dx: number, dy: number, toPx: ToPx, fromPx: Fr
 }
 
 /** A handle of a drawing: a line's or an arrow's end, a rectangle's or an ellipse's corner,
- *  as the two places it sets. A text has none. */
-export type Handle = readonly ["x0" | "x1", "y0" | "y1"];
+ *  as the two places it sets. A text's are its box's corners (`textResized`). */
+type Handle = readonly ["x0" | "x1", "y0" | "y1"];
 export function handlesOf(d: Drawing): Handle[] {
   if (d.kind === "text") return [];
   if (d.kind === "line" || d.kind === "arrow")
@@ -272,9 +273,37 @@ export const resized = (d: Drawing, [hx, hy]: Handle, to: { x: number; y: number
   [hy]: placed(to.y),
 });
 
+/** A corner of a text's box: left or right (-1, 1), top or bottom. */
+type Corner = readonly [-1 | 1, -1 | 1];
+export const CORNERS: Corner[] = [
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+];
+
+/** A text (written at `fontSize`, `width` by `height` px) whose `corner` was dragged by `by`
+ *  px: bigger or smaller by whole px, never stretched, the opposite corner staying put. */
+export function textResized(
+  d: Drawing,
+  [sx, sy]: Corner,
+  by: Px,
+  { width, height, fontSize }: { width: number; height: number; fontSize: number },
+  toPx: ToPx,
+  fromPx: FromPx,
+): Drawing {
+  // How far along the box's diagonal the corner went.
+  const ratio = 1 + (by.x * sx * width + by.y * sy * height) / (width ** 2 + height ** 2 || 1);
+  const size = clamp(Math.round(fontSize * ratio), DRAWING_FONT_SIZE);
+  const grown = (size / fontSize - 1) / 2; // its center goes half as far as its corner
+  const c = toPx(d.x0, d.y0);
+  const at = fromPx({ x: c.x + sx * width * grown, y: c.y + sy * height * grown });
+  return size === fontSize ? d : { ...d, x0: placed(at.x), y0: placed(at.y), fontSize: size };
+}
+
 // ── Drawing by hand ──────────────────────────────────────────────────────
 
-/** What the drawing bar holds: the pointer (picking points and drawings), or a kind to draw. */
+/** The tool in hand: the pointer (picking points and drawings), or a kind to draw. */
 export type DrawTool = "select" | Drawing["kind"];
 
 /** The drag mode Plotly draws a tool's shape with (an arrow is drawn as a line, then given

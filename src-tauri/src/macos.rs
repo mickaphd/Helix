@@ -1,9 +1,18 @@
 // What a web page can't do on its own on macOS: the Dock's recent projects, the accent
 // color, the clipboard's text for a command of Helix's own, the spinning wheel, links
-// opened in the browser, Helix's own menu pictures kept visible, and the title bar.
-use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-use objc2_foundation::{NSPoint, NSRect};
-use std::ffi::{CStr, CString};
+// opened in the browser, Helix's own menu pictures kept visible, the title bar, and the
+// window's zoom.
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+use objc2::Message;
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+use std::{
+    ffi::{CStr, CString},
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    time::Instant,
+};
 use tauri::{AppHandle, WebviewWindow};
 
 /// `text` as an NSString.
@@ -11,14 +20,135 @@ unsafe fn ns_string(text: &CStr) -> *mut AnyObject {
     objc2::msg_send![objc2::class!(NSString), stringWithUTF8String: text.as_ptr()]
 }
 
+/// The NSURL of the file at `path`.
+unsafe fn file_url(path: &Path) -> Option<*mut AnyObject> {
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    Some(objc2::msg_send![objc2::class!(NSURL), fileURLWithPath: ns_string(&path)])
+}
+
+/// Puts the file `new` in place of `old`, which keeps its Finder tags, rights and creation
+/// date (`replaceItemAtURL`). False if macOS couldn't: `old` is then as it was.
+pub fn replace_file(old: &Path, new: &Path) -> bool {
+    unsafe {
+        let (Some(old), Some(new)) = (file_url(old), file_url(new)) else { return false };
+        let manager: *mut AnyObject = objc2::msg_send![objc2::class!(NSFileManager), defaultManager];
+        let none = std::ptr::null_mut::<AnyObject>();
+        let unread = std::ptr::null_mut::<*mut AnyObject>(); // the resulting URL, the error
+        objc2::msg_send![manager, replaceItemAtURL: old, withItemAtURL: new, backupItemName: none, options: 0usize, resultingItemURL: unread, error: unread]
+    }
+}
+
 /// Gives the app delegate the method `selector` (`imp`, of Objective-C `types`): how Helix
 /// answers what tao, which made the delegate, doesn't.
 pub unsafe fn add_delegate_method(selector: Sel, imp: Imp, types: &CStr) {
     let ns_app: *mut AnyObject = objc2::msg_send![objc2::class!(NSApplication), sharedApplication];
-    let delegate: *mut AnyObject = objc2::msg_send![ns_app, delegate];
-    let Some(delegate) = delegate.as_ref() else { return };
-    let class = delegate.class() as *const AnyClass as *mut AnyClass;
+    add_method(objc2::msg_send![ns_app, delegate], selector, imp, types);
+}
+
+/// Gives the class of `object` a method of Helix's own.
+unsafe fn add_method(object: *mut AnyObject, selector: Sel, imp: Imp, types: &CStr) {
+    let Some(object) = object.as_ref() else { return };
+    let class = object.class() as *const AnyClass as *mut AnyClass;
     objc2::ffi::class_addMethod(class, selector, imp, types.as_ptr());
+}
+
+/// Zooms the window (a double-click on its toolbar, Window ▸ Zoom) with its page kept to its
+/// edges. AppKit's own animation keeps the app busy until its end: the page stayed as it was,
+/// its right panel far from the window's edge, then jumped. So Helix answers for its windows
+/// what AppKit asks (`setFrame:display:animate:`), step by step (`zoom_step`).
+pub fn smooth_zoom(window: &WebviewWindow) {
+    extern "C-unwind" fn set_frame(window: &AnyObject, _: Sel, to: NSRect, display: Bool, animate: Bool) {
+        unsafe {
+            match page_of(window) {
+                Some(page) if animate.as_bool() => {
+                    let from: NSRect = objc2::msg_send![window, frame];
+                    let _: () = objc2::msg_send![&*page, setAutoresizingMask: 0usize];
+                    // The page may be drawn wider than its view for a moment, as the window narrows.
+                    let _: () = objc2::msg_send![&*page, setClipsToBounds: false];
+                    let layer: *mut AnyObject = objc2::msg_send![&*page, layer];
+                    let layers: *mut AnyObject = objc2::msg_send![layer, sublayers];
+                    let count: usize = objc2::msg_send![layers, count];
+                    for i in 0..count {
+                        let layer: *mut AnyObject = objc2::msg_send![layers, objectAtIndex: i];
+                        let _: () = objc2::msg_send![layer, setMasksToBounds: false];
+                    }
+                    zoom_step(window.retain(), page, from, to, Instant::now());
+                }
+                _ => {
+                    objc2::msg_send![super(window, objc2::class!(NSWindow)), setFrame: to, display: display, animate: animate]
+                }
+            }
+        }
+    }
+    // A zoom asked during one is left out: AppKit would take the window's size on its way for
+    // the one to come back to.
+    extern "C-unwind" fn zoom(window: &AnyObject, _: Sel, sender: *mut AnyObject) {
+        unsafe {
+            let zooming = page_of(window).is_some_and(|page| {
+                let mask: usize = objc2::msg_send![&*page, autoresizingMask];
+                mask == 0
+            });
+            if !zooming {
+                let _: () = objc2::msg_send![super(window, objc2::class!(NSWindow)), zoom: sender];
+            }
+        }
+    }
+    let Ok(ns_window) = window.ns_window() else { return };
+    unsafe {
+        let imp: Imp = std::mem::transmute(set_frame as extern "C-unwind" fn(_, _, _, _, _));
+        let types = c"v@:{CGRect={CGPoint=dd}{CGSize=dd}}BB";
+        add_method(ns_window.cast(), objc2::sel!(setFrame:display:animate:), imp, types);
+        let imp: Imp = std::mem::transmute(zoom as extern "C-unwind" fn(_, _, _));
+        add_method(ns_window.cast(), objc2::sel!(zoom:), imp, c"v@:@");
+    }
+}
+
+/// The web view of a window: the one of its views that says when its page is drawn.
+unsafe fn page_of(window: &AnyObject) -> Option<Retained<AnyObject>> {
+    let content: *mut AnyObject = objc2::msg_send![window, contentView];
+    let views: *mut AnyObject = objc2::msg_send![content, subviews];
+    let count: usize = objc2::msg_send![views, count];
+    (0..count).find_map(|i| {
+        let view: *mut AnyObject = objc2::msg_send![views, objectAtIndex: i];
+        let says: bool = objc2::msg_send![view, respondsToSelector: objc2::sel!(_doAfterNextPresentationUpdate:)];
+        if says {
+            Retained::retain(view)
+        } else {
+            None
+        }
+    })
+}
+
+/// One step of a zoom: the page takes its next size, and the window follows as soon as it is
+/// drawn, so both show at once; then the next step, until `to`.
+unsafe fn zoom_step(window: Retained<AnyObject>, page: Retained<AnyObject>, from: NSRect, to: NSRect, start: Instant) {
+    const SECONDS: f64 = 0.25; // AppKit's own takes about 0.35
+    const AHEAD: f64 = 0.016; // a step shows a frame later
+    let done = ((start.elapsed().as_secs_f64() + AHEAD) / SECONDS).min(1.0);
+    let eased = done * done * (3.0 - 2.0 * done);
+    let between = |a: f64, b: f64| (a + (b - a) * eased).round();
+    let size = NSSize::new(between(from.size.width, to.size.width), between(from.size.height, to.size.height));
+    let origin = NSPoint::new(between(from.origin.x, to.origin.x), between(from.origin.y, to.origin.y));
+    let next = if done < 1.0 { NSRect::new(origin, size) } else { to };
+    let content: *mut AnyObject = objc2::msg_send![&*window, contentView];
+    let bounds: NSRect = objc2::msg_send![content, bounds];
+    // Its top stays at the window's.
+    let frame = NSRect::new(NSPoint::new(0.0, bounds.size.height - next.size.height), next.size);
+    let _: () = objc2::msg_send![&*page, setFrame: frame];
+    let view = page.clone();
+    let drawn = RcBlock::new(move || {
+        let _: () = objc2::msg_send![&*window, setFrame: next, display: true];
+        let content: *mut AnyObject = objc2::msg_send![&*window, contentView];
+        let bounds: NSRect = objc2::msg_send![content, bounds];
+        let _: () = objc2::msg_send![&*page, setFrame: bounds];
+        if done < 1.0 {
+            zoom_step(window.clone(), page.clone(), from, to, start);
+        } else {
+            // NSViewWidthSizable | NSViewHeightSizable: it follows the window again.
+            let _: () = objc2::msg_send![&*page, setAutoresizingMask: 18usize];
+        }
+    });
+    let _: () = objc2::msg_send![&*view, _doAfterNextPresentationUpdate: &*drawn];
 }
 
 /// Hands Helix's recent projects (newest first) to macOS, which lists them in the
@@ -30,8 +160,7 @@ pub fn set_recent_documents(app: AppHandle, paths: Vec<String>) {
             objc2::msg_send![objc2::class!(NSDocumentController), sharedDocumentController];
         let _: () = objc2::msg_send![controller, clearRecentDocuments: std::ptr::null_mut::<AnyObject>()];
         for path in paths.iter().rev() {
-            let Ok(path) = std::ffi::CString::new(path.as_str()) else { continue };
-            let url: *mut AnyObject = objc2::msg_send![objc2::class!(NSURL), fileURLWithPath: ns_string(&path)];
+            let Some(url) = file_url(Path::new(path)) else { continue };
             let _: () = objc2::msg_send![controller, noteNewRecentDocumentURL: url];
         }
     });
@@ -105,6 +234,15 @@ pub fn set_spinner(window: WebviewWindow, at: Option<(f64, f64)>) {
         }
         let _: () = objc2::msg_send![spinner, startAnimation: std::ptr::null::<AnyObject>()];
     });
+}
+
+/// Shows a folder in the Finder.
+pub fn show_folder(path: &Path) {
+    unsafe {
+        let Some(url) = file_url(path) else { return };
+        let workspace: *mut AnyObject = objc2::msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
+        let _: bool = objc2::msg_send![workspace, openURL: url];
+    }
 }
 
 /// Helix's website, GitHub page, releases or Buy Me a Coffee page, in the default

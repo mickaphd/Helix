@@ -8,7 +8,6 @@ import * as React from "react";
 import { cn } from "../../ui/controls";
 import { WithInspector } from "../../components/inspector";
 import {
-  clamp,
   GRAPH_LIMITS,
   SAME_AS_FILL,
   type GraphOptions,
@@ -22,7 +21,7 @@ import { paletteOf } from "../../lib/palettes";
 import { GRAPHS, settingsAxis } from ".";
 import { FormatPanel } from "./panel/format-panel";
 import { copyImage, graphDraw, saveImage } from "./plot/graph-export";
-import { marginsFor, withTitle } from "./plot/layouts";
+import { marginsFor, titleStyleKey, withTitle } from "./plot/layouts";
 import { INK } from "./plot/paint";
 import { MOVABLE } from "./plot/texts";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
@@ -44,12 +43,14 @@ import { ZoomPill } from "./plot/zoom-pill";
 import { bracketAt, dragBracket } from "./overlays/bracket-drag";
 import { drawnKeys, drawnStyle, picked, resizePoints, selectionRing, stylePoints } from "./plot/selection";
 import { chooseSelectionStyle } from "./panel/style-menus";
+import { drawingMenu } from "./panel/drawings-section";
+import { popupMenu } from "../../native";
+import { styleItems } from "../../text-menu";
+import { vectorTraces } from "./plot/traces";
 import { genesNamed } from "./types/volcano";
 import { placed, titleCase } from "../../lib/format";
 import { drawFigure, useGraphFigure } from "./use-graph-figure";
 
-// WebGL's resolution, which Plotly takes up to 4.
-const GL_RATIO = { min: 1, max: 4 };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
@@ -75,7 +76,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
     buildOptions,
     atValues,
     horizontal,
-    axes,
     logDrawn,
     logLeftOut,
     binsTooMany,
@@ -116,7 +116,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const startAnalysis = useStartAnalysis();
   const sheetRef = React.useRef<HTMLDivElement>(null);
   // The view's zoom; the saved size, and a live preview while dragging an axis (sheet.ts).
-  const { zoom, setZoom, settled: settledZoom } = useSheetZoom(canvasRef, sheetRef);
+  const { zoom, setZoom, settled: settledZoom } = useSheetZoom(node.id, canvasRef, sheetRef);
   const size: Size = { width: options.width, height: options.height };
   const { drag, onResize } = useAxisResize(size, zoom, set);
   // The space around the axes as Plotly drew them, which grows for long labels (and
@@ -234,7 +234,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       }
       return true;
     },
-    erase: () => void draw.erase(),
+    erase: draw.erase,
     nudge: draw.nudge,
     drawn: draw.drawn,
     // With the text tool, a click places a text there, picked, its words to be typed; with
@@ -251,14 +251,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
       draw.choose(null);
       clearSelection();
     },
-    menu: openSelectionMenu,
+    // A right-click: a drawing's menu, a title's style, else the points'.
+    menu: (key, e) => {
+      const d = draw.at(e);
+      if (d !== undefined) return drawingMenu(draw.section, d);
+      const title = titleUnder(e.target);
+      if (!title) return openSelectionMenu(key);
+      const k = titleStyleKey(title.of);
+      void popupMenu(styleItems(options[k], (style) => set({ [k]: style })));
+    },
   });
 
   // ── Drawing ──────────────────────────────────────────────────────────
 
-  // The volcano's points are WebGL pixels, not shapes: once a zoom gesture ends, they are
-  // redrawn at the screen's resolution times the zoom (Plotly allows up to 4), so they stay sharp.
-  const glRatio = family === "volcano" ? clamp(Math.ceil(devicePixelRatio * settledZoom * 2) / 2, GL_RATIO) : 2;
+  // The volcano's points are WebGL pixels, and with them the web view draws the whole sheet
+  // at 100% and stretches it: zoomed in, once the gesture ends, they are drawn as shapes.
+  const asShapes = family === "volcano" && settledZoom > 1;
 
   // Draws at the committed size. `Plotly.react` updates the chart in place, and an
   // explicit width and height make every draw a full, deterministic layout.
@@ -277,7 +285,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         }),
       );
       setDrawnTitles((was) => (JSON.stringify(was) === JSON.stringify(titles) ? was : titles));
-      const traces = fig.data;
+      const traces = asShapes ? vectorTraces(fig.data) : fig.data;
       // The selection ring, of the view only.
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
       fig.data = [...traces, ...selectionRing(traces, selected, accent)];
@@ -293,7 +301,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
         displayModeBar: false,
         scrollZoom: false,
         doubleClick: false,
-        plotGlPixelRatio: glRatio,
         edits: MOVABLE,
       });
       if (plottedRef.current !== el) plot.listen(el as PlotElement);
@@ -313,7 +320,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     return () => {
       current = false;
     };
-  }, [...inputs, selected, glRatio, draw.tool]);
+  }, [...inputs, selected, asShapes, draw.tool]);
 
   // Frees Plotly's resources when the chart disappears (no data, or leaving the view).
   React.useEffect(() => {
@@ -337,12 +344,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
     <WithInspector
       title={node.name}
       tags={[titleCase(GRAPHS[type].label)]}
+      tools={hasData && draw.tools}
       node={node}
       settings={
         <FormatPanel
           graphId={node.id}
           drawnTitles={drawnTitles}
           newLineAt={newLineAt}
+          nodes={nodes}
+          tableId={node.parentId}
           allSeries={allSeries}
           sets={choosable}
           graphType={type}
@@ -386,15 +396,17 @@ export function GraphView({ node }: { node: ProjectNode }) {
           onSave={(format, dpi) =>
             plottedRef.current && saveImage(graphDraw(plottedRef.current, size), "Graph", size, format, dpi, node.name)
           }
-          onCopy={(dpi) => plottedRef.current && copyImage(graphDraw(plottedRef.current, size), "Graph", size, dpi)}
+          onCopy={async (dpi) =>
+            plottedRef.current !== null && copyImage(graphDraw(plottedRef.current, size), "Graph", size, dpi)
+          }
         />
       }
     >
       {/* The desk scrolls; the zoom level stays in its corner, over it. */}
       <div className="relative min-h-0 flex-1">
-        <div ref={canvasRef} className="absolute inset-0 overflow-auto bg-desk">
+        <div ref={canvasRef} className="absolute inset-0 overflow-auto bg-desk" style={{ clipPath: draw.deskClip }}>
           {hasData ? (
-            <div className="flex min-h-full w-max min-w-full items-center justify-center px-12 pt-18 pb-12">
+            <div className="flex min-h-full w-max min-w-full items-center justify-center p-12">
               {/* The sheet: exactly the exported image, white or checked (transparent). Zoomed, it
                   takes its zoomed size, so the view scrolls to every edge of it. */}
               <div
@@ -403,6 +415,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                 style={{ width: box.width * zoom, height: box.height * zoom }}
               >
                 <div
+                  data-drawing={draw.tool !== "select" || undefined}
                   className={cn(
                     "absolute top-0 left-0 shadow-sheet",
                     options.background === "transparent" ? "checkerboard" : "bg-white",
@@ -425,6 +438,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     <TitleField
                       typing={titleTyping}
                       fontSize={options.fontSize + (titleTyping.of === "plot" ? 3 : 0)}
+                      style={options[titleStyleKey(titleTyping.of)]}
+                      onStyle={(style) => set({ [titleStyleKey(titleTyping.of)]: style })}
                       done={(text) => {
                         setTitleTyping(null);
                         if (text === null || text === titleTyping.text) return;
@@ -433,9 +448,13 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       }}
                     />
                   )}
-                  {/* The drawing picked: its outline and handles, over the plot area. */}
+                  {/* The drawing picked: its outline and handles, over the plot area and the axes' grab zones. */}
                   {!drag && draw.overlay && (
-                    <svg className="pointer-events-none absolute overflow-visible" style={{ left: m.l, top: m.t }}>
+                    <svg
+                      className="pointer-events-none absolute z-20 overflow-visible"
+                      style={{ left: m.l, top: m.t }}
+                      {...plot.props} // a press on a handle is the plot's
+                    >
                       {draw.overlay}
                     </svg>
                   )}
@@ -449,23 +468,28 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       />
                     </svg>
                   )}
-                  {/* Invisible grab zones on the axes: the cursor is the only hint. */}
-                  <div
-                    onPointerDown={(e) => onResize(e, "x")}
-                    role="slider"
-                    aria-label="Resize width"
-                    title="Drag the X axis to resize"
-                    className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10"
-                    style={{ left: m.l, right: m.r, bottom: m.b - 7, height: 14 }}
-                  />
-                  <div
-                    onPointerDown={(e) => onResize(e, "y")}
-                    role="slider"
-                    aria-label="Resize height"
-                    title="Drag the Y axis to resize"
-                    className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10"
-                    style={{ left: m.l - 7, width: 14, top: m.t, bottom: m.b }}
-                  />
+                  {/* Invisible grab zones on the axes: the cursor is the only hint. None with a drawing
+                      tool in hand: a press there draws. */}
+                  {draw.tool === "select" && (
+                    <>
+                      <div
+                        onPointerDown={(e) => onResize(e, "x")}
+                        role="slider"
+                        aria-label="Resize width"
+                        title="Drag the X axis to resize"
+                        className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10"
+                        style={{ left: m.l, right: m.r, bottom: m.b - 7, height: 14 }}
+                      />
+                      <div
+                        onPointerDown={(e) => onResize(e, "y")}
+                        role="slider"
+                        aria-label="Resize height"
+                        title="Drag the Y axis to resize"
+                        className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10"
+                        style={{ left: m.l - 7, width: 14, top: m.t, bottom: m.b }}
+                      />
+                    </>
+                  )}
                   {/* Its size, under it and unscaled, live while an axis is dragged. */}
                   <p
                     className="absolute top-full right-0 left-0 mt-2 text-center text-small text-secondary tabular-nums"
@@ -484,8 +508,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
             </div>
           )}
         </div>
-        {/* The drawing bar, over the desk above the graph, on a graph with axes. */}
-        {hasData && (axes.x || axes.y) && draw.bar}
+        {hasData && draw.style}
         <ZoomPill zoom={zoom} reset={() => setZoom(1)} />
       </div>
     </WithInspector>

@@ -24,8 +24,10 @@ import type { AnalysisParams, AnalysisPickerValue, AnalysisType } from "../stats
 import { TABLES } from "../views/tables";
 import { GRAPHS, graphGlyph, newGraphOptions, type GraphGlyph } from "../views/graphs";
 import { growPoints, stylePoints } from "../views/graphs/plot/selection";
+import { typedRefLine } from "../views/graphs/plot/ref-source";
 import { ANALYSES } from "../stats";
-import { followTable, type TableMove } from "./references";
+import type { ProjectIssue } from "../lib/project-file";
+import { followControl, followRefLines, followRows, followTable, type TableMove } from "./references";
 import { newFigure } from "../views/figures/figure";
 
 export type { ProjectNode } from "./types";
@@ -61,7 +63,7 @@ interface ProjectState extends Content {
   /** True if there are changes since the last save. Drives the close-button dot. */
   isDirty: boolean;
   /** What of its file couldn't be read as it was (`Warnings`), until it is saved. */
-  issues: string[];
+  issues: ProjectIssue[];
   /** Monotonic content-revision counter, bumped on every mutating action. A save
    *  snapshots it before writing and only clears `isDirty` if it hasn't changed
    *  by the time the (async) write resolves — so an edit made mid-save is never
@@ -112,7 +114,7 @@ type Action =
       /** Changed as it was read (repaired, or from an older Helix): to be saved. */
       edited?: boolean;
       /** What couldn't be read as it was. */
-      issues?: string[];
+      issues?: ProjectIssue[];
     }
   | { type: "markSaved"; filePath: string; savedRevision: number };
 
@@ -227,6 +229,12 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
           if (remove.has(o.sigAnalysisId ?? "")) Object.assign(o, { sigAnalysisId: undefined, sigPairs: [] });
           if (remove.has(o.regAnalysisId ?? "")) o.regAnalysisId = undefined;
           nodes[id] = { ...n, graphOptions: o };
+        } else if (n.graphOptions?.refLines?.some((l) => l.from && remove.has(l.from.table))) {
+          // A reference line taken from the table removed stays where it was.
+          const refLines = n.graphOptions.refLines.map((l) =>
+            l.from && remove.has(l.from.table) ? typedRefLine(l, state.nodes) : l,
+          );
+          nodes[id] = { ...n, graphOptions: { ...n.graphOptions, refLines } };
         } else nodes[id] = n;
       }
       const rootOrder = state.rootOrder.filter((id) => !remove.has(id));
@@ -268,7 +276,15 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
           id: action.copies[c],
           parentId: id,
           ...(o && {
-            graphOptions: { ...o, sigAnalysisId: copyOf(o.sigAnalysisId), regAnalysisId: copyOf(o.regAnalysisId) },
+            graphOptions: {
+              ...o,
+              sigAnalysisId: copyOf(o.sigAnalysisId),
+              regAnalysisId: copyOf(o.regAnalysisId),
+              // Its reference lines, those taken from the table copied.
+              refLines: o.refLines?.map((l) =>
+                l.from ? { ...l, from: { ...l.from, table: copyOf(l.from.table)! } } : l,
+              ),
+            },
           }),
         };
       }
@@ -294,14 +310,22 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         if (action.move || data.columns.join("\n") !== before.data?.columns.join("\n")) {
           for (const child of Object.values(nodes)) {
             if (child.parentId === id) nodes[child.id] = followTable(child, action.move ?? {}, data.columns);
+            if (action.move) nodes[child.id] = followRefLines(nodes[child.id], id, action.move);
           }
         }
+        // A graph turned over has the rows for series: their styles follow them.
+        for (const child of Object.values(nodes))
+          if (child.parentId === id && before.data)
+            nodes[child.id] = followRows(child, before.data, data, action.move?.rows);
         // Its values changed, not only a column's width: the tables computed from it follow.
         const old = before.data;
         const same = (k: "rows" | "columns" | "excluded" | "groups" | "replicates") => old?.[k] === data[k];
         if (same("rows") && same("columns") && same("excluded") && same("groups") && same("replicates")) return;
         for (const t of Object.values(nodes)) {
-          if (t.transform?.from === id) update(t.id, transformTable(data, t.tableType!, t.transform, t.data));
+          if (t.transform?.from !== id) continue;
+          const transform = followControl(t.transform, action.move);
+          nodes[t.id] = { ...t, transform };
+          update(t.id, transformTable(data, t.tableType!, transform, t.data));
         }
       };
       update(action.id, action.data);
@@ -534,7 +558,7 @@ interface ProjectActions {
     /** Changed as it was read: it opens edited, so saving keeps it as it is now. */
     edited?: boolean;
     /** What couldn't be read as it was. */
-    issues?: string[];
+    issues?: ProjectIssue[];
   }) => void;
   markProjectSaved: (filePath: string, savedRevision: number) => void;
 }
@@ -547,7 +571,7 @@ interface ProjectContextValue extends ProjectActions {
   selector: ProjectState["selector"];
   filePath: string | null;
   isDirty: boolean;
-  issues: string[];
+  issues: ProjectIssue[];
   /** What Undo and Redo would take back or replay ("Paste"), if anything. */
   undoName?: string;
   redoName?: string;
@@ -565,13 +589,16 @@ interface Outline {
   activeNodeId: string | null;
 }
 
-const outlineNode = ({ id, type, name, parentId, tags, graphType, graphOptions }: ProjectNode): OutlineNode => ({
-  id,
-  type,
-  name,
-  parentId,
-  tags,
-  glyph: graphType && graphGlyph(graphType, graphOptions),
+/** What a graph's icon says it draws, in the sidebar and on a figure. */
+export const nodeGlyph = ({ graphType, graphOptions }: ProjectNode) => graphType && graphGlyph(graphType, graphOptions);
+
+const outlineNode = (node: ProjectNode): OutlineNode => ({
+  id: node.id,
+  type: node.type,
+  name: node.name,
+  parentId: node.parentId,
+  tags: node.tags,
+  glyph: nodeGlyph(node),
 });
 
 /** A table's analyses and graphs, in sidebar order. */

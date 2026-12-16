@@ -1,33 +1,56 @@
 // The project windows, one project each: which window holds which file, opening one (it
 // focuses the window holding it, fills a blank front window, or opens a cascaded new one),
-// the session reopened at the next launch, and quitting, each window asking about its
-// unsaved changes.
-use crate::macos::{add_delegate_method, set_title_bar};
+// the session reopened at the next launch (with what a crash left unsaved: recovery.rs),
+// and quitting, each window asking about its unsaved changes.
+use crate::files::write_atomically;
+use crate::macos::{add_delegate_method, set_title_bar, show_folder, smooth_zoom};
+use crate::recovery::{self, Copies};
 use objc2::runtime::{AnyObject, Imp, Sel};
 use serde::Serialize;
 use std::{
     collections::HashMap,
     fs,
+    os::unix::fs::MetadataExt,
     path::Path,
     sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 use tauri::{
-    utils::config::WindowConfig, webview::NewWindowResponse, AppHandle, Emitter, LogicalPosition, Manager, State,
-    WebviewWindow, WebviewWindowBuilder,
+    ipc::{InvokeBody, Request},
+    utils::config::WindowConfig,
+    webview::{NewWindowResponse, PageLoadEvent},
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewWindow, WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::DialogExt;
 
-/// A project file for a window to open once its page is ready. `untitled`: shown as a
-/// new document, like the sample, so saving asks where.
+/// What a window opens once its page is ready.
 #[derive(Serialize)]
 pub struct Opening {
-    path: String,
-    untitled: bool,
+    /// The file to read (none: a blank project).
+    from: Option<String>,
+    /// The project's own file; none: a new document, like the sample, so saving asks where.
+    path: Option<String>,
+    /// A new document's title, if not its file's.
+    title: Option<String>,
+    /// What it has to say of a recovery copy.
+    notice: Option<Notice>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Notice {
+    Recovered,
+    FileChanged,
+    SetAside,
 }
 
 /// What a project window holds, as its page last said.
 struct Document {
     path: Option<String>,
+    /// It has changes to save.
+    edited: bool,
+    /// Something is being typed in it, which its page has not kept yet.
+    typing: bool,
     /// A fresh project nobody has touched: the next project opens in its place.
     blank: bool,
 }
@@ -44,15 +67,32 @@ struct ProjectWindows {
     count: u32,
     documents: HashMap<String, Document>,
     openings: HashMap<String, Opening>,
+    /// When each window's page last started.
+    pages: HashMap<String, Instant>,
+    /// The recovery copies; none while another Helix keeps its own.
+    copies: Option<Copies>,
+    /// Those a crash left have been given their windows (`recover`).
+    recovered: bool,
     quitting: bool,
     /// Quitting to start the version just installed (`install_update`).
     relaunch: bool,
 }
 
 impl Opening {
-    /// The project file, unless it opens as a new document.
-    fn file(&self) -> Option<&String> {
-        (!self.untitled).then_some(&self.path)
+    fn project(path: String) -> Self {
+        Opening { from: Some(path.clone()), path: Some(path), title: None, notice: None }
+    }
+}
+
+impl From<recovery::Copy> for Opening {
+    fn from(copy: recovery::Copy) -> Self {
+        let file = copy.file.to_string_lossy().into_owned();
+        let (from, notice) = match copy.state {
+            recovery::State::Kept => (Some(file), Notice::Recovered),
+            recovery::State::FileChanged => (Some(file), Notice::FileChanged),
+            recovery::State::SetAside => (copy.path.clone(), Notice::SetAside),
+        };
+        Opening { from, path: copy.path, title: Some(copy.title), notice: Some(notice) }
     }
 }
 
@@ -60,9 +100,15 @@ impl ProjectWindows {
     /// Gives `opening` to the window `label`, taken from now on: a second project never
     /// lands in the same window, and the same file is found open at once.
     fn hold(&mut self, label: &str, opening: Opening) {
-        let path = opening.file().cloned();
-        self.documents.insert(label.into(), Document { path, blank: false });
+        let path = opening.path.clone();
+        self.documents.insert(label.into(), Document { path, edited: false, typing: false, blank: false });
         self.openings.insert(label.into(), opening);
+    }
+
+    /// The window holding the file at `path`, however it is written (another case, a link).
+    fn holding(&self, path: &str) -> Option<&String> {
+        let held = |d: &Document| d.path.as_ref().is_some_and(|p| same_file(p, path));
+        self.documents.iter().find(|(_, d)| held(d)).map(|(label, _)| label)
     }
 
     /// A new window's label, and its project held at once: with the lock still held,
@@ -75,6 +121,24 @@ impl ProjectWindows {
         }
         label
     }
+
+    /// A window's page starts. Not for the first time (it holds a project, already taken):
+    /// its process ended and Tauri started it again, blank. It is given its recovery copy, or
+    /// its file; the file not twice in a row, as opening it may be what ends the page.
+    fn page_started(&mut self, label: &str) {
+        let again = self.pages.insert(label.into(), Instant::now());
+        let Some(document) = self.documents.get(label).filter(|_| !self.openings.contains_key(label)) else { return };
+        let file = || document.path.clone().filter(|_| again.is_none_or(|t| t.elapsed() > Duration::from_secs(10)));
+        let copy = self.copies.as_ref().and_then(|copies| copies.take(label));
+        if let Some(opening) = copy.map(Opening::from).or_else(|| file().map(Opening::project)) {
+            self.hold(label, opening);
+        }
+    }
+}
+
+fn same_file(a: &str, b: &str) -> bool {
+    let id = |path| fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
+    a == b || id(a).is_some_and(|a| Some(a) == id(b))
 }
 
 /// New windows cascade down and right from the front one, as in the Finder.
@@ -101,18 +165,28 @@ pub fn new_window(app: &AppHandle, opening: Option<Opening>) -> tauri::Result<()
     build_window(app, label)
 }
 
-/// Builds the window `label` from the "project" template in tauri.conf.json.
+/// Every project window's settings: "project" in tauri.conf.json.
+fn template(app: &AppHandle) -> &WindowConfig {
+    app.config().app.windows.iter().find(|w| w.label == "project").expect("window template")
+}
+
+/// Builds the window `label` from its `template`.
 fn build_window(app: &AppHandle, label: String) -> tauri::Result<()> {
-    let template = app.config().app.windows.iter().find(|w| w.label == "project").expect("window template");
     let front = front_window(app);
     // The first window appears where the last one was; the others appear once cascaded.
-    let config = WindowConfig { label, visible: front.is_none(), ..template.clone() };
+    let config = WindowConfig { label, visible: front.is_none(), ..template(app).clone() };
     // A project window only ever shows Helix: a link in a text a file brought (a graph's
     // title…) neither takes the window elsewhere nor opens another.
     let window = WebviewWindowBuilder::from_config(app, &config)?
         .on_navigation(|url| url.scheme() == "tauri" || (cfg!(debug_assertions) && url.host_str() == Some("localhost")))
         .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Started {
+                window.state::<Projects>().0.lock().unwrap().page_started(window.label());
+            }
+        })
         .build()?;
+    smooth_zoom(&window);
     if let Some(front) = front {
         // A front window still being made (Helix launched by opening a file) can't say
         // where it is yet: the new one then keeps the remembered frame.
@@ -127,12 +201,30 @@ fn build_window(app: &AppHandle, label: String) -> tauri::Result<()> {
     Ok(())
 }
 
+/// How narrow a project window can be made, as its panels are shown (use-layout.tsx). One
+/// narrower widens to it, moved left if its screen's edge would cut it.
+#[tauri::command]
+pub fn set_min_width(window: WebviewWindow, width: f64) -> tauri::Result<()> {
+    let height = template(window.app_handle()).min_height.unwrap_or_default();
+    let scale = window.scale_factor()?;
+    let widens = window.inner_size()?.to_logical::<f64>(scale).width < width;
+    window.set_min_size(Some(LogicalSize::new(width, height)))?;
+    if let (true, Some(screen)) = (widens, window.current_monitor()?) {
+        let at = window.outer_position()?.to_logical::<f64>(scale);
+        let left = screen.position().to_logical::<f64>(scale).x;
+        let right = left + screen.size().to_logical::<f64>(scale).width;
+        if at.x + width > right {
+            window.set_position(LogicalPosition::new((right - width).max(left), at.y))?;
+        }
+    }
+    Ok(())
+}
+
 /// Opens `opening` in the window `into` if that one is blank, else as described on `Projects`.
 pub fn open(app: &AppHandle, into: Option<String>, opening: Opening) -> tauri::Result<()> {
     let state = app.state::<Projects>();
     let mut projects = state.0.lock().unwrap();
-    let path = opening.file();
-    if let Some((label, _)) = projects.documents.iter().find(|(_, d)| path.is_some() && d.path.as_ref() == path) {
+    if let Some(label) = opening.path.as_ref().and_then(|path| projects.holding(path)) {
         // Open already: its window comes forward, or, still being made, shows itself.
         return app.get_webview_window(label).map_or(Ok(()), |window| window.set_focus());
     }
@@ -153,7 +245,7 @@ pub fn take_opening(window: WebviewWindow, projects: State<Projects>) -> Option<
 }
 
 /// The window's title, its project file, its unsaved-changes dot (in the close button),
-/// and whether it is blank.
+/// and whether it is blank. Saved, it needs no copy any more.
 #[tauri::command]
 pub fn set_document(
     app: AppHandle,
@@ -164,13 +256,48 @@ pub fn set_document(
     edited: bool,
     blank: bool,
 ) {
-    let template = app.config().app.windows.iter().find(|w| w.label == "project");
-    if let Some(at) = template.and_then(|w| w.traffic_light_position.as_ref()) {
+    if let Some(at) = &template(&app).traffic_light_position {
         set_title_bar(&window, &title, edited, (at.x, at.y));
     }
     let mut projects = projects.0.lock().unwrap();
     if !projects.openings.contains_key(window.label()) {
-        projects.documents.insert(window.label().into(), Document { path, blank });
+        projects.documents.insert(window.label().into(), Document { path, edited, typing: false, blank });
+        if let Some(copies) = projects.copies.as_ref().filter(|_| !edited && !blank) {
+            copies.delete(window.label());
+        }
+    }
+    drop(projects);
+    save_session(&app);
+}
+
+/// Something is being typed in the window (a cell…), or no longer: quitting then asks its
+/// page, which keeps it first.
+#[tauri::command]
+pub fn set_typing(window: WebviewWindow, projects: State<Projects>, typing: bool) {
+    if let Some(document) = projects.0.lock().unwrap().documents.get_mut(window.label()) {
+        document.typing = typing;
+    }
+}
+
+/// The window's project with its unsaved changes, as raw bytes: its recovery copy. Not
+/// kept if the project was saved since.
+#[tauri::command]
+pub fn write_copy(window: WebviewWindow, projects: State<Projects>, request: Request) -> Result<(), String> {
+    let InvokeBody::Raw(data) = request.body() else { return Err("expected raw bytes".into()) };
+    let projects = projects.0.lock().unwrap();
+    match &projects.copies {
+        Some(copies) if projects.documents.get(window.label()).is_some_and(|d| d.edited) => {
+            copies.write(window.label(), data)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Shows in the Finder the copies Helix couldn't open.
+#[tauri::command]
+pub fn show_set_aside(projects: State<Projects>) {
+    if let Some(copies) = &projects.0.lock().unwrap().copies {
+        show_folder(&copies.set_aside());
     }
 }
 
@@ -189,17 +316,24 @@ pub async fn open_projects(app: AppHandle, window: WebviewWindow, paths: Vec<Str
         return Err(OpenFailure::Gone { path: gone.clone() });
     }
     for path in paths {
-        open(&app, Some(window.label().into()), Opening { path, untitled: false })
+        open(&app, Some(window.label().into()), Opening::project(path))
             .map_err(|e| OpenFailure::Failed { message: e.to_string() })?;
     }
     Ok(())
+}
+
+/// Whether another window holds the project file at `path`: Save As never saves over it.
+#[tauri::command]
+pub fn open_elsewhere(window: WebviewWindow, projects: State<Projects>, path: String) -> bool {
+    projects.0.lock().unwrap().holding(&path).is_some_and(|label| label != window.label())
 }
 
 /// The sample project, which ships inside the app, opened as a new document.
 #[tauri::command]
 pub async fn open_sample(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let path = app.path().resource_dir().map_err(|e| e.to_string())?.join("Helix Sample.hlx");
-    let opening = Opening { path: path.to_string_lossy().into_owned(), untitled: true };
+    let from = Some(path.to_string_lossy().into_owned());
+    let opening = Opening { from, path: None, title: None, notice: None };
     open(&app, Some(window.label().into()), opening).map_err(|e| e.to_string())
 }
 
@@ -214,22 +348,26 @@ pub fn choose_project(app: AppHandle, window: WebviewWindow) {
     let into = window.label().to_string();
     app.dialog().file().set_title("Open Project").add_filter("Helix Project", &["hlx"]).pick_file(move |file| {
         if let Some(path) = file.and_then(|file| file.into_path().ok()) {
-            let _ = open(&app, Some(into), Opening { path: path.to_string_lossy().into_owned(), untitled: false });
+            let _ = open(&app, Some(into), Opening::project(path.to_string_lossy().into_owned()));
         }
     });
 }
 
 /// A window refused to close (its user chose Cancel): Helix doesn't quit after all.
 #[tauri::command]
-pub fn cancel_quit(projects: State<Projects>) {
+pub fn cancel_quit(app: AppHandle, projects: State<Projects>) {
     let mut projects = projects.0.lock().unwrap();
     projects.quitting = false;
     projects.relaunch = false;
+    drop(projects);
+    save_session(&app);
 }
 
 // ── Session ──────────────────────────────────────────────────────────────
 // The project files still open when Helix quits, reopened at the next launch, each
-// in its window (as Pages does). A project closed before quitting doesn't come back.
+// in its window (as Pages does). A project closed before quitting doesn't come back. Kept
+// up to date as projects open and close, so a crash loses none of them, by the Helix that
+// keeps the recovery copies alone: another running beside it leaves the list as it is.
 
 /// One path per line, in Helix's data folder.
 fn session_file(app: &AppHandle) -> Option<std::path::PathBuf> {
@@ -239,13 +377,39 @@ fn session_file(app: &AppHandle) -> Option<std::path::PathBuf> {
 fn save_session(app: &AppHandle) {
     let state = app.state::<Projects>();
     let projects = state.0.lock().unwrap();
+    if projects.copies.is_none() || projects.quitting {
+        return; // quitting, its windows close one after the other: the session is what they were
+    }
     let mut open: Vec<_> = projects.documents.iter().filter_map(|(label, d)| Some((label, d.path.as_ref()?))).collect();
     // In the order they were opened: "project-2" before "project-10".
     open.sort_by_key(|(label, _)| label.trim_start_matches("project-").parse::<u32>().unwrap_or(0));
     let text = open.iter().map(|(_, path)| path.as_str()).collect::<Vec<_>>().join("\n");
-    if let Some(file) = session_file(app) {
+    if let Some(file) = session_file(app).filter(|file| !fs::read_to_string(file).is_ok_and(|was| was == text)) {
         let _ = file.parent().map(fs::create_dir_all);
-        let _ = fs::write(file, text);
+        let _ = write_atomically(&file, text.as_bytes());
+    }
+}
+
+/// Once per launch, before anything opens: the projects a crash left unsaved, each in a
+/// window of the same name as the one that copied it, so that copy stays its own.
+fn recover(app: &AppHandle) {
+    let state = app.state::<Projects>();
+    let mut projects = state.0.lock().unwrap();
+    if std::mem::replace(&mut projects.recovered, true) {
+        return;
+    }
+    projects.copies = app.path().app_data_dir().ok().and_then(|dir| Copies::open(dir.join("Recovery")));
+    let left = projects.copies.as_ref().map(Copies::left).unwrap_or_default();
+    let mut labels = Vec::new();
+    for number in left {
+        projects.count = number - 1;
+        let opening = projects.copies.as_ref().and_then(|copies| copies.take(&format!("project-{number}")));
+        labels.extend(opening.map(|copy| projects.reserve(Some(copy.into()))));
+        projects.count = number;
+    }
+    drop(projects);
+    for label in labels {
+        let _ = build_window(app, label);
     }
 }
 
@@ -253,9 +417,10 @@ fn save_session(app: &AppHandle) {
 /// Finder's, each goes through `open`: a file already opened (Helix launched by opening it)
 /// isn't opened twice. A project that can't be reopened never stops Helix.
 pub fn restore_session(app: &AppHandle) {
+    recover(app);
     let text = session_file(app).and_then(|file| fs::read_to_string(file).ok()).unwrap_or_default();
     for path in text.lines().filter(|path| Path::new(path).is_file()) {
-        let _ = open(app, None, Opening { path: path.into(), untitled: false });
+        let _ = open(app, None, Opening::project(path.into()));
     }
     let opened = !app.state::<Projects>().0.lock().unwrap().documents.is_empty();
     if !opened && front_window(app).is_none() {
@@ -283,16 +448,34 @@ pub fn close_projects(app: &AppHandle, relaunch: bool) -> bool {
     true
 }
 
+/// Starts Helix again, its recovery copies left to the new one.
+pub fn restart(app: &AppHandle) -> ! {
+    app.state::<Projects>().0.lock().unwrap().copies = None;
+    app.restart()
+}
+
 /// Quitting (Helix ▸ Quit, the Dock, the app switcher, logout) asks the app delegate
 /// `applicationShouldTerminate:`, which tao doesn't answer, so Helix would quit
-/// without asking to save. This answers "not now" and closes the project windows
-/// instead: each asks about its unsaved changes, and once the last one is closed
-/// Helix ends (see `window_closed`).
+/// without asking to save. With nothing to save, this answers "now": a "not now" would
+/// also cancel the logout, restart or shutdown that asks. Else it answers "not now" and
+/// closes the project windows: each asks about its unsaved changes, and once the last one
+/// is closed Helix ends (see `window_closed`).
 pub fn ask_before_quitting(app: &AppHandle) {
     static APP: OnceLock<AppHandle> = OnceLock::new();
     extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
         let Some(app) = APP.get() else { return 1 };
-        // NSTerminateCancel (0) while windows are closing, else NSTerminateNow (1).
+        let edited = app.state::<Projects>().0.lock().unwrap().documents.values().any(|d| d.edited || d.typing);
+        if !edited {
+            save_session(app);
+            let state = app.state::<Projects>();
+            let mut projects = state.0.lock().unwrap();
+            projects.quitting = true;
+            if let Some(copies) = &projects.copies {
+                projects.documents.keys().for_each(|label| copies.put_back(label));
+            }
+            return 1; // NSTerminateNow
+        }
+        // NSTerminateCancel (0) while windows are closing.
         usize::from(!close_projects(app, false))
     }
     let _ = APP.set(app.clone());
@@ -307,10 +490,11 @@ pub fn ask_before_quitting(app: &AppHandle) {
 pub fn open_files(app: &AppHandle, paths: Vec<std::path::PathBuf>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        recover(&app);
         for path in paths {
             let into = front_window(&app).map(|w| w.label().to_string());
             let path = path.to_string_lossy().into_owned();
-            let _ = open(&app, into, Opening { path, untitled: false });
+            let _ = open(&app, into, Opening::project(path));
         }
     });
 }
@@ -320,17 +504,49 @@ pub fn open_files(app: &AppHandle, paths: Vec<std::path::PathBuf>) {
 pub fn window_closed(app: &AppHandle, label: &str) {
     let state = app.state::<Projects>();
     let mut projects = state.0.lock().unwrap();
-    projects.documents.remove(label);
+    let edited = projects.documents.remove(label).is_some_and(|d| d.edited);
     projects.openings.remove(label);
+    projects.pages.remove(label);
+    if let Some(copies) = &projects.copies {
+        if edited {
+            copies.delete(label); // its user chose not to keep its changes
+        } else {
+            copies.put_back(label);
+        }
+    }
     let (quitting, relaunch) = (projects.quitting, projects.relaunch);
     drop(projects);
+    save_session(app);
     if !project_windows(app).iter().any(|w| w.label() != label) {
         if relaunch {
-            app.restart();
+            restart(app);
         } else if quitting {
             app.exit(0);
         } else {
             let _ = app.emit_to("engine", "no-windows", ());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Opening, ProjectWindows};
+    use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn a_file_open_is_found_however_it_is_written() {
+        let dir = std::env::temp_dir().join(format!("helix-open-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        fs::write(at("Data.hlx"), "").unwrap();
+        fs::write(at("Other.hlx"), "").unwrap();
+        symlink(at("Data.hlx"), at("Link.hlx")).unwrap();
+        let mut windows = ProjectWindows::default();
+        let label = windows.reserve(Some(Opening::project(at("Data.hlx"))));
+        assert_eq!(windows.holding(&at("Data.hlx")), Some(&label));
+        assert_eq!(windows.holding(&at("Link.hlx")), Some(&label));
+        assert_eq!(windows.holding(&at("Other.hlx")), None);
+        assert_eq!(windows.holding(&at("New.hlx")), None);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

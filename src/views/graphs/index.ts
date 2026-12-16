@@ -12,10 +12,10 @@ import {
   type TableType,
 } from "../../store/types";
 import type { SelectorOption } from "../../components/universal-modal";
-import { readTable, seriesOf, splitXY, type Column, type Dataset } from "../../lib/dataset";
+import { groupsOf, readTable, seriesOf, splitXY, type Column, type Dataset } from "../../lib/dataset";
 import { paletteNamed, savedPalette } from "../../lib/palettes";
 import { titleCase } from "../../lib/format";
-import { centerColumn } from "./plot/rows";
+import { arranged, centerColumn } from "./plot/rows";
 import type { Paint } from "./plot/paint";
 import { individual } from "./types/individual";
 import { boxViolin } from "./types/box-violin";
@@ -74,8 +74,8 @@ export interface GraphModule {
   /** Its value axis lies across: the settings kept in the y keys are shown as X's, and
    *  the x keys' as Y's (horizontal bars). */
   horizontal?: true;
-  /** It can draw some data sets against a right Y axis (`y2Sets`, `withRightAxis`). */
-  rightAxis?: true;
+  /** Whether it can draw some data sets against a right Y axis (`y2Sets`, `withRightAxis`). */
+  rightAxis?: (options: GraphOptions) => boolean;
   /** It draws a legend once it shows more than one series (a heatmap, its color legend):
    *  `showLegend` is then offered. */
   legend?: true;
@@ -199,6 +199,11 @@ export function graphSeries(type: GraphType, data: TableData, tableType: TableTy
   if (family === "histogram" && tableType === "multiple") {
     const x = variablePair(readTable(data).numeric, options)[0];
     return x ? [x.name] : [];
+  }
+  // A grouped graph turned over: its rows (those holding values), each a series.
+  if (family === "grouped" && options.axisHolds === "groups") {
+    const { numeric, titles } = readTable(data);
+    return groupsOf(arranged(numeric, options, titles).columns).map((g) => g.name);
   }
   return seriesOf(data, tableType);
 }

@@ -3,6 +3,7 @@
 // Column-table tests (one column = one independent group), these need every
 // observation tagged by BOTH its group and its row.
 import type { Column } from "../types";
+import type { Factors } from "../../store/types";
 import { groupsOf, valuesAt } from "../../lib/dataset";
 import { seriesKeyOf } from "../../lib/columns";
 import { identical, rVec } from "../column/base";
@@ -12,6 +13,23 @@ const rowCount = (columns: Column[]) => columns[0]?.byRow.length ?? 0;
 
 /** A row's name in results: its title, as in Prism, or "Row n" when it has none. */
 export const rowName = (titles: (string | null)[], r: number) => titles[r]?.trim() || `Row ${r + 1}`;
+
+/** The rows where `columns` hold data, by the names results give them. */
+export const dataRows = (columns: Column[], titles: (string | null)[]) =>
+  titles.flatMap((_, r) => (columns.some((c) => c.byRow[r] != null) ? [rowName(titles, r)] : []));
+
+/** A grouped table's two factors, headings: as the user named them, else "Groups" and "Rows". */
+export const factorNames = (factors?: Factors) => ({
+  groups: factors?.groups ?? "Groups",
+  rows: factors?.rows ?? "Rows",
+});
+
+/** The factors inside a sentence: each, one of it and several ("each Time", "Treatment within";
+ *  "each row", "groups within"). */
+export const factorWords = (factors?: Factors) => ({
+  groups: { one: factors?.groups ?? "group", many: factors?.groups ?? "groups" },
+  rows: { one: factors?.rows ?? "row", many: factors?.rows ?? "rows" },
+});
 
 /** Every replicate observation, tagged by column-group and row position — the
  *  (Group × Row) shape a two-way ANOVA needs. */

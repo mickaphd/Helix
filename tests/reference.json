@@ -4566,7 +4566,7 @@
     "robustMean": 10.72946726
    }
   ],
-  "notes": "Outliers: Control row 8 (value 30). Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs. ROUT (Motulsky & Brown, 2006): each column's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q.",
+  "notes": "Outliers: Control row 8 (value 30). Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs. ROUT (Motulsky & Brown, 2006): each data set's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q.",
   "analyzed": {
    "sets": [
     {
@@ -4680,7 +4680,7 @@
     "robustMean": 10.72946726
    }
   ],
-  "notes": "Outliers: Control row 8 (value 30). Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs. ROUT (Motulsky & Brown, 2006): each column's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q.",
+  "notes": "Outliers: Control row 8 (value 30). Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs. ROUT (Motulsky & Brown, 2006): each data set's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q.",
   "analyzed": {
    "sets": [
     {
@@ -4806,7 +4806,7 @@
     }
    }
   ],
-  "notes": "Outliers (P < 0.05): Control row 8 (value 30). Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs. Grubbs' test asks, in each column, whether the value farthest from the mean is an outlier: it finds one at most, and assumes the other values are sampled from a normal distribution. Two-sided.",
+  "notes": "Outliers (P < 0.05): Control row 8 (value 30). Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs. Grubbs' test asks, in each data set, whether the value farthest from the mean is an outlier: it finds one at most, and assumes the other values are sampled from a normal distribution. Two-sided.",
   "analyzed": {
    "sets": [
     {
@@ -10156,54 +10156,732 @@
   },
   "summary": "“Control” and “Treated” follow different curves: one curve can't describe both (extra sum-of-squares F test, P < 0.0001)."
  },
+ "outliers grouped {\"q\":1}": {
+  "testType": "outliers",
+  "subtitle": "ROUT method (Q = 1%)",
+  "stats": [
+   {
+    "label": "Total observations",
+    "value": 44
+   },
+   {
+    "label": "Cells analyzed",
+    "value": 15
+   },
+   {
+    "label": "Outliers detected",
+    "value": 0
+   },
+   {
+    "label": "Outlier percentage (%)",
+    "value": 0
+   },
+   {
+    "label": "Q parameter (%)",
+    "value": 1
+   }
+  ],
+  "groups": [
+   {
+    "name": "A (Day 1)",
+    "mean": 11,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 11,
+    "n": 3
+   },
+   {
+    "name": "A (Day 2)",
+    "mean": 13,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 13,
+    "n": 3
+   },
+   {
+    "name": "A (Day 3)",
+    "mean": 15,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 15,
+    "n": 3
+   },
+   {
+    "name": "A (Day 4)",
+    "mean": 18,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 18,
+    "n": 3
+   },
+   {
+    "name": "A (Day 5)",
+    "mean": 21,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 21,
+    "n": 3
+   },
+   {
+    "name": "B (Day 1)",
+    "mean": 14,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 14,
+    "n": 3
+   },
+   {
+    "name": "B (Day 2)",
+    "mean": 18,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 18,
+    "n": 3
+   },
+   {
+    "name": "B (Day 3)",
+    "mean": 22.33333333,
+    "sd": 1.527525232,
+    "sem": 0.8819171037,
+    "median": 22,
+    "n": 3
+   },
+   {
+    "name": "B (Day 4)",
+    "mean": 27,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 27,
+    "n": 3
+   },
+   {
+    "name": "B (Day 5)",
+    "mean": 31.33333333,
+    "sd": 1.527525232,
+    "sem": 0.8819171037,
+    "median": 31,
+    "n": 3
+   },
+   {
+    "name": "C (Day 1)",
+    "mean": 10,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 10,
+    "n": 3
+   },
+   {
+    "name": "C (Day 2)",
+    "mean": 11,
+    "sd": 1.414213562,
+    "sem": 1,
+    "median": 11,
+    "n": 2
+   },
+   {
+    "name": "C (Day 3)",
+    "mean": 12,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 12,
+    "n": 3
+   },
+   {
+    "name": "C (Day 4)",
+    "mean": 13,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 13,
+    "n": 3
+   },
+   {
+    "name": "C (Day 5)",
+    "mean": 13.66666667,
+    "sd": 1.154700538,
+    "sem": 0.6666666667,
+    "median": 13,
+    "n": 3
+   }
+  ],
+  "outlierGroups": [
+   {
+    "group": "A (Day 1)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 11
+   },
+   {
+    "group": "A (Day 2)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 13
+   },
+   {
+    "group": "A (Day 3)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 15
+   },
+   {
+    "group": "A (Day 4)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 18
+   },
+   {
+    "group": "A (Day 5)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 21
+   },
+   {
+    "group": "B (Day 1)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 14
+   },
+   {
+    "group": "B (Day 2)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 18
+   },
+   {
+    "group": "B (Day 3)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 22.15706871
+   },
+   {
+    "group": "B (Day 4)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 27
+   },
+   {
+    "group": "B (Day 5)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 31.15706871
+   },
+   {
+    "group": "C (Day 1)",
+    "set": "C",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 10
+   },
+   {
+    "group": "C (Day 2)",
+    "set": "C",
+    "points": 2,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null
+   },
+   {
+    "group": "C (Day 3)",
+    "set": "C",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 12
+   },
+   {
+    "group": "C (Day 4)",
+    "set": "C",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 13
+   },
+   {
+    "group": "C (Day 5)",
+    "set": "C",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": 13.30800032
+   }
+  ],
+  "notes": "No outliers detected at Q = 1%. ROUT (Motulsky & Brown, 2006): each data set's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q. Skipped (fewer than 3 values, or all alike): C (Day 2).",
+  "analyzed": {
+   "sets": [
+    {
+     "name": "A",
+     "n": 15
+    },
+    {
+     "name": "B",
+     "n": 15
+    },
+    {
+     "name": "C",
+     "n": 14
+    }
+   ],
+   "how": "list",
+   "detail": "each cell (a group at a row) searched on its own",
+   "left": []
+  },
+  "summary": "No outlier found."
+ },
+ "outliers grouped {\"q\":1,\"grubbs\":true}": {
+  "testType": "outliers",
+  "subtitle": "Grubbs' test (alpha = 0.05)",
+  "stats": [
+   {
+    "label": "Total observations",
+    "value": 44
+   },
+   {
+    "label": "Cells analyzed",
+    "value": 15
+   },
+   {
+    "label": "Outliers detected",
+    "value": 0
+   }
+  ],
+  "groups": [
+   {
+    "name": "A (Day 1)",
+    "mean": 11,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 11,
+    "n": 3
+   },
+   {
+    "name": "A (Day 2)",
+    "mean": 13,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 13,
+    "n": 3
+   },
+   {
+    "name": "A (Day 3)",
+    "mean": 15,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 15,
+    "n": 3
+   },
+   {
+    "name": "A (Day 4)",
+    "mean": 18,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 18,
+    "n": 3
+   },
+   {
+    "name": "A (Day 5)",
+    "mean": 21,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 21,
+    "n": 3
+   },
+   {
+    "name": "B (Day 1)",
+    "mean": 14,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 14,
+    "n": 3
+   },
+   {
+    "name": "B (Day 2)",
+    "mean": 18,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 18,
+    "n": 3
+   },
+   {
+    "name": "B (Day 3)",
+    "mean": 22.33333333,
+    "sd": 1.527525232,
+    "sem": 0.8819171037,
+    "median": 22,
+    "n": 3
+   },
+   {
+    "name": "B (Day 4)",
+    "mean": 27,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 27,
+    "n": 3
+   },
+   {
+    "name": "B (Day 5)",
+    "mean": 31.33333333,
+    "sd": 1.527525232,
+    "sem": 0.8819171037,
+    "median": 31,
+    "n": 3
+   },
+   {
+    "name": "C (Day 1)",
+    "mean": 10,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 10,
+    "n": 3
+   },
+   {
+    "name": "C (Day 2)",
+    "mean": 11,
+    "sd": 1.414213562,
+    "sem": 1,
+    "median": 11,
+    "n": 2
+   },
+   {
+    "name": "C (Day 3)",
+    "mean": 12,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 12,
+    "n": 3
+   },
+   {
+    "name": "C (Day 4)",
+    "mean": 13,
+    "sd": 1,
+    "sem": 0.5773502692,
+    "median": 13,
+    "n": 3
+   },
+   {
+    "name": "C (Day 5)",
+    "mean": 13.66666667,
+    "sd": 1.154700538,
+    "sem": 0.6666666667,
+    "median": 13,
+    "n": 3
+   }
+  ],
+  "outlierGroups": [
+   {
+    "group": "A (Day 1)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 10,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "A (Day 2)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 12,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "A (Day 3)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 14,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "A (Day 4)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 19,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "A (Day 5)",
+    "set": "A",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 20,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "B (Day 1)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 15,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "B (Day 2)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 19,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "B (Day 3)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 24,
+     "g": 1.091089451,
+     "p": 0.636886845
+    }
+   },
+   {
+    "group": "B (Day 4)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 26,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "B (Day 5)",
+    "set": "B",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 33,
+     "g": 1.091089451,
+     "p": 0.636886845
+    }
+   },
+   {
+    "group": "C (Day 1)",
+    "set": "C",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 9,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "C (Day 2)",
+    "set": "C",
+    "points": 2,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": null,
+     "g": null,
+     "p": null
+    }
+   },
+   {
+    "group": "C (Day 3)",
+    "set": "C",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 11,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "C (Day 4)",
+    "set": "C",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 12,
+     "g": 1,
+     "p": 1
+    }
+   },
+   {
+    "group": "C (Day 5)",
+    "set": "C",
+    "points": 3,
+    "outliers": 0,
+    "percent": 0,
+    "robustMean": null,
+    "grubbs": {
+     "extreme": 15,
+     "g": 1.154700538,
+     "p": null
+    }
+   }
+  ],
+  "notes": "No outlier detected at alpha = 0.05. Grubbs' test asks, in each data set, whether the value farthest from the mean is an outlier: it finds one at most, and assumes the other values are sampled from a normal distribution. Two-sided. Skipped (too few values or no variation to test): C (Day 2).",
+  "analyzed": {
+   "sets": [
+    {
+     "name": "A",
+     "n": 15
+    },
+    {
+     "name": "B",
+     "n": 15
+    },
+    {
+     "name": "C",
+     "n": 14
+    }
+   ],
+   "how": "list",
+   "detail": "each cell (a group at a row) searched on its own",
+   "left": []
+  },
+  "summary": "No outlier found."
+ },
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 337.3565972
+    "key": "i",
+    "source": "Interaction",
+    "ss": 175.1947368,
+    "df": 8,
+    "ms": 21.89934211,
+    "stat": 17.6411367,
+    "p": 3.199293327e-9
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 599.8529412,
+    "df": 4,
+    "ms": 149.9632353,
+    "stat": 120.8037173,
+    "p": 1.214541748e-17
    },
    {
-    "label": "Group P value",
-    "value": 8.270531238e-21,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 837.575,
+    "df": 2,
+    "ms": 418.7875,
+    "stat": 337.3565972,
+    "p": 8.270531238e-21
    },
    {
-    "label": "Row F",
-    "value": 120.8037173
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.214541748e-17,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 17.6411367
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 3.199293327e-9,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 29
+    "key": "e",
+    "source": "Residual",
+    "ss": 36,
+    "df": 29,
+    "ms": 1.24137931
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.66666667
+   },
+   {
+    "name": "Day 2",
+    "mean": 14
+   },
+   {
+    "name": "Day 3",
+    "mean": 16.44444444
+   },
+   {
+    "name": "Day 4",
+    "mean": 19.33333333
+   },
+   {
+    "name": "Day 5",
+    "mean": 22
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -10230,7 +10908,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "analyzed": {
    "sets": [
     {
@@ -10250,7 +10928,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001).",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.",
   "checks": [
    {
     "ok": false,
@@ -10261,51 +10939,80 @@
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 337.3565972
+    "key": "i",
+    "source": "Interaction",
+    "ss": 175.1947368,
+    "df": 8,
+    "ms": 21.89934211,
+    "stat": 17.6411367,
+    "p": 3.199293327e-9
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 599.8529412,
+    "df": 4,
+    "ms": 149.9632353,
+    "stat": 120.8037173,
+    "p": 1.214541748e-17
    },
    {
-    "label": "Group P value",
-    "value": 8.270531238e-21,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 837.575,
+    "df": 2,
+    "ms": 418.7875,
+    "stat": 337.3565972,
+    "p": 8.270531238e-21
    },
    {
-    "label": "Row F",
-    "value": 120.8037173
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.214541748e-17,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 17.6411367
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 3.199293327e-9,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 29
+    "key": "e",
+    "source": "Residual",
+    "ss": 36,
+    "df": 29,
+    "ms": 1.24137931
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.66666667
+   },
+   {
+    "name": "Day 2",
+    "mean": 14
+   },
+   {
+    "name": "Day 3",
+    "mean": 16.44444444
+   },
+   {
+    "name": "Day 4",
+    "mean": 19.33333333
+   },
+   {
+    "name": "Day 5",
+    "mean": 22
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -10332,7 +11039,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -10625,7 +11332,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ significantly.",
   "checks": [
    {
     "ok": false,
@@ -10636,51 +11343,80 @@
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"bonferroni\",\"posthocTarget\":\"rows\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 337.3565972
+    "key": "i",
+    "source": "Interaction",
+    "ss": 175.1947368,
+    "df": 8,
+    "ms": 21.89934211,
+    "stat": 17.6411367,
+    "p": 3.199293327e-9
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 599.8529412,
+    "df": 4,
+    "ms": 149.9632353,
+    "stat": 120.8037173,
+    "p": 1.214541748e-17
    },
    {
-    "label": "Group P value",
-    "value": 8.270531238e-21,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 837.575,
+    "df": 2,
+    "ms": 418.7875,
+    "stat": 337.3565972,
+    "p": 8.270531238e-21
    },
    {
-    "label": "Row F",
-    "value": 120.8037173
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.214541748e-17,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 17.6411367
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 3.199293327e-9,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 29
+    "key": "e",
+    "source": "Residual",
+    "ss": 36,
+    "df": 29,
+    "ms": 1.24137931
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.66666667
+   },
+   {
+    "name": "Day 2",
+    "mean": 14
+   },
+   {
+    "name": "Day 3",
+    "mean": 16.44444444
+   },
+   {
+    "name": "Day 4",
+    "mean": 19.33333333
+   },
+   {
+    "name": "Day 5",
+    "mean": 22
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -10707,7 +11443,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "comparisons": [
    {
     "group1": "Day 1 (A)",
@@ -11270,7 +12006,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 20 of 30 pairs differ significantly in the comparisons.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 20 of 30 pairs differ significantly.",
   "checks": [
    {
     "ok": false,
@@ -11281,51 +12017,80 @@
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"sidak\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 337.3565972
+    "key": "i",
+    "source": "Interaction",
+    "ss": 175.1947368,
+    "df": 8,
+    "ms": 21.89934211,
+    "stat": 17.6411367,
+    "p": 3.199293327e-9
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 599.8529412,
+    "df": 4,
+    "ms": 149.9632353,
+    "stat": 120.8037173,
+    "p": 1.214541748e-17
    },
    {
-    "label": "Group P value",
-    "value": 8.270531238e-21,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 837.575,
+    "df": 2,
+    "ms": 418.7875,
+    "stat": 337.3565972,
+    "p": 8.270531238e-21
    },
    {
-    "label": "Row F",
-    "value": 120.8037173
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.214541748e-17,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 17.6411367
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 3.199293327e-9,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 29
+    "key": "e",
+    "source": "Residual",
+    "ss": 36,
+    "df": 29,
+    "ms": 1.24137931
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.66666667
+   },
+   {
+    "name": "Day 2",
+    "mean": 14
+   },
+   {
+    "name": "Day 3",
+    "mean": 16.44444444
+   },
+   {
+    "name": "Day 4",
+    "mean": 19.33333333
+   },
+   {
+    "name": "Day 5",
+    "mean": 22
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -11352,7 +12117,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -11645,7 +12410,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ significantly.",
   "checks": [
    {
     "ok": false,
@@ -11656,51 +12421,80 @@
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"dunnett\",\"posthocTarget\":\"groups\",\"control\":\"B\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 337.3565972
+    "key": "i",
+    "source": "Interaction",
+    "ss": 175.1947368,
+    "df": 8,
+    "ms": 21.89934211,
+    "stat": 17.6411367,
+    "p": 3.199293327e-9
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 599.8529412,
+    "df": 4,
+    "ms": 149.9632353,
+    "stat": 120.8037173,
+    "p": 1.214541748e-17
    },
    {
-    "label": "Group P value",
-    "value": 8.270531238e-21,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 837.575,
+    "df": 2,
+    "ms": 418.7875,
+    "stat": 337.3565972,
+    "p": 8.270531238e-21
    },
    {
-    "label": "Row F",
-    "value": 120.8037173
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.214541748e-17,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 17.6411367
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 3.199293327e-9,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 29
+    "key": "e",
+    "source": "Residual",
+    "ss": 36,
+    "df": 29,
+    "ms": 1.24137931
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.66666667
+   },
+   {
+    "name": "Day 2",
+    "mean": 14
+   },
+   {
+    "name": "Day 3",
+    "mean": 16.44444444
+   },
+   {
+    "name": "Day 4",
+    "mean": 19.33333333
+   },
+   {
+    "name": "Day 5",
+    "mean": 22
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -11727,7 +12521,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -11930,7 +12724,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 10 of 10 comparisons with “B” differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 10 of 10 pairs differ significantly.",
   "checks": [
    {
     "ok": false,
@@ -11941,51 +12735,80 @@
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"dunnett\",\"posthocTarget\":\"rows\",\"control\":\"Day 1\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 337.3565972
+    "key": "i",
+    "source": "Interaction",
+    "ss": 175.1947368,
+    "df": 8,
+    "ms": 21.89934211,
+    "stat": 17.6411367,
+    "p": 3.199293327e-9
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 599.8529412,
+    "df": 4,
+    "ms": 149.9632353,
+    "stat": 120.8037173,
+    "p": 1.214541748e-17
    },
    {
-    "label": "Group P value",
-    "value": 8.270531238e-21,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 837.575,
+    "df": 2,
+    "ms": 418.7875,
+    "stat": 337.3565972,
+    "p": 8.270531238e-21
    },
    {
-    "label": "Row F",
-    "value": 120.8037173
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.214541748e-17,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 17.6411367
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 3.199293327e-9,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 29
+    "key": "e",
+    "source": "Residual",
+    "ss": 36,
+    "df": 29,
+    "ms": 1.24137931
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.66666667
+   },
+   {
+    "name": "Day 2",
+    "mean": 14
+   },
+   {
+    "name": "Day 3",
+    "mean": 16.44444444
+   },
+   {
+    "name": "Day 4",
+    "mean": 19.33333333
+   },
+   {
+    "name": "Day 5",
+    "mean": 22
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -12012,7 +12835,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "comparisons": [
    {
     "group1": "Day 2 (A)",
@@ -12251,7 +13074,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 9 of 12 comparisons with “Day 1” differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 9 of 12 pairs differ significantly.",
   "checks": [
    {
     "ok": false,
@@ -12262,51 +13085,80 @@
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"games-howell\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 337.3565972
+    "key": "i",
+    "source": "Interaction",
+    "ss": 175.1947368,
+    "df": 8,
+    "ms": 21.89934211,
+    "stat": 17.6411367,
+    "p": 3.199293327e-9
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 599.8529412,
+    "df": 4,
+    "ms": 149.9632353,
+    "stat": 120.8037173,
+    "p": 1.214541748e-17
    },
    {
-    "label": "Group P value",
-    "value": 8.270531238e-21,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 837.575,
+    "df": 2,
+    "ms": 418.7875,
+    "stat": 337.3565972,
+    "p": 8.270531238e-21
    },
    {
-    "label": "Row F",
-    "value": 120.8037173
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.214541748e-17,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 17.6411367
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 3.199293327e-9,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 29
+    "key": "e",
+    "source": "Residual",
+    "ss": 36,
+    "df": 29,
+    "ms": 1.24137931
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.66666667
+   },
+   {
+    "name": "Day 2",
+    "mean": 14
+   },
+   {
+    "name": "Day 3",
+    "mean": 16.44444444
+   },
+   {
+    "name": "Day 4",
+    "mean": 19.33333333
+   },
+   {
+    "name": "Day 5",
+    "mean": 22
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -12333,7 +13185,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -12626,7 +13478,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 12 of 15 pairs differ significantly.",
   "checks": [
    {
     "ok": false,
@@ -12637,51 +13489,80 @@
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"holm-sidak\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 337.3565972
+    "key": "i",
+    "source": "Interaction",
+    "ss": 175.1947368,
+    "df": 8,
+    "ms": 21.89934211,
+    "stat": 17.6411367,
+    "p": 3.199293327e-9
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 599.8529412,
+    "df": 4,
+    "ms": 149.9632353,
+    "stat": 120.8037173,
+    "p": 1.214541748e-17
    },
    {
-    "label": "Group P value",
-    "value": 8.270531238e-21,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 837.575,
+    "df": 2,
+    "ms": 418.7875,
+    "stat": 337.3565972,
+    "p": 8.270531238e-21
    },
    {
-    "label": "Row F",
-    "value": 120.8037173
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.214541748e-17,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 17.6411367
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 3.199293327e-9,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 29
+    "key": "e",
+    "source": "Residual",
+    "ss": 36,
+    "df": 29,
+    "ms": 1.24137931
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.66666667
+   },
+   {
+    "name": "Day 2",
+    "mean": 14
+   },
+   {
+    "name": "Day 3",
+    "mean": 16.44444444
+   },
+   {
+    "name": "Day 4",
+    "mean": 19.33333333
+   },
+   {
+    "name": "Day 5",
+    "mean": 22
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -12708,7 +13589,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -13001,7 +13882,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ significantly.",
   "checks": [
    {
     "ok": false,
@@ -13012,54 +13893,93 @@
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"fisher\",\"posthocTarget\":\"rows\",\"sphericity\":false}": {
   "testType": "two-way-anova",
   "subtitle": "Repeated-measures two-way ANOVA",
+  "sources": [
+   {
+    "key": "i",
+    "source": "Interaction",
+    "ss": 146.05,
+    "df": 8,
+    "ms": 18.25625,
+    "stat": 16.90393519,
+    "p": 0.0007963933421,
+    "dfn": 3.15783774,
+    "dfd": 7.894594351
+   },
+   {
+    "key": "r",
+    "source": "Rows",
+    "ss": 634.35,
+    "df": 4,
+    "ms": 158.5875,
+    "stat": 146.8402778,
+    "p": 8.8294201e-7,
+    "dfn": 1.57891887,
+    "dfd": 7.894594351
+   },
+   {
+    "key": "g",
+    "source": "Groups",
+    "ss": 745.7416667,
+    "df": 2,
+    "ms": 372.8708333,
+    "stat": 152.3995232,
+    "p": 0.00003309213745,
+    "dfn": 2,
+    "dfd": 5
+   },
+   {
+    "key": "s",
+    "source": "Subjects",
+    "ss": 12.23333333,
+    "df": 5,
+    "ms": 2.446666667
+   },
+   {
+    "key": "e",
+    "source": "Residual",
+    "ss": 21.6,
+    "df": 20,
+    "ms": 1.08
+   }
+  ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.9
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.875
+   },
+   {
+    "name": "Day 2",
+    "mean": 14.375
+   },
+   {
+    "name": "Day 3",
+    "mean": 17
+   },
+   {
+    "name": "Day 4",
+    "mean": 20
+   },
+   {
+    "name": "Day 5",
+    "mean": 23.125
+   }
+  ],
   "stats": [
-   {
-    "label": "Group F",
-    "value": 152.3995232
-   },
-   {
-    "label": "Group DFn",
-    "value": 2
-   },
-   {
-    "label": "Group P value",
-    "value": 0.00003309213745,
-    "p": true
-   },
-   {
-    "label": "Row F",
-    "value": 146.8402778
-   },
-   {
-    "label": "Row DFn",
-    "value": 1.57891887
-   },
-   {
-    "label": "Row DFd",
-    "value": 7.894594351
-   },
-   {
-    "label": "Row P value",
-    "value": 8.8294201e-7,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 16.90393519
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 3.15783774
-   },
-   {
-    "label": "Interaction DFd",
-    "value": 7.894594351
-   },
-   {
-    "label": "Interaction P value",
-    "value": 0.0007963933421,
-    "p": true
-   },
    {
     "label": "Geisser-Greenhouse epsilon",
     "value": 0.3947297175
@@ -13654,52 +14574,98 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 22 of 30 pairs differ significantly in the comparisons."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 22 of 30 pairs differ significantly."
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Repeated-measures two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 152.3995232
+    "key": "i",
+    "source": "Interaction",
+    "ss": 146.05,
+    "df": 8,
+    "ms": 18.25625,
+    "stat": 16.90393519,
+    "p": 2.48173096e-7,
+    "dfn": 8,
+    "dfd": 20
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 634.35,
+    "df": 4,
+    "ms": 158.5875,
+    "stat": 146.8402778,
+    "p": 1.599643946e-14,
+    "dfn": 4,
+    "dfd": 20
    },
    {
-    "label": "Group P value",
-    "value": 0.00003309213745,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 745.7416667,
+    "df": 2,
+    "ms": 372.8708333,
+    "stat": 152.3995232,
+    "p": 0.00003309213745,
+    "dfn": 2,
+    "dfd": 5
    },
    {
-    "label": "Row F",
-    "value": 146.8402778
+    "key": "s",
+    "source": "Subjects",
+    "ss": 12.23333333,
+    "df": 5,
+    "ms": 2.446666667
    },
    {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.599643946e-14,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 16.90393519
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 2.48173096e-7,
-    "p": true
+    "key": "e",
+    "source": "Residual",
+    "ss": 21.6,
+    "df": 20,
+    "ms": 1.08
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.9
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.875
+   },
+   {
+    "name": "Day 2",
+    "mean": 14.375
+   },
+   {
+    "name": "Day 3",
+    "mean": 17
+   },
+   {
+    "name": "Day 4",
+    "mean": 20
+   },
+   {
+    "name": "Day 5",
+    "mean": 23.125
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -14019,59 +14985,98 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 10 of 15 pairs differ significantly in the comparisons."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 10 of 15 pairs differ significantly."
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\",\"sphericity\":false}": {
   "testType": "two-way-anova",
   "subtitle": "Repeated-measures two-way ANOVA",
+  "sources": [
+   {
+    "key": "i",
+    "source": "Interaction",
+    "ss": 146.05,
+    "df": 8,
+    "ms": 18.25625,
+    "stat": 16.90393519,
+    "p": 0.0007963933421,
+    "dfn": 3.15783774,
+    "dfd": 7.894594351
+   },
+   {
+    "key": "r",
+    "source": "Rows",
+    "ss": 634.35,
+    "df": 4,
+    "ms": 158.5875,
+    "stat": 146.8402778,
+    "p": 8.8294201e-7,
+    "dfn": 1.57891887,
+    "dfd": 7.894594351
+   },
+   {
+    "key": "g",
+    "source": "Groups",
+    "ss": 745.7416667,
+    "df": 2,
+    "ms": 372.8708333,
+    "stat": 152.3995232,
+    "p": 0.00003309213745,
+    "dfn": 2,
+    "dfd": 5
+   },
+   {
+    "key": "s",
+    "source": "Subjects",
+    "ss": 12.23333333,
+    "df": 5,
+    "ms": 2.446666667
+   },
+   {
+    "key": "e",
+    "source": "Residual",
+    "ss": 21.6,
+    "df": 20,
+    "ms": 1.08
+   }
+  ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.9
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.875
+   },
+   {
+    "name": "Day 2",
+    "mean": 14.375
+   },
+   {
+    "name": "Day 3",
+    "mean": 17
+   },
+   {
+    "name": "Day 4",
+    "mean": 20
+   },
+   {
+    "name": "Day 5",
+    "mean": 23.125
+   }
+  ],
   "stats": [
-   {
-    "label": "Group F",
-    "value": 152.3995232
-   },
-   {
-    "label": "Group DFn",
-    "value": 2
-   },
-   {
-    "label": "Group P value",
-    "value": 0.00003309213745,
-    "p": true
-   },
-   {
-    "label": "Row F",
-    "value": 146.8402778
-   },
-   {
-    "label": "Row DFn",
-    "value": 1.57891887
-   },
-   {
-    "label": "Row DFd",
-    "value": 7.894594351
-   },
-   {
-    "label": "Row P value",
-    "value": 8.8294201e-7,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 16.90393519
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 3.15783774
-   },
-   {
-    "label": "Interaction DFd",
-    "value": 7.894594351
-   },
-   {
-    "label": "Interaction P value",
-    "value": 0.0007963933421,
-    "p": true
-   },
    {
     "label": "Geisser-Greenhouse epsilon",
     "value": 0.3947297175
@@ -14396,59 +15401,98 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 12 of 15 pairs differ significantly."
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"bonferroni\",\"posthocTarget\":\"rows\",\"sphericity\":false}": {
   "testType": "two-way-anova",
   "subtitle": "Repeated-measures two-way ANOVA",
+  "sources": [
+   {
+    "key": "i",
+    "source": "Interaction",
+    "ss": 146.05,
+    "df": 8,
+    "ms": 18.25625,
+    "stat": 16.90393519,
+    "p": 0.0007963933421,
+    "dfn": 3.15783774,
+    "dfd": 7.894594351
+   },
+   {
+    "key": "r",
+    "source": "Rows",
+    "ss": 634.35,
+    "df": 4,
+    "ms": 158.5875,
+    "stat": 146.8402778,
+    "p": 8.8294201e-7,
+    "dfn": 1.57891887,
+    "dfd": 7.894594351
+   },
+   {
+    "key": "g",
+    "source": "Groups",
+    "ss": 745.7416667,
+    "df": 2,
+    "ms": 372.8708333,
+    "stat": 152.3995232,
+    "p": 0.00003309213745,
+    "dfn": 2,
+    "dfd": 5
+   },
+   {
+    "key": "s",
+    "source": "Subjects",
+    "ss": 12.23333333,
+    "df": 5,
+    "ms": 2.446666667
+   },
+   {
+    "key": "e",
+    "source": "Residual",
+    "ss": 21.6,
+    "df": 20,
+    "ms": 1.08
+   }
+  ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.9
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.875
+   },
+   {
+    "name": "Day 2",
+    "mean": 14.375
+   },
+   {
+    "name": "Day 3",
+    "mean": 17
+   },
+   {
+    "name": "Day 4",
+    "mean": 20
+   },
+   {
+    "name": "Day 5",
+    "mean": 23.125
+   }
+  ],
   "stats": [
-   {
-    "label": "Group F",
-    "value": 152.3995232
-   },
-   {
-    "label": "Group DFn",
-    "value": 2
-   },
-   {
-    "label": "Group P value",
-    "value": 0.00003309213745,
-    "p": true
-   },
-   {
-    "label": "Row F",
-    "value": 146.8402778
-   },
-   {
-    "label": "Row DFn",
-    "value": 1.57891887
-   },
-   {
-    "label": "Row DFd",
-    "value": 7.894594351
-   },
-   {
-    "label": "Row P value",
-    "value": 8.8294201e-7,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 16.90393519
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 3.15783774
-   },
-   {
-    "label": "Interaction DFd",
-    "value": 7.894594351
-   },
-   {
-    "label": "Interaction P value",
-    "value": 0.0007963933421,
-    "p": true
-   },
    {
     "label": "Geisser-Greenhouse epsilon",
     "value": 0.3947297175
@@ -15043,52 +16087,39 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 11 of 30 pairs differ significantly in the comparisons."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 11 of 30 pairs differ significantly."
  },
  "two-way-anova grouped {\"design\":\"nonparametric\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Scheirer-Ray-Hare test",
-  "stats": [
+  "sources": [
    {
-    "label": "Group H",
-    "value": 23.02252615
+    "key": "i",
+    "source": "Interaction",
+    "ss": 188.0076023,
+    "df": 8,
+    "stat": 1.146062787,
+    "p": 0.9971465154
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 2774.224673,
+    "df": 4,
+    "stat": 16.91120796,
+    "p": 0.002011254946
    },
    {
-    "label": "Group P value",
-    "value": 0.00001001663771,
-    "p": true
-   },
-   {
-    "label": "Row H",
-    "value": 16.91120796
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 0.002011254946,
-    "p": true
-   },
-   {
-    "label": "Interaction H",
-    "value": 1.146062787
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 0.9971465154,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 3776.765104,
+    "df": 2,
+    "stat": 23.02252615,
+    "p": 0.00001001663771
    }
   ],
+  "sourcesStatistic": "H",
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -15135,7 +16166,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The data don't show that the difference between the groups depends on the row (interaction P = 0.9971). Overall, the groups differ (P < 0.0001). Overall, the rows differ (P = 0.002011)."
+  "summary": "Groups: the values differ overall (P < 0.0001).\nRows: the values differ overall (P = 0.002011).\nInteraction: the data don't show that the effect of the groups depends on the row (P = 0.9971)."
  },
  "multiple-t-tests twoGroups {\"paired\":false,\"gaussian\":true,\"pooledSd\":false,\"correction\":\"holm\"}": {
   "testType": "multiple-t-tests",
@@ -16583,7 +17614,7 @@
     "robustMean": 1.833083457
    }
   ],
-  "notes": "No outliers detected at Q = 1%. ROUT (Motulsky & Brown, 2006): each column's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q.",
+  "notes": "No outliers detected at Q = 1%. ROUT (Motulsky & Brown, 2006): each data set's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q.",
   "analyzed": {
    "sets": [
     {
@@ -17976,47 +19007,93 @@
  "two-way-anova groupedBlankRow {\"design\":\"repeated-measures\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Repeated-measures two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 152.3995232
+    "key": "i",
+    "source": "Interaction",
+    "ss": 146.05,
+    "df": 8,
+    "ms": 18.25625,
+    "stat": 16.90393519,
+    "p": 2.48173096e-7,
+    "dfn": 8,
+    "dfd": 20
    },
    {
-    "label": "Group DFn",
-    "value": 2
+    "key": "r",
+    "source": "Rows",
+    "ss": 634.35,
+    "df": 4,
+    "ms": 158.5875,
+    "stat": 146.8402778,
+    "p": 1.599643946e-14,
+    "dfn": 4,
+    "dfd": 20
    },
    {
-    "label": "Group P value",
-    "value": 0.00003309213745,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 745.7416667,
+    "df": 2,
+    "ms": 372.8708333,
+    "stat": 152.3995232,
+    "p": 0.00003309213745,
+    "dfn": 2,
+    "dfd": 5
    },
    {
-    "label": "Row F",
-    "value": 146.8402778
+    "key": "s",
+    "source": "Subjects",
+    "ss": 12.23333333,
+    "df": 5,
+    "ms": 2.446666667
    },
    {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 1.599643946e-14,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 16.90393519
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 8
-   },
-   {
-    "label": "Interaction P value",
-    "value": 2.48173096e-7,
-    "p": true
+    "key": "e",
+    "source": "Residual",
+    "ss": 21.6,
+    "df": 20,
+    "ms": 1.08
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "B",
+    "mean": 22.53333333
+   },
+   {
+    "name": "C",
+    "mean": 11.9
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 11.875
+   },
+   {
+    "name": "Day 2",
+    "mean": 14.375
+   },
+   {
+    "name": "Day 3",
+    "mean": 17
+   },
+   {
+    "name": "Day 4",
+    "mean": 20
+   },
+   {
+    "name": "Day 5",
+    "mean": 23.125
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -18063,43 +19140,64 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001)."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects."
  },
  "two-way-anova noReplicates {\"design\":\"ordinary\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 2.285714286
+    "key": "r",
+    "source": "Rows",
+    "ss": 7,
+    "df": 2,
+    "ms": 3.5,
+    "stat": 3,
+    "p": 0.25
    },
    {
-    "label": "Group DFn",
-    "value": 1
+    "key": "g",
+    "source": "Groups",
+    "ss": 2.666666667,
+    "df": 1,
+    "ms": 2.666666667,
+    "stat": 2.285714286,
+    "p": 0.2697032567
    },
    {
-    "label": "Group P value",
-    "value": 0.2697032567,
-    "p": true
-   },
-   {
-    "label": "Row F",
-    "value": 3
-   },
-   {
-    "label": "Row DFn",
-    "value": 2
-   },
-   {
-    "label": "Row P value",
-    "value": 0.25,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 2
+    "key": "e",
+    "source": "Residual",
+    "ss": 2.333333333,
+    "df": 2,
+    "ms": 1.166666667
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 2.333333333
+   },
+   {
+    "name": "B",
+    "mean": 3.666666667
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "a",
+    "mean": 1.5
+   },
+   {
+    "name": "b",
+    "mean": 3.5
+   },
+   {
+    "name": "c",
+    "mean": 4
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -18134,7 +19232,7 @@
    "detail": "3 rows",
    "left": []
   },
-  "summary": "The data don't show an overall difference between the groups (P = 0.2697). The data don't show an overall difference between the rows (P = 0.25).",
+  "summary": "Groups: the data don't show an overall difference (P = 0.2697).\nRows: the data don't show an overall difference (P = 0.25).",
   "checks": [
    {
     "ok": true,
@@ -18922,51 +20020,76 @@
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\",\"sets\":[\"A\",\"C\"]}": {
   "testType": "two-way-anova",
   "subtitle": "Ordinary two-way ANOVA",
-  "stats": [
+  "sources": [
    {
-    "label": "Group F",
-    "value": 88.28725038
+    "key": "i",
+    "source": "Interaction",
+    "ss": 37.46527778,
+    "df": 4,
+    "ms": 9.366319444,
+    "stat": 8.610971102,
+    "p": 0.0003852726511
    },
    {
-    "label": "Group DFn",
-    "value": 1
+    "key": "r",
+    "source": "Rows",
+    "ss": 173.6319444,
+    "df": 4,
+    "ms": 43.40798611,
+    "stat": 39.90734207,
+    "p": 5.393263284e-9
    },
    {
-    "label": "Group P value",
-    "value": 1.421595837e-8,
-    "p": true
+    "key": "g",
+    "source": "Groups",
+    "ss": 96.03174603,
+    "df": 1,
+    "ms": 96.03174603,
+    "stat": 88.28725038,
+    "p": 1.421595837e-8
    },
    {
-    "label": "Row F",
-    "value": 39.90734207
-   },
-   {
-    "label": "Row DFn",
-    "value": 4
-   },
-   {
-    "label": "Row P value",
-    "value": 5.393263284e-9,
-    "p": true
-   },
-   {
-    "label": "Interaction F",
-    "value": 8.610971102
-   },
-   {
-    "label": "Interaction DFn",
-    "value": 4
-   },
-   {
-    "label": "Interaction P value",
-    "value": 0.0003852726511,
-    "p": true
-   },
-   {
-    "label": "DFd (residual)",
-    "value": 19
+    "key": "e",
+    "source": "Residual",
+    "ss": 20.66666667,
+    "df": 19,
+    "ms": 1.087719298
    }
   ],
+  "sourcesStatistic": "F",
+  "groupMeans": [
+   {
+    "name": "A",
+    "mean": 15.6
+   },
+   {
+    "name": "C",
+    "mean": 11.93333333
+   }
+  ],
+  "rowMeans": [
+   {
+    "name": "Day 1",
+    "mean": 10.5
+   },
+   {
+    "name": "Day 2",
+    "mean": 12
+   },
+   {
+    "name": "Day 3",
+    "mean": 13.5
+   },
+   {
+    "name": "Day 4",
+    "mean": 15.5
+   },
+   {
+    "name": "Day 5",
+    "mean": 17.33333333
+   }
+  ],
+  "stats": [],
   "groups": [
    {
     "name": "A",
@@ -18985,7 +20108,7 @@
     "n": 14
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares).",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). The cells hold different numbers of values: the overall means compared are the averages of the cells' means, not of all the values as in the descriptive statistics.",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -19096,7 +20219,7 @@
     "B"
    ]
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0003853): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 4 of 5 pairs differ significantly in the comparisons: “A (Day 2)” vs. “C (Day 2)”, “A (Day 3)” vs. “C (Day 3)”, “A (Day 4)” vs. “C (Day 4)”, “A (Day 5)” vs. “C (Day 5)”.",
+  "summary": "Groups: A's mean (15.6) is higher than C's (11.93) overall (P < 0.0001).\nRows: the means differ overall (P < 0.0001): Day 1 10.5, Day 2 12, Day 3 13.5, Day 4 15.5, Day 5 17.33.\nInteraction: the effect of the groups depends on the row (P = 0.0003853): read the comparisons, not only the overall effects.\nAt each row: A and C differ at Day 2 (P = 0.04925), Day 3 (P = 0.002274), Day 4 (P < 0.0001) and Day 5 (P < 0.0001), not at Day 1 (P = 0.2548).",
   "checks": [
    {
     "ok": false,
@@ -19772,6 +20895,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -20261,6 +21385,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -20440,6 +21565,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -20624,6 +21750,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -20824,6 +21951,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -20922,6 +22050,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -21014,12 +22143,24 @@
     "automargin": true,
     "sort": false,
     "hoverinfo": "label+value+percent"
+   },
+   {
+    "type": "scatter",
+    "mode": "markers",
+    "x": [
+     null
+    ],
+    "y": [
+     null
+    ],
+    "hoverinfo": "skip"
    }
   ],
   "layout": {
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -21034,7 +22175,31 @@
     "t": 16,
     "b": 16
    },
-   "showlegend": false
+   "showlegend": false,
+   "xaxis": {
+    "range": [
+     0,
+     100
+    ],
+    "fixedrange": true,
+    "showgrid": false,
+    "zeroline": false,
+    "showline": false,
+    "showticklabels": false,
+    "ticks": ""
+   },
+   "yaxis": {
+    "range": [
+     0,
+     100
+    ],
+    "fixedrange": true,
+    "showgrid": false,
+    "zeroline": false,
+    "showline": false,
+    "showticklabels": false,
+    "ticks": ""
+   }
   }
  },
  "graph donut column": {
@@ -21076,12 +22241,24 @@
     "automargin": true,
     "sort": false,
     "hoverinfo": "label+value+percent"
+   },
+   {
+    "type": "scatter",
+    "mode": "markers",
+    "x": [
+     null
+    ],
+    "y": [
+     null
+    ],
+    "hoverinfo": "skip"
    }
   ],
   "layout": {
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -21096,7 +22273,31 @@
     "t": 16,
     "b": 16
    },
-   "showlegend": false
+   "showlegend": false,
+   "xaxis": {
+    "range": [
+     0,
+     100
+    ],
+    "fixedrange": true,
+    "showgrid": false,
+    "zeroline": false,
+    "showline": false,
+    "showticklabels": false,
+    "ticks": ""
+   },
+   "yaxis": {
+    "range": [
+     0,
+     100
+    ],
+    "fixedrange": true,
+    "showgrid": false,
+    "zeroline": false,
+    "showline": false,
+    "showticklabels": false,
+    "ticks": ""
+   }
   }
  },
  "graph xy-scatter xy": {
@@ -21367,6 +22568,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -21512,6 +22714,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -21650,6 +22853,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -21967,6 +23171,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -22097,6 +23302,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -22204,6 +23410,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -22349,6 +23556,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -22506,6 +23714,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -22840,6 +24049,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -22900,21 +24110,21 @@
     "mode": "markers",
     "name": "A",
     "x": [
-     -0.34,
-     -0.274477024,
-     -0.2688000176,
-     0.766383321,
-     0.7144752162,
-     0.6840362027,
-     1.774463146,
-     1.71813108,
-     1.747093602,
-     2.745541608,
-     2.675709823,
-     2.699224752,
-     3.724059791,
-     3.752776642,
-     3.704862134
+     -0.3266666667,
+     -0.2611436907,
+     -0.2554666842,
+     0.7797166544,
+     0.7278085496,
+     0.697369536,
+     1.787796479,
+     1.731464413,
+     1.760426935,
+     2.758874941,
+     2.689043156,
+     2.712558085,
+     3.737393125,
+     3.766109976,
+     3.718195467
     ],
     "y": [
      10,
@@ -23045,20 +24255,20 @@
     "type": "scatter",
     "mode": "lines",
     "x": [
-     -0.38,
-     -0.18,
+     -0.3666666667,
+     -0.1666666667,
      null,
-     0.62,
-     0.82,
+     0.6333333333,
+     0.8333333333,
      null,
-     1.62,
-     1.82,
+     1.633333333,
+     1.833333333,
      null,
-     2.62,
-     2.82,
+     2.633333333,
+     2.833333333,
      null,
-     3.62,
-     3.82,
+     3.633333333,
+     3.833333333,
      null
     ],
     "y": [
@@ -23089,11 +24299,11 @@
     "type": "scatter",
     "mode": "markers",
     "x": [
-     -0.28,
-     0.72,
-     1.72,
-     2.72,
-     3.72
+     -0.2666666667,
+     0.7333333333,
+     1.733333333,
+     2.733333333,
+     3.733333333
     ],
     "y": [
      11,
@@ -23352,20 +24562,20 @@
     "mode": "markers",
     "name": "C",
     "x": [
-     0.2424555848,
-     0.2844497176,
-     0.3265223849,
-     1.328454298,
-     1.283743236,
-     2.333782793,
-     2.263204306,
-     2.222356041,
-     3.239733042,
-     3.246913642,
-     3.281794923,
-     4.245,
-     4.315,
-     4.335851433
+     0.2291222515,
+     0.2711163843,
+     0.3131890516,
+     1.315120965,
+     1.270409903,
+     2.32044946,
+     2.249870973,
+     2.209022708,
+     3.226399709,
+     3.233580308,
+     3.268461589,
+     4.231666667,
+     4.301666667,
+     4.322518099
     ],
     "y": [
      9,
@@ -23489,20 +24699,20 @@
     "type": "scatter",
     "mode": "lines",
     "x": [
-     0.18,
-     0.38,
+     0.1666666667,
+     0.3666666667,
      null,
-     1.18,
-     1.38,
+     1.166666667,
+     1.366666667,
      null,
-     2.18,
-     2.38,
+     2.166666667,
+     2.366666667,
      null,
-     3.18,
-     3.38,
+     3.166666667,
+     3.366666667,
      null,
-     4.18,
-     4.38,
+     4.166666667,
+     4.366666667,
      null
     ],
     "y": [
@@ -23533,11 +24743,11 @@
     "type": "scatter",
     "mode": "markers",
     "x": [
-     0.28,
-     1.28,
-     2.28,
-     3.28,
-     4.28
+     0.2666666667,
+     1.266666667,
+     2.266666667,
+     3.266666667,
+     4.266666667
     ],
     "y": [
      10,
@@ -23570,6 +24780,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -23762,6 +24973,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -24000,6 +25212,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -24154,6 +25367,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -24330,6 +25544,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -25464,6 +26679,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -25530,13 +26746,13 @@
     "type": "box",
     "name": "A",
     "x": [
-     -0.28,
-     0.72,
-     1.72,
-     2.72,
-     3.72
+     -0.2666666667,
+     0.7333333333,
+     1.733333333,
+     2.733333333,
+     3.733333333
     ],
-    "width": 0.224,
+    "width": 0.2133333333,
     "fillcolor": "rgba(0,0,0,0.5)",
     "line": {
      "color": "#000000",
@@ -25585,21 +26801,21 @@
     "type": "scatter",
     "mode": "markers",
     "x": [
-     -0.34,
-     -0.274477024,
-     -0.2688000176,
-     0.766383321,
-     0.7144752162,
-     0.6840362027,
-     1.774463146,
-     1.71813108,
-     1.747093602,
-     2.745541608,
-     2.675709823,
-     2.699224752,
-     3.724059791,
-     3.752776642,
-     3.704862134
+     -0.3266666667,
+     -0.2611436907,
+     -0.2554666842,
+     0.7797166544,
+     0.7278085496,
+     0.697369536,
+     1.787796479,
+     1.731464413,
+     1.760426935,
+     2.758874941,
+     2.689043156,
+     2.712558085,
+     3.737393125,
+     3.766109976,
+     3.718195467
     ],
     "y": [
      10,
@@ -25737,7 +26953,7 @@
      3,
      4
     ],
-    "width": 0.224,
+    "width": 0.2133333333,
     "fillcolor": "rgba(230,159,0,0.5)",
     "line": {
      "color": "#E69F00",
@@ -25932,13 +27148,13 @@
     "type": "box",
     "name": "C",
     "x": [
-     0.28,
-     1.28,
-     2.28,
-     3.28,
-     4.28
+     0.2666666667,
+     1.266666667,
+     2.266666667,
+     3.266666667,
+     4.266666667
     ],
-    "width": 0.224,
+    "width": 0.2133333333,
     "fillcolor": "rgba(86,180,233,0.5)",
     "line": {
      "color": "#56B4E9",
@@ -25987,20 +27203,20 @@
     "type": "scatter",
     "mode": "markers",
     "x": [
-     0.2424555848,
-     0.2844497176,
-     0.3265223849,
-     1.328454298,
-     1.283743236,
-     2.333782793,
-     2.263204306,
-     2.222356041,
-     3.239733042,
-     3.246913642,
-     3.281794923,
-     4.245,
-     4.315,
-     4.335851433
+     0.2291222515,
+     0.2711163843,
+     0.3131890516,
+     1.315120965,
+     1.270409903,
+     2.32044946,
+     2.249870973,
+     2.209022708,
+     3.226399709,
+     3.233580308,
+     3.268461589,
+     4.231666667,
+     4.301666667,
+     4.322518099
     ],
     "y": [
      9,
@@ -26126,6 +27342,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -26346,6 +27563,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -27552,6 +28770,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -27723,6 +28942,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -27855,6 +29075,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -28089,6 +29310,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -28323,6 +29545,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -28526,6 +29749,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -29647,6 +30871,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",
@@ -29711,6 +30936,7 @@
    "paper_bgcolor": "#ffffff",
    "plot_bgcolor": "#ffffff",
    "dragmode": false,
+   "separators": ".",
    "font": {
     "color": "#111827",
     "family": "Arial",

@@ -346,6 +346,24 @@ export interface StatRow {
   p?: boolean;
 }
 
+/** One source of variation of an ANOVA table: its sum of squares, degrees of freedom, mean
+ *  square, statistic (F, or a Scheirer-Ray-Hare's H) and P, each R's; none where it has none
+ *  (an error term has no F). */
+export interface SourceRow {
+  /** Which it is: the interaction, rows, groups, subjects or residual. */
+  key: "i" | "r" | "g" | "s" | "e";
+  source: string;
+  ss: number | null;
+  df: number | null;
+  ms?: number | null;
+  stat?: number | null;
+  p?: number | null;
+  /** The degrees of freedom P is computed with, its effect's and its error's, where the table's
+   *  don't tell them: repeated measures (several errors, Geisser-Greenhouse's correction). */
+  dfn?: number | null;
+  dfd?: number | null;
+}
+
 /** One pairwise post-hoc comparison row (e.g. Tukey/Bonferroni/pairwise Wilcoxon). */
 export interface ComparisonRow {
   group1: string;
@@ -446,10 +464,12 @@ export interface AreaUnderCurveRow {
   n: number;
 }
 
-/** One row of "outliers" results: one column's outlier count, with ROUT's robust mean or
- *  Grubbs' statistic for its most extreme value. */
+/** One row of "outliers" results: one data set's outlier count (a column's, or a grouped
+ *  table's cell's, its group in `set`), with ROUT's robust mean or Grubbs' statistic for its
+ *  most extreme value. */
 interface OutlierGroupRow {
   group: string;
+  set?: string;
   points: number;
   outliers: number;
   percent: number;
@@ -504,6 +524,13 @@ export interface AnalysisResult {
   stats: StatRow[];
   groups: GroupDescriptives[];
   notes: string;
+  /** An ANOVA table, one row per source of variation (a two-way ANOVA's), and its statistic. */
+  sources?: SourceRow[];
+  sourcesStatistic?: "F" | "H";
+  /** Each group's and each row's mean as a two-way ANOVA compares them (its cells' means,
+   *  each alike), in the table's order. */
+  groupMeans?: { name: string; mean: number | null }[];
+  rowMeans?: { name: string; mean: number | null }[];
   /** Optional pairwise post-hoc comparisons table. */
   comparisons?: ComparisonRow[];
   comparisonsLabel?: string;

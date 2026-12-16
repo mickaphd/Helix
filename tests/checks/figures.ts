@@ -15,7 +15,10 @@ import {
   placedAt,
   rectOf,
   resized,
+  carried,
+  drawingRect,
   snapped,
+  through,
 } from "../../src/views/figures/figure";
 import { drawingsLayout } from "../../src/views/graphs/drawings/drawings";
 import { check, fileOf, payload, read } from "./shared";
@@ -151,6 +154,22 @@ check("a figure's page, a graph placed on it, moved to the magnets and resized",
   });
   deepStrictEqual(snapped({ x: 145, y: 120, width: 110, height: 60 }, [other], page, 5).guides, { x: 200, y: 150 }); // centers
   strictEqual(snapped({ x: 320, y: 500, width: 100, height: 50 }, [other], page, 5).x, 320);
+  // Drawings moved or resized with the graphs picked with them, words included.
+  const letter = { kind: "text", x0: 100, y0: 100, text: "A", width: 1.5, dash: "solid" } as const;
+  const arrow = { kind: "arrow", x0: 300, y0: 100, x1: 200, y1: 150, width: 1.5, dash: "solid" } as const;
+  deepStrictEqual(drawingRect(letter, { width: 10, height: 20 }), { x: 95, y: 90, width: 10, height: 20 });
+  const all = drawingRect(arrow);
+  deepStrictEqual(all, { x: 200, y: 100, width: 100, height: 50 });
+  deepStrictEqual(carried(letter, all, { ...all, x: 210, y: 95 }, 13), { ...letter, x0: 110, y0: 95 });
+  const twice = { x: 200, y: 100, width: 200, height: 100 };
+  deepStrictEqual(carried(arrow, all, twice, 13), { ...arrow, x0: 400, x1: 200, y1: 200 });
+  deepStrictEqual(carried(letter, all, twice, 13), { ...letter, x0: 0, y0: 100, fontSize: 26 });
+  // ⇧-click in the Inspector: all from the last one picked, again from it the next time.
+  const rows = [0, 1, ~0, ~1, 2];
+  deepStrictEqual(through(rows, [1], ~1), [~0, ~1, 1]);
+  deepStrictEqual(through(rows, [~0, ~1, 1], 0), [0, 1]);
+  deepStrictEqual(through(rows, [], 2), [2]);
+  deepStrictEqual(through(rows, [9], 2), [2]);
   // A corner pulled: the proportions kept, the opposite corner still, within the limits;
   // the corner's nearer edge drawn to another's.
   const square = { width: 1000, height: 1000 };

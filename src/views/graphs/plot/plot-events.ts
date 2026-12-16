@@ -31,7 +31,7 @@ interface PlotHandlers {
   /** Escape, outside a field being typed in. */
   escape: () => void;
   /** A right-click, over a point (its key) or not. */
-  menu: (key: string | null) => void;
+  menu: (key: string | null, e: React.MouseEvent) => void;
 }
 
 // Each arrow key's direction, in px of the plot (y down).
@@ -103,13 +103,13 @@ export function usePlotEvents(handlers: PlotHandlers) {
   // A right press (or Control-click) never reaches Plotly: it would start a drag and cover
   // the window, a cover macOS never lifts after a context menu.
   const props = {
+    // A field being typed in (a drawing's words) is left before the press does anything: what
+    // it holds is kept first, and ⌫ then deletes what is picked.
+    onPointerDownCapture: () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
     onMouseDownCapture: (e: React.MouseEvent) => {
       if (e.button === 2 || e.ctrlKey) return e.stopPropagation();
       if (latest.current.press(e)) {
         taken.current = true;
-        // Kept from Plotly, the press would leave the focus in a field being typed in
-        // (a drawing's words): ⌫ would then type there, not delete what was picked.
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         e.preventDefault();
         return e.stopPropagation();
       }
@@ -124,7 +124,7 @@ export function usePlotEvents(handlers: PlotHandlers) {
     },
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
-      latest.current.menu(hovered.current);
+      latest.current.menu(hovered.current, e);
     },
   };
   return { listen, props };

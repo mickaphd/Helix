@@ -5,9 +5,10 @@ import { CaretUpDownIcon } from "@phosphor-icons/react";
 
 export const cn = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
+// Each stands out more while pressed.
 const BUTTON = {
-  default: "bg-control hover:bg-separator",
-  accent: "bg-accent text-white hover:brightness-110",
+  default: "bg-control hover:bg-separator active:bg-primary/20",
+  accent: "bg-accent text-white hover:brightness-110 active:brightness-85",
   ghost: "hover:bg-control active:bg-separator",
 };
 
@@ -46,7 +47,7 @@ export const IconButton = ({ className, ...props }: React.ComponentProps<"button
     type="button"
     title={props["aria-label"]}
     className={cn(
-      "inline-flex size-7 items-center justify-center rounded-md text-secondary disabled:opacity-40 [&>svg]:size-[18px]",
+      "inline-flex size-7 items-center justify-center rounded-md text-secondary disabled:opacity-40 aria-pressed:bg-control aria-pressed:text-primary [&>svg]:size-[18px]",
       BUTTON.ghost,
       className,
     )}
@@ -60,7 +61,7 @@ export const Input = ({ className, ...props }: React.ComponentProps<"input">) =>
   <input className={cn(FIELD, className)} {...props} />
 );
 
-/** A text field of as many lines as its text holds (a new line by ⌥Return, the owner's call). */
+/** A text field of as many lines as its text holds (Return starts a new one). */
 export const TextLines = ({ className, ...props }: React.ComponentProps<"textarea">) => (
   <textarea
     rows={Math.min(String(props.value ?? "").split("\n").length, 6)}
@@ -135,6 +136,8 @@ export function Switch({
 interface Option<T extends string = string> {
   value: T;
   label: React.ReactNode;
+  /** The heading it is listed under, in a `Select` (after those without one). */
+  group?: string;
 }
 
 /** A vertical list of radio buttons. */
@@ -177,6 +180,11 @@ export function Select<T extends string>({
   options: Option<T>[];
   placeholder?: string;
 }) {
+  const entry = (o: Option<T>) => (
+    <option key={o.value} value={o.value}>
+      {o.label}
+    </option>
+  );
   return (
     <div className="relative">
       <select
@@ -185,10 +193,11 @@ export function Select<T extends string>({
         onChange={(e) => onChange(e.target.value as T)}
       >
         {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
+        {options.filter((o) => !o.group).map(entry)}
+        {[...new Set(options.flatMap((o) => o.group ?? []))].map((group) => (
+          <optgroup key={group} label={group}>
+            {options.filter((o) => o.group === group).map(entry)}
+          </optgroup>
         ))}
       </select>
       <CaretUpDownIcon className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-secondary" />

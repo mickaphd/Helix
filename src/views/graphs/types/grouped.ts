@@ -6,14 +6,16 @@
 import type { GraphOptions } from "../../../store/types";
 import type { GraphFigure, GraphModule } from "..";
 import { groupsOf, type Column } from "../../../lib/dataset";
+import { rowLabels } from "../../../lib/columns";
 import {
   rowCountOf,
-  rowLabels,
   rowValues,
   perRowStats,
   groupOffset,
+  groupPlace,
   groupPoints,
   separatedPositions,
+  arranged,
 } from "../plot/rows";
 import { groupedBarLayout, groupedScatterLayout, CATEGORY_AXES, inTableOrder, withRightAxis } from "../plot/layouts";
 import { seriesColors, seriesMarker, seriesPoints, type Paint } from "../plot/paint";
@@ -173,7 +175,7 @@ function buildGroupedScatter(
 
   // Bars behind the points (as Individual values' on a Column table): one per group and row,
   // at its center, as wide as the group's place, `barGap` apart.
-  const barWidth = separated || total <= 1 ? COLUMN_BAR.width : (0.56 / (total - 1)) * (1 - options.barGap);
+  const barWidth = separated || total <= 1 ? COLUMN_BAR.width : groupPlace(total) * (1 - options.barGap);
 
   groups.forEach((g, gi) => {
     const basePos = (r: number) => (separated ? separated.posOf(gi, r) : r + groupOffset(gi, total));
@@ -253,6 +255,16 @@ function buildGroupedScatter(
 
 // ── The grouped graphs that these builders draw ──────────────────────────
 
+/** A grouped graph drawn by `draw` from its table as its axis holds it (`axisHolds`): rows,
+ *  or groups (the table turned over: no right axis then, its data sets being rows). */
+export const turnable =
+  (draw: GraphModule["build"]): GraphModule["build"] =>
+  (columns, options, paint, titles) => {
+    const shown = arranged(columns, options, titles);
+    const drawn = options.axisHolds === "groups" ? { ...options, y2Sets: undefined } : options;
+    return draw(shown.columns, drawn, paint, shown.titles);
+  };
+
 /** Grouped "Interleaved bars": one bar per group, side-by-side at each row. */
 export const groupedBars: GraphModule = {
   label: "Interleaved bars",
@@ -260,7 +272,9 @@ export const groupedBars: GraphModule = {
   legend: true,
   axes: CATEGORY_AXES,
   patterns: () => true,
-  build: (columns, options, paint, titles) => buildGroupedBars(columns, options, "group", false, paint, titles),
+  build: turnable((columns, options, paint, titles) =>
+    buildGroupedBars(columns, options, "group", false, paint, titles),
+  ),
 };
 
 /** Grouped "Stacked bars": groups stacked on top of each other at each row. Their value axis
@@ -271,8 +285,9 @@ export const groupedStacked: GraphModule = {
   legend: true,
   axes: () => ({ x: "labels", y: "range" }),
   patterns: () => true,
-  build: (columns, options, paint, titles) =>
+  build: turnable((columns, options, paint, titles) =>
     buildGroupedBars(columns, { ...options, yScale: "linear" }, "stack", false, paint, titles),
+  ),
 };
 
 /** Grouped "Horizontal bars": interleaved bars with categories on the Y axis. */
@@ -284,7 +299,9 @@ export const groupedHbars: GraphModule = {
   horizontal: true,
   points: (options) => options.showPoints,
   patterns: () => true,
-  build: (columns, options, paint, titles) => buildGroupedBars(columns, options, "group", true, paint, titles),
+  build: turnable((columns, options, paint, titles) =>
+    buildGroupedBars(columns, options, "group", true, paint, titles),
+  ),
 };
 
 /** Grouped "Interleaved scatter" (individual values): every replicate as a jittered point,
@@ -296,7 +313,7 @@ export const groupedScatter: GraphModule = {
   axes: CATEGORY_AXES,
   points: () => true,
   patterns: (options) => options.bars,
-  build: buildGroupedScatter,
+  build: turnable(buildGroupedScatter),
   defaults: { fill: 0.5 },
 };
 
@@ -308,10 +325,11 @@ export const groupedLines: GraphModule = {
   legend: true,
   axes: (options, rowValues) => ({ x: options.rowsAt === "values" && rowValues ? "scale" : "labels", y: "scale" }),
   placesRows: true,
-  rightAxis: true,
+  // Turned over, its data sets are the axis's categories: none to set apart.
+  rightAxis: (o) => o.axisHolds !== "groups",
   points: (options) => options.showPoints,
   lines: () => true,
   defaults: { showPoints: true },
   errorBand: () => true,
-  build: buildGroupedLines,
+  build: turnable(buildGroupedLines),
 };

@@ -1,17 +1,19 @@
 // Saving a graph or a figure as an image file, or copying it to the clipboard: each says
 // how it is drawn (`Draw`), the rest is the same.
-import { alert, pdfOf, pickSavePath, writeFile } from "../../../native";
+import { alert, pdfOf } from "../../../native";
 import { loadPlotly } from "./plotly";
 import type { Size } from "./sheet";
 import { withoutSelection } from "./selection";
 import { vectorTraces } from "./traces";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../../lib/image-stamp";
 import { encodeTiff } from "../../../lib/tiff";
+import { saveExport, type Exported } from "../../../lib/save-export";
+import { reason } from "../../../lib/format";
 
 export type ExportFormat = "png" | "jpeg" | "tiff" | "svg" | "pdf";
 export const EXPORT_FORMATS: { value: ExportFormat; label: string }[] = [
   { value: "png", label: "PNG" },
-  { value: "jpeg", label: "JPG" },
+  { value: "jpeg", label: "JPEG" },
   { value: "tiff", label: "TIFF" },
   { value: "svg", label: "SVG" },
   { value: "pdf", label: "PDF" },
@@ -23,13 +25,8 @@ export const isVector = (format: ExportFormat) => format === "svg" || format ===
 export const RESOLUTIONS = ["150", "300", "600"] as const;
 export type Resolution = (typeof RESOLUTIONS)[number];
 
-// The folder of the last export, offered again for the next one this session.
-let lastFolder: string | null = null;
-
 // JPEG has no transparency: a transparent graph is drawn on white for it.
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
-
-const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** Why a raster image at `dpi` isn't made, if it isn't: told before drawing, as too large
  *  an image would hold up the whole Mac, or fail. */
@@ -90,9 +87,6 @@ async function tiffOf(png: Blob, dpi: number) {
   return encodeTiff(context.getImageData(0, 0, width, height).data, width, height, dpi);
 }
 
-/** What is exported, as alerts and the save panel name it. */
-type Exported = "Graph" | "Figure";
-
 /** Saves what `draw` draws, of `size` px, as a file the user names (`name` proposed). */
 export async function saveImage(
   draw: Draw,
@@ -104,31 +98,24 @@ export async function saveImage(
 ) {
   const why = !isVector(format) && tooLarge(what, size, dpi);
   if (why) return alert(`Couldn't Export the ${what}`, why, "error");
-  try {
-    const image = await toImage(draw, format, dpi);
-    const ext = EXTENSION[format];
-    // A file's name can't hold "/" (nor the Finder's ":"): a graph named "A / B" proposes "A - B".
-    const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
-    const path = await pickSavePath(
-      `Export ${what}`,
-      lastFolder ? `${lastFolder}/${fileName}` : fileName,
-      ext.toUpperCase(),
-      ext,
-    );
-    if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
-    await writeFile(path, new Uint8Array(await image.arrayBuffer()));
-  } catch (err) {
-    alert(`Couldn't Export the ${what}`, reason(err), "error");
-  }
+  await saveExport(
+    what,
+    name,
+    EXTENSION[format],
+    async () => new Uint8Array(await (await toImage(draw, format, dpi)).arrayBuffer()),
+  );
 }
 
 /** Starts the clipboard write inside the click, with a promised image, as WebKit
- *  requires. Clipboard images must be raster: always PNG. */
-export function copyImage(draw: Draw, what: Exported, size: Size, dpi: Resolution) {
-  const why = tooLarge(what, size, dpi);
-  if (why) return void alert(`Couldn't Copy the ${what}`, why, "error");
-  navigator.clipboard
-    .write([new ClipboardItem({ "image/png": toImage(draw, "png", dpi) })])
-    .catch((err) => alert(`Couldn't Copy the ${what}`, reason(err), "error"));
+ *  requires. Clipboard images must be raster: always PNG. Says whether it was copied. */
+export async function copyImage(draw: Draw, what: Exported, size: Size, dpi: Resolution): Promise<boolean> {
+  try {
+    const why = tooLarge(what, size, dpi);
+    if (why) throw new Error(why);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": toImage(draw, "png", dpi) })]);
+    return true;
+  } catch (err) {
+    void alert(`Couldn't Copy the ${what}`, reason(err), "error");
+    return false;
+  }
 }

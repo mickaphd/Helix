@@ -4,19 +4,34 @@ import * as React from "react";
 import { Button, Checkbox, Select } from "../../../ui/controls";
 import { toggled } from "../../analyses/wizards";
 import { titleCase } from "../../../lib/format";
-import { Row } from "../../../components/inspector";
+import { Hint, Row } from "../../../components/inspector";
 import { paletteOf } from "../../../lib/palettes";
 import {
   GRAPH_LIMITS,
   MAX_REF_LINES,
+  REF_BAND_FILL,
   REF_LABEL_PLACES,
+  REF_LINE_WIDTH,
   SAME_AS_FILL,
   type GraphOptions,
   type GraphPalette,
+  type ProjectNode,
   type RefLine,
 } from "../../../store/types";
+import { readRefLine, refSources, typedRefLine } from "../plot/ref-source";
 import { GRAPHS, hasValueAxis, type AxisKind } from "..";
-import { Choice, ColorRow, DashRow, Group, NumRow, TextRow, ThicknessRow, type SectionContext } from "./panel-controls";
+import {
+  Choice,
+  ColorRow,
+  DashRow,
+  ERROR_ITEMS,
+  Group,
+  NumRow,
+  PercentRow,
+  TextRow,
+  ThicknessRow,
+  type SectionContext,
+} from "./panel-controls";
 
 /** The axes' settings: Y then X, as shown (horizontal bars swap their keys). */
 export function axesControls(props: SectionContext): React.ReactNode {
@@ -50,7 +65,7 @@ export function axesControls(props: SectionContext): React.ReactNode {
             set={set}
             leftOut={props.logLeftOut[keyOf(shown)]}
           />
-          {shown === "Y" && GRAPHS[graphType].rightAxis && <RightAxis {...props} />}
+          {shown === "Y" && GRAPHS[graphType].rightAxis?.(options) && <RightAxis {...props} />}
         </React.Fragment>
       ))}
       <ThicknessRow
@@ -64,6 +79,8 @@ export function axesControls(props: SectionContext): React.ReactNode {
           lines={options.refLines ?? []}
           axis={horizontal ? "X" : "Y"}
           at={props.newLineAt}
+          nodes={props.nodes}
+          tableId={props.tableId}
           palette={paletteOf(options)}
           onChange={(lines) => set({ refLines: lines.length ? lines : undefined })}
         />
@@ -97,6 +114,17 @@ function AxisRows({
       {kind === "scale" && (
         <Scale axis={shown} value={scale} leftOut={leftOut} onChange={(s) => set({ [`${k}Scale`]: s })} />
       )}
+      <Choice
+        label={`${shown} numbers`}
+        help="How the axis writes large and small numbers: in full, as powers of 10, or in E notation."
+        value={options[`${k}Numbers`]}
+        onChange={(numbers) => set({ [`${k}Numbers`]: numbers })}
+        items={[
+          { value: "plain", label: "1000000" },
+          { value: "power", label: "10⁶" },
+          { value: "e", label: "1E+6" },
+        ]}
+      />
       <AxisRange
         axis={shown}
         min={options[`${k}Min`]}
@@ -169,60 +197,141 @@ function AxisRange({
   );
 }
 
-/** The reference lines across the plot: for each, where (on the value axis, `axis`), its
- *  text, dashes, thickness and color (none: the axes'); added at `at`, removed one by one. */
+const sourceKey = ({ table, set }: { table: string; set: string }) => `${table}\n${set}`;
+
+/** The reference lines across the plot: for each, where (on the value axis, `axis`: typed, or
+ *  a data set's mean), its text, dashes, thickness and color (none: the axes'), and the band
+ *  around it; added at `at`, removed one by one. */
 function RefLines({
   lines,
   axis,
   at,
+  nodes,
+  tableId,
   palette,
   onChange,
 }: {
   lines: RefLine[];
   axis: "X" | "Y";
   at: number;
+  nodes: Record<string, ProjectNode>;
+  tableId: string | null;
   palette: GraphPalette;
   onChange: (lines: RefLine[]) => void;
 }) {
   const change = (i: number, line: Partial<RefLine>) =>
     onChange(lines.map((l, k) => (k === i ? { ...l, ...line } : l)));
+  const sources = lines.length ? refSources(nodes, tableId) : [];
+  // Taken from a data set, a line gets its name and its SD; typed again, it stays where it was.
+  const cameFrom = (l: RefLine, source?: { table: string; set: string }): Partial<RefLine> => {
+    if (!source) return typedRefLine(l, nodes);
+    const line: RefLine = { ...l, from: { table: source.table, set: source.set }, band: l.from ? l.band : "sd" };
+    const label = !l.label || l.label === l.from?.set ? source.set : l.label;
+    return { ...line, value: readRefLine(line, nodes)!.value, error: undefined, label };
+  };
   return (
     <>
-      {lines.map((l, i) => (
-        <Group key={i} title={lines.length > 1 ? `Reference line ${i + 1}` : "Reference line"}>
-          <NumRow
-            label={`At ${axis}`}
-            value={l.value}
-            required
-            onChange={(value) => value !== undefined && change(i, { value })}
-          />
-          <TextRow label="Text" value={l.label ?? ""} onChange={(label) => change(i, { label: label || undefined })} />
-          {l.label && (
-            <Row label="Text place" help="Where the line's text sits along it.">
+      {lines.map((l, i) => {
+        const drawn = readRefLine(l, nodes);
+        return (
+          <Group key={i} title={lines.length > 1 ? `Reference line ${i + 1}` : "Reference line"}>
+            <Row label="From" help="A value typed, or the mean of a data set, which the line then follows.">
               <Select
-                value={l.labelPlace ?? "top-right"}
-                onChange={(labelPlace) => change(i, { labelPlace })}
-                options={REF_LABEL_PLACES.map((p) => ({ value: p, label: titleCase(p.replace("-", " ")) }))}
+                value={l.from ? sourceKey(l.from) : "typed"}
+                onChange={(key) =>
+                  change(
+                    i,
+                    cameFrom(
+                      l,
+                      sources.find((s) => sourceKey(s) === key),
+                    ),
+                  )
+                }
+                options={[
+                  { value: "typed", label: "Typed Value" },
+                  ...sources.map((s) => ({ value: sourceKey(s), label: s.set, group: s.tableName })),
+                  ...(l.from && !drawn ? [{ value: sourceKey(l.from), label: l.from.set }] : []),
+                ]}
               />
             </Row>
-          )}
-          <DashRow value={l.dash} onChange={(dash) => change(i, { dash })} />
-          <ThicknessRow
-            label="Thickness"
-            value={l.width}
-            limits={GRAPH_LIMITS.lineWidth}
-            onChange={(width) => change(i, { width })}
-          />
-          <ColorRow
-            label="Color"
-            palette={palette}
-            color={l.color}
-            same="Same as Axes"
-            onChange={(color) => change(i, { color: color === SAME_AS_FILL ? undefined : color })}
-          />
-          <Button onClick={() => onChange(lines.filter((_, k) => k !== i))}>Remove Line</Button>
-        </Group>
-      ))}
+            {l.from && !drawn && <Hint>“{l.from.set}” holds no values any more: not drawn.</Hint>}
+            {!l.from && (
+              <NumRow
+                label={`At ${axis}`}
+                value={l.value}
+                required
+                onChange={(value) => value !== undefined && change(i, { value })}
+              />
+            )}
+            <TextRow
+              label="Text"
+              value={l.label ?? ""}
+              onChange={(label) => change(i, { label: label || undefined })}
+            />
+            {l.label && (
+              <Row label="Text place" help="Where the line's text sits along it.">
+                <Select
+                  value={l.labelPlace ?? "top-right"}
+                  onChange={(labelPlace) => change(i, { labelPlace })}
+                  options={REF_LABEL_PLACES.map((p) => ({ value: p, label: titleCase(p.replace("-", " ")) }))}
+                />
+              </Row>
+            )}
+            <DashRow value={l.dash} onChange={(dash) => change(i, { dash })} />
+            <ThicknessRow
+              label="Thickness"
+              value={l.width}
+              limits={REF_LINE_WIDTH}
+              onChange={(width) => change(i, { width })}
+            />
+            <ColorRow
+              label="Color"
+              palette={palette}
+              color={l.color}
+              same="Same as Axes"
+              onChange={(color) => change(i, { color: color === SAME_AS_FILL ? undefined : color })}
+            />
+            {l.from ? (
+              <Choice
+                label="Band"
+                help="SD shows where the group's values lie; SEM and 95% CI, how precisely its mean is known."
+                value={l.band ?? "none"}
+                onChange={(band) => change(i, { band: band === "none" ? undefined : band })}
+                items={ERROR_ITEMS}
+              />
+            ) : (
+              <NumRow
+                label="Band (±)"
+                help="How far the band goes on each side of the line: an SD or a SEM, for instance."
+                value={l.error}
+                empty="None"
+                onChange={(error) => change(i, { error: error && Math.abs(error) })}
+              />
+            )}
+            {l.from && l.band && drawn && !drawn.error && (
+              <Hint>“{l.from.set}” has no spread to show (one value, or all the same): no band.</Hint>
+            )}
+            {!!drawn?.error && (
+              <>
+                <PercentRow
+                  label="Band fill"
+                  value={l.bandFill ?? REF_BAND_FILL}
+                  limits={GRAPH_LIMITS.bandFill}
+                  onChange={(bandFill) => change(i, { bandFill })}
+                />
+                <ColorRow
+                  label="Band color"
+                  palette={palette}
+                  color={l.bandColor}
+                  same="Same as Line"
+                  onChange={(color) => change(i, { bandColor: color === SAME_AS_FILL ? undefined : color })}
+                />
+              </>
+            )}
+            <Button onClick={() => onChange(lines.filter((_, k) => k !== i))}>Remove Line</Button>
+          </Group>
+        );
+      })}
       {lines.length < MAX_REF_LINES && (
         <Button onClick={() => onChange([...lines, { value: at, dash: "dash", width: 1 }])}>Add Reference Line</Button>
       )}
@@ -255,9 +364,9 @@ function Scale({
         ]}
       />
       {value !== "linear" && leftOut > 0 && (
-        <p className="text-small text-secondary">
+        <Hint>
           {leftOut} {leftOut === 1 ? "value" : "values"} at or under 0 can't be drawn on a log axis.
-        </p>
+        </Hint>
       )}
     </>
   );

@@ -1,11 +1,12 @@
 // What is drawn by hand on a plot, wherever it lies (a graph, a figure's page): the tool in
-// hand, the drawing picked, its words asked for, and what the bar, the plot and the
+// hand, the drawing picked, its words asked for, and what the tools, the plot and the
 // Drawings section do with them. The view says where the drawings are kept and draws them.
 import * as React from "react";
 import type { Drawing, GraphPalette } from "../../../store/types";
+import type { Rect } from "../../figures/figure";
 import { useFound } from "../../../store/use-search";
 import type { PlotElement } from "../plot/plotly";
-import { DrawingBar, DrawingStyle } from "./drawing-bar";
+import { DrawingStyle, DrawingTools } from "./drawing-bar";
 import { textSizes, useDrawingEdit } from "./drawing-edit";
 import { drawingOf, newText, type DrawTool, type LogAxes, type PlotShape } from "./drawings";
 
@@ -22,19 +23,47 @@ interface Props {
   palette: GraphPalette;
   /** A px of the screen, in px of the plot (the view's zoom). */
   scale: number;
+  /** What a text moved lines up on beside the other texts and the plot area (a page's graphs). */
+  others?: Rect[];
   /** Whether a shape can lie under the data (a graph's). */
   behind?: boolean;
 }
 
-export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette, scale, behind }: Props) {
-  // The bar's tool in hand: the pointer, or a kind to draw; the drawing picked, by its place
+/** The desk's outline around the style bar, `width` by `height` px at its top right: cut out
+ *  there (its corner rounded, as the bar's), it lets the toolbar's own background show. */
+function around([width, height]: [number, number]) {
+  const radius = 8;
+  const corner = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+    const a = (i * Math.PI) / 12;
+    return [width - radius * (1 - Math.cos(a)), height - radius * (1 - Math.sin(a))];
+  });
+  const cut = [[width, 0], ...corner].map(([x, y]) => `calc(100% - ${x}px) ${y}px`);
+  return `polygon(0 0, ${cut.join(", ")}, 100% ${height}px, 100% 100%, 0 100%)`;
+}
+
+export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette, scale, others, behind }: Props) {
+  // The tool in hand: the pointer, or a kind to draw; the drawing picked, by its place
   // in the list (never saved).
   const [tool, setTool] = React.useState<DrawTool>("select");
   const [chosen, setChosen] = React.useState<number | null>(null);
-  // Asks the style bar for the picked drawing's words (a text just placed, a double-click).
-  const [typing, setTyping] = React.useState(0);
+  // The picked drawing's words are asked for (a text just placed, a double-click), until the
+  // style bar has given them the keyboard.
+  const [typing, setTyping] = React.useState(false);
   // The texts as Plotly last drew them: their outline's size.
   const [sizes, setSizes] = React.useState<ReturnType<typeof textSizes>>({});
+
+  // The style bar's size, while there is one.
+  const [bar, setBar] = React.useState<[number, number] | null>(null);
+  const measureBar = React.useCallback((el: HTMLDivElement) => {
+    const measure = () => setBar([el.offsetWidth, el.offsetHeight]);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      setBar(null);
+    };
+  }, []);
 
   const choose = (k: number | null) => {
     setTool("select");
@@ -42,7 +71,7 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
   };
   const typeText = (k: number) => {
     choose(k);
-    setTyping((n) => n + 1);
+    setTyping(true);
   };
   const remove = (ks: number[]) => {
     save(drawings.filter((_, i) => !ks.includes(i)));
@@ -63,11 +92,13 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
     chosen,
     setChosen,
     commit: save,
-    editText: () => setTyping((n) => n + 1),
+    editText: () => setTyping(true),
     log,
     fontSize,
     sizes,
     scale,
+    others,
+    active: tool === "select",
   });
 
   return {
@@ -80,9 +111,16 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
     at: (e: React.MouseEvent) => (tool === "select" ? edit.at(e) : undefined),
     nudge: edit.nudge,
     overlay: edit.overlay,
+    /** The drawing picked, by its place; a text's size, as drawn. */
+    chosen: picked ? chosen : null,
+    sizeOf: (k: number) => edit.sizeOf(k, drawings[k]),
+    /** Shows drawings as a drag of several has them so far. */
+    preview: (changed: Record<number, Drawing>) => el && edit.preview(el, changed),
     choose,
-    /** Deletes the drawing picked; false with none. */
-    erase: () => picked !== undefined && (remove([chosen!]), true),
+    /** Deletes the drawing picked, if any. */
+    erase: () => {
+      if (picked) remove([chosen!]);
+    },
     /** A shape Plotly just drew with the tool in hand becomes a drawing; the pointer is in hand again. */
     drawn: (shape: PlotShape) => {
       const d = drawingOf(tool, shape);
@@ -97,35 +135,41 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
       return true;
     },
     /** Once Plotly has drawn them: their texts' sizes. */
-    measured: (el: PlotElement) => setSizes(textSizes(el, drawings)),
+    measured: (el: PlotElement) => setSizes(textSizes(el, drawings, fontSize)),
     /** What the Drawings section shows and does. */
     section: {
       drawings,
-      chosen,
-      choose,
+      picked: new Set(picked ? [chosen!] : []) as ReadonlySet<number>,
+      choose: (k: number) => choose(k),
       editText: typeText,
       remove,
       restack,
+      setStyle: (k: number, textStyle: Drawing["textStyle"]) =>
+        save(drawings.map((d, i) => (i === k ? { ...d, textStyle } : d))),
       // A shape under the data: a graph's alone (a figure's graphs are drawn on their own).
       ...(behind && {
         setBehind: (k: number, on: boolean) =>
           save(drawings.map((d, i) => (i === k ? { ...d, behind: on || undefined } : d))),
       }),
     },
-    /** The drawing bar, and under it the picked drawing's style. */
-    bar: (
-      <div className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
-        <DrawingBar tool={tool} onTool={setTool} />
-        {picked && (
-          <DrawingStyle
-            drawing={picked}
-            palette={palette}
-            fontSize={fontSize}
-            onChange={(patch) => save(drawings.map((d, i) => (i === chosen ? { ...d, ...patch } : d)))}
-            typing={typing}
-            onDelete={() => remove([chosen!])}
-          />
-        )}
+    /** The tools, for the toolbar. */
+    tools: <DrawingTools tool={tool} onTool={setTool} />,
+    /** The desk's outline: cut out where the style bar is. */
+    deskClip: bar ? around(bar) : undefined,
+    /** The picked drawing's style, coming down from the toolbar, under its tools. */
+    style: picked && (
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-end">
+        <DrawingStyle
+          ref={measureBar}
+          // As a drag has it so far: its size is read as it changes.
+          drawing={edit.draft?.k === chosen ? edit.draft.d : picked}
+          palette={palette}
+          fontSize={fontSize}
+          onChange={(patch) => save(drawings.map((d, i) => (i === chosen ? { ...d, ...patch } : d)))}
+          typing={typing}
+          onTyping={() => setTyping(false)}
+          onDelete={() => remove([chosen!])}
+        />
       </div>
     ),
   };

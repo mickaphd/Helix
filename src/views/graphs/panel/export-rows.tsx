@@ -2,6 +2,7 @@
 // a raster image, then Save… and Copy. The format and resolution are this Mac's, never the
 // project's: those of the last export, graph or figure.
 import * as React from "react";
+import { CheckIcon } from "@phosphor-icons/react";
 import { Button } from "../../../ui/controls";
 import { readStored, writeStored } from "../../../lib/stored";
 import { EXPORT_FORMATS, isVector, RESOLUTIONS, type ExportFormat, type Resolution } from "../plot/graph-export";
@@ -24,13 +25,24 @@ export function ExportRows({
 }: {
   disabled: boolean;
   onSave: (format: ExportFormat, dpi: Resolution) => void;
-  onCopy: (dpi: Resolution) => void;
+  /** Copies the image; whether it was. */
+  onCopy: (dpi: Resolution) => Promise<boolean>;
 }) {
   const [exported, setExported] = React.useState(readExport);
   const choose = (choice: Partial<ExportChoice>) => {
     const next = { ...exported, ...choice };
     setExported(next);
     writeStored(EXPORT_KEY, next);
+  };
+  // Copy says so for a moment, once the image is on the clipboard (copied again: from then).
+  const [copied, setCopied] = React.useState(0);
+  React.useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(0), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    if (await onCopy(exported.dpi)) setCopied((n) => n + 1);
   };
   return (
     <>
@@ -44,7 +56,7 @@ export function ExportRows({
           items={RESOLUTIONS.map((dpi) => ({ value: dpi, label: dpi }))}
         />
       )}
-      <div className="flex gap-2">
+      <div className="mt-1.5 flex gap-2">
         <Button
           variant="accent"
           className="flex-1"
@@ -53,8 +65,15 @@ export function ExportRows({
         >
           Save…
         </Button>
-        <Button className="flex-1" disabled={disabled} onClick={() => onCopy(exported.dpi)}>
-          Copy
+        <Button className="flex-1" disabled={disabled} onClick={() => void copy()}>
+          {copied ? (
+            <>
+              <CheckIcon className="size-4" />
+              Copied
+            </>
+          ) : (
+            "Copy"
+          )}
         </Button>
       </div>
     </>

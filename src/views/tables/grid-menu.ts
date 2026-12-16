@@ -8,10 +8,10 @@ import type { MenuItems } from "../../native";
 import { isGrouped, leadOf } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
 import {
-  convertCommaDecimals,
+  convertSeparators,
   deleteColumns,
   deleteRows,
-  commaDecimals,
+  separatedNumbers,
   insertColumns,
   insertRows,
   isRangeExcluded,
@@ -49,7 +49,8 @@ interface MenuContext {
   range: Range;
   /** Applies an edit, named for Undo. */
   update: (next: TableData, label: string, move?: TableMove) => void;
-  rename: (column: number) => void;
+  /** Renames a column, a group, or (`sub`) a sub-column in every group. */
+  rename: (column: number, sub?: boolean) => void;
   /** Pastes the clipboard's values turned over (rows ↔ columns) from the cell clicked;
    *  none when the clipboard holds no values. */
   pasteTransposed?: () => void;
@@ -135,6 +136,8 @@ export function gridMenu({
   if (onCells) {
     const what = grouped && range.c0 >= leadOf(data) ? (type === "xy" ? "Data Set" : "Group") : "Column";
     items.push(SEPARATOR, { text: `Rename ${what}`, action: () => rename(range.c0) });
+    if (zone === "column" && grouped && range.c0 >= leadOf(data) && !data.summary)
+      items.push({ text: "Rename Sub-column", action: () => rename(range.c0, true) });
     if (zone === "column") items.push({ text: `Paste ${what} Names`, action: () => pasteNames(range.c0) });
   }
 
@@ -163,9 +166,9 @@ export function gridMenu({
       action: () => update(deleteColumns(data, firstData, count), `Delete ${plural(count, "Column")}`),
     });
   }
-  if (commaDecimals(data)) {
-    const text = "Convert Decimal Commas to Points";
-    items.push(SEPARATOR, { text, action: () => update(convertCommaDecimals(data), text) });
+  if (separatedNumbers(data)) {
+    const text = "Convert to Plain Numbers";
+    items.push(SEPARATOR, { text, action: () => update(convertSeparators(data), text) });
   }
   return items;
 }

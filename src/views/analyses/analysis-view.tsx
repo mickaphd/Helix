@@ -1,9 +1,11 @@
 // Host for an analysis node: runs the chosen test on the parent table and
 // renders the result.
+import { useKeptScroll } from "../../store/places";
 import * as React from "react";
 import type { ProjectNode } from "../../store/types";
 import { useProjectStore } from "../../store/use-project-store";
 import { WithInspector } from "../../components/inspector";
+import { Scrolled } from "../../ui/layout";
 import { isNative, setSpinner } from "../../native";
 import { ANALYSES } from "../../stats";
 import { titleCase } from "../../lib/format";
@@ -39,20 +41,22 @@ export function AnalysisView({ node }: { node: ProjectNode }) {
   const data = node.parentId ? nodes[node.parentId]?.data : undefined;
   const outcome = useAnalysis(node.analysisType, data, node.analysisParams);
   const { label, kind } = ANALYSES[node.analysisType!];
+  const scroller = React.useRef<HTMLDivElement>(null);
+  useKeptScroll(node.id, scroller, Boolean(outcome));
 
   return (
     <WithInspector title={node.name} tags={[titleCase(kind?.(node.analysisParams) ?? label)]} node={node}>
-      <div className="flex-1 overflow-auto">
+      <Scrolled ref={scroller} className="flex-1">
         {outcome && !("error" in outcome) ? (
           <AnalysisResultsView result={outcome} />
         ) : data && !outcome ? (
           <Running />
         ) : (
-          <p className="px-8 py-6 text-regular text-secondary">
+          <p className="px-4 py-6 text-regular text-secondary">
             {outcome?.error ?? "This analysis has no source table."}
           </p>
         )}
-      </div>
+      </Scrolled>
     </WithInspector>
   );
 }

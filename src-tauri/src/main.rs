@@ -1,12 +1,13 @@
 // Helix's native shell: the project windows showing the web app (src/), a hidden
 // window running R (src/engine.ts), and the few things a web page can't do on its
 // own. See src/native.ts for the other side. One module per part: the project windows
-// and quitting (projects), files, macOS's own features (macos), PDFs, updates, the R engine.
+// and quitting (projects), the copies of unsaved ones (recovery), files, macOS's own features (macos), PDFs, updates, the R engine.
 mod files;
 mod macos;
 mod pdf;
 mod projects;
 mod r_engine;
+mod recovery;
 mod updates;
 
 use tauri::{RunEvent, WindowEvent};
@@ -35,6 +36,11 @@ fn main() {
             projects::take_opening,
             projects::set_document,
             projects::open_projects,
+            projects::open_elsewhere,
+            projects::set_typing,
+            projects::set_min_width,
+            projects::write_copy,
+            projects::show_set_aside,
             projects::open_sample,
             projects::new_project,
             projects::choose_project,

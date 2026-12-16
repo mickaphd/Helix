@@ -106,6 +106,7 @@ check("every axis setting the Format panel offers changes the graph, and no othe
           `${what}: its range`,
         );
         strictEqual(changes({ [`${k}Step`]: 2 }), kind === "scale" || kind === "range", `${what}: its step`);
+        strictEqual(changes({ [`${k}Numbers`]: "e" }), kind === "scale" || kind === "range", `${what}: its numbers`);
       }
     }
   }

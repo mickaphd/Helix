@@ -64,14 +64,39 @@ export function newTable(type: TableType, count: number): TableData {
 /** The sub-columns of a data set of summaries, in their order. */
 export const summaryColumns = (summary: Summary) => ["Mean", summary === "sd" ? "SD" : "SEM", "N"];
 
-/** A grouped table's sub-column names for each group key: "A:Y1", "A:Y2"…, or a table of
- *  summaries' "A:Mean", "A:SD", "A:N". */
-const subColumns = (keys: string[], replicates: number, summary?: Summary) =>
-  keys.flatMap((key) =>
-    (summary ? summaryColumns(summary) : Array.from({ length: replicates }, (_, r) => `Y${r + 1}`)).map(
-      (sub) => `${key}:${sub}`,
-    ),
-  );
+/** A grouped table's sub-column names for each group key: "A:Y1", "A:Y2"…, `names` first
+ *  (its sub-columns renamed), or a table of summaries' "A:Mean", "A:SD", "A:N". */
+const subColumns = (keys: string[], replicates: number, summary?: Summary, names: string[] = []) => {
+  const subs = summary ? summaryColumns(summary) : names.slice(0, replicates);
+  for (let i = subs.length + 1; subs.length < replicates; i++) if (!subs.includes(`Y${i}`)) subs.push(`Y${i}`);
+  return keys.flatMap((key) => subs.map((sub) => `${key}:${sub}`));
+};
+
+/** The names of a grouped table's sub-columns, after their group's: its first group's,
+ *  which every group shares ("Y1", or a name given). */
+export const subColumnNames = (data: TableData, lead = leadOf(data)) => {
+  const first = data.columns[lead];
+  if (first === undefined) return [];
+  const key = seriesKeyOf(first);
+  return data.columns.slice(lead).flatMap((n) => (seriesKeyOf(n) === key ? [n.slice(key.length + 1)] : []));
+};
+
+/** Renames sub-column `i` of every group of a grouped table (Y1 of A, B…). Refused (the
+ *  same data) empty, holding ":" (which parts a group from its sub-column), or named as
+ *  another; `renamed` says each column's new name. */
+export function renameSubColumn(data: TableData, i: number, name: string) {
+  const names = subColumnNames(data);
+  if (data.summary || !name || name === names[i] || name.includes(":") || names.includes(name)) {
+    return { data, renamed: {} };
+  }
+  const renamed: Record<string, string> = {};
+  const columns = data.columns.map((n, c) => {
+    if (c < leadOf(data) || n.slice(seriesKeyOf(n).length + 1) !== names[i]) return n;
+    return (renamed[n] = `${seriesKeyOf(n)}:${name}`);
+  });
+  const widths = data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [renamed[n] ?? n, w]));
+  return { data: { ...data, columns, widths }, renamed };
+}
 
 /** A new table of `groups` groups of sub-columns after `lead` (the Title, and an XY table's
  *  X): `replicates` each, or a table of summaries' three. */
@@ -103,6 +128,14 @@ function remapExcluded(data: TableData, fn: (r: number, c: number) => [number, n
   return out.length ? out : undefined;
 }
 
+/** `data` with `rows` typed over its own. An exclusion is its value's: a value corrected
+ *  stays excluded, a cell cleared forgets it, so what is typed there next counts. */
+function withRows(data: TableData, rows: Cell[][]): TableData {
+  const holds = (of: Cell[][], r: number, c: number) => of[r]?.[c] != null;
+  const kept = (r: number, c: number) => holds(data.rows, r, c) && holds(rows, r, c);
+  return { ...data, rows, excluded: remapExcluded(data, (r, c) => (kept(r, c) ? [r, c] : null)) };
+}
+
 // ── Cells ──────────────────────────────────────────────────────────────
 
 /**
@@ -127,7 +160,7 @@ export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][
     });
     return row;
   });
-  return { ...data, columns, rows };
+  return { ...withRows(data, rows), columns };
 }
 
 /** `block` turned over: its rows become columns and its columns rows (Paste Transposed). */
@@ -148,7 +181,7 @@ export function fillRange(data: TableData, range: Range, value: Cell): TableData
   const rows = data.rows.map((row, r) =>
     r < range.r0 || r > range.r1 ? row : row.map((cell, c) => (c >= range.c0 && c <= range.c1 ? value : cell)),
   );
-  return { ...data, rows };
+  return withRows(data, rows);
 }
 
 /** Data cells (column ≥ 1) of `range` that hold a value, as "row,col" keys. */
@@ -341,9 +374,22 @@ export function regroupTable(
   const keys = [...new Set(data.columns.slice(lead).map(seriesKeyOf))].slice(0, groups);
   // A new group takes the letter of its place (C for the third), or the next free one.
   for (let i = keys.length; keys.length < groups; i++) if (!keys.includes(columnLetter(i))) keys.push(columnLetter(i));
-  const columns = [...data.columns.slice(0, lead), ...subColumns(keys, subs, data.summary)];
-  const from = columns.map((name, c) => (c < lead ? c : data.columns.indexOf(name)));
-  const to = (c: number) => (c < lead ? c : columns.indexOf(data.columns[c]));
+  const columns = [...data.columns.slice(0, lead), ...subColumns(keys, subs, data.summary, subColumnNames(data, lead))];
+  // Each value stays in its group, at its place in it (whatever its sub-column's name); a
+  // summary in its own sub-column (a file's may miss one: Mean, then N).
+  const place = (cols: string[]) => {
+    const seen = new Map<string, number>();
+    return cols.map((n, c) => {
+      if (c < lead || data.summary) return c < lead ? `${c}` : n;
+      const key = seriesKeyOf(n);
+      seen.set(key, (seen.get(key) ?? -1) + 1);
+      return `${key}\u0000${seen.get(key)}`;
+    });
+  };
+  const was = place(data.columns);
+  const now = place(columns);
+  const from = now.map((p) => was.indexOf(p));
+  const to = (c: number) => now.indexOf(was[c]);
   return {
     ...data,
     columns,
@@ -366,6 +412,8 @@ export function replicateXY(data: TableData, replicates: number): { data: TableD
     if (replicates > 1) return { data: regroupTable(data, data.groups!, replicates, "xy"), renamed };
     const one = regroupTable(data, data.groups!, 1, "xy");
     const columns = one.columns.map((n, c) => (c < 2 ? n : seriesKeyOf(n)));
+    // Its first sub-column, whatever its name, becomes the data set's (for its points' styles).
+    one.columns.forEach((n, c) => c >= 2 && (renamed[n] = columns[c]));
     return {
       data: { ...one, columns, groups: undefined, replicates: undefined, widths: widthsOf(one.widths, columns) },
       renamed,
@@ -424,39 +472,59 @@ export function dataEdge(data: TableData, r: number, c: number, dr: number, dc: 
   return { r, c };
 }
 
-// A number written with a decimal comma ("1,23"): R only understands ".". One that could be
-// a thousands separator ("1,234") is taken as a decimal comma only in a table holding a
-// certain one ("2,5", "0,125"): it is never turned into a value a thousand times smaller.
-const COMMA_DECIMAL = /^-?\d+,\d+$/;
-const THOUSANDS = /^-?[1-9]\d{0,2},\d{3}$/;
+// A number written with separators R doesn't read: a decimal comma ("1,5"), thousands
+// separators ("11,316,000.0", "1.234.567,5": copied from Excel as shown), text to Helix until
+// converted. Certain ones decide the others: "1,234" (a thousand and more, or one and a bit)
+// is a thousand only in a table holding certain thousands, one and a bit only in a table
+// holding certain decimal commas, else left as it is: never a value a thousand times off.
+// So is "2.500", a number already, in a table whose thousands are certainly points.
+const COMMA_DECIMAL = /^[+-]?\d+,\d+$/;
+const EITHER = /^[+-]?[1-9]\d{0,2},\d{3}$/;
+const THOUSANDS = /^[+-]?\d{1,3}(,\d{3}){2,}$|^[+-]?\d{1,3}(,\d{3})+\.\d*$/;
+const POINT_THOUSAND = /^[+-]?[1-9]\d{0,2}\.\d{3}$/;
+const EUROPEAN = /^[+-]?\d{1,3}(\.\d{3}){2,}$|^[+-]?\d{1,3}(\.\d{3})+,\d+$/;
 
-const commaCounts = new WeakMap<TableData, { count: number; sure: boolean }>();
-/** The numbers of a table written with a decimal comma: how many (text to Helix), and
- *  whether one is certain; counted once per version of the table. */
-function commasOf(data: TableData) {
-  let found = commaCounts.get(data);
+/** A cell as a plain number ("11316000.0", "1.5"), or null when it is none of these; `comma`:
+ *  what a "1,234" is in its table (true a decimal comma, false thousands, undefined unknown),
+ *  `points`: whether its thousands are points. */
+function plain(cell: string, comma: boolean | undefined, points: boolean): string | null {
+  const s = cell.trim();
+  if (points && POINT_THOUSAND.test(s)) return s.replace(".", "");
+  if (THOUSANDS.test(s)) return s.replaceAll(",", "");
+  if (EUROPEAN.test(s)) return s.replaceAll(".", "").replace(",", ".");
+  if (EITHER.test(s)) return comma === undefined ? null : comma ? s.replace(",", ".") : s.replace(",", "");
+  return COMMA_DECIMAL.test(s) ? s.replace(",", ".") : null;
+}
+
+const separatorCounts = new WeakMap<TableData, { count: number; comma: boolean | undefined; points: boolean }>();
+/** The numbers of a table written with separators: how many can be converted, and what a
+ *  "1,234" is in it; counted once per version of the table. */
+function separatorsOf(data: TableData) {
+  let found = separatorCounts.get(data);
   if (!found) {
-    found = { count: 0, sure: false };
-    for (const row of data.rows)
-      for (const cell of row)
-        if (cell !== null && COMMA_DECIMAL.test(cell)) {
-          found.count++;
-          found.sure ||= !THOUSANDS.test(cell);
-        }
-    commaCounts.set(data, found);
+    const cells = data.rows.flat().filter((c): c is string => c !== null);
+    // The few that can say so (a comma, or two points), as each edit reads the table again.
+    const marked = cells.filter((c) => /,|\..*\./.test(c)).map((c) => c.trim());
+    const thousands = marked.some((c) => THOUSANDS.test(c));
+    const european = marked.some((c) => EUROPEAN.test(c));
+    const commas = european || marked.some((c) => COMMA_DECIMAL.test(c) && !EITHER.test(c));
+    const comma = thousands === commas ? undefined : commas;
+    const points = !thousands && european;
+    const count = (points ? cells : marked).filter((c) => plain(c, comma, points) !== null).length;
+    found = { count, comma, points };
+    separatorCounts.set(data, found);
   }
   return found;
 }
 
-/** How many of its cells hold a number written with a decimal comma ("1,5"). */
-export const commaDecimals = (data: TableData) => {
-  const { count, sure } = commasOf(data);
-  return sure ? count : 0;
-};
+/** How many of its cells hold a number written with separators ("1,5", "11,316,000.0"). */
+export const separatedNumbers = (data: TableData) => separatorsOf(data).count;
 
-export function convertCommaDecimals(data: TableData): TableData {
-  const fix = (cell: Cell) => (cell !== null && COMMA_DECIMAL.test(cell) ? cell.replace(",", ".") : cell);
-  return commaDecimals(data) ? { ...data, rows: data.rows.map((row) => row.map(fix)) } : data;
+/** The table with its numbers written with separators made plain numbers. */
+export function convertSeparators(data: TableData): TableData {
+  const { count, comma, points } = separatorsOf(data);
+  const fix = (cell: Cell) => (cell === null ? cell : (plain(cell, comma, points) ?? cell));
+  return count ? { ...data, rows: data.rows.map((row) => row.map(fix)) } : data;
 }
 
 // ── Clipboard ──────────────────────────────────────────────────────────

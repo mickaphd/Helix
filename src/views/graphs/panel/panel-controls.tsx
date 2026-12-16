@@ -1,7 +1,8 @@
 // The compact controls of a graph's Format panel: one labelled row each.
 import * as React from "react";
-import { CaretUpDownIcon, PaletteIcon } from "@phosphor-icons/react";
-import { Input, Segmented, Select, Switch, cn } from "../../../ui/controls";
+import { CaretUpDownIcon, PaletteIcon, TextBIcon, TextItalicIcon, TextUnderlineIcon } from "@phosphor-icons/react";
+import { Button, Input, Segmented, Select, Switch, cn } from "../../../ui/controls";
+import { STYLE_NAMES, toggledStyle } from "../../../text-menu";
 import { Row, SETTING_LINE, STEPPER_COLUMNS, Stepper } from "../../../components/inspector";
 import { colorName, paletteBackground, paletteNamed } from "../../../lib/palettes";
 import { TINT, visibleOutline } from "../plot/paint";
@@ -33,17 +34,74 @@ import {
   type ProjectNode,
   type SeriesStyle,
   type TableType,
+  TEXT_STYLES,
+  type TextStyle,
 } from "../../../store/types";
 import type { AnalysisPickerValue } from "../../../stats/types";
 import type { SigComparison } from "../overlays/significance-overlay";
 
 export type SetOptions = (patch: Partial<GraphOptions>) => void;
 
-export function TextRow({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export function TextRow({
+  label,
+  value,
+  onChange,
+  style,
+  onStyle,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  /** How the text is written, switched by the buttons after its field (a title's). */
+  style?: TextStyle[];
+  onStyle?: (style: TextStyle[] | undefined) => void;
+}) {
   return (
     <Row label={label}>
-      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
+      <div className={SETTING_LINE}>
+        <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" className="min-w-0 flex-1" />
+        {onStyle && <TextStyleButtons value={style} onChange={onStyle} />}
+      </div>
     </Row>
+  );
+}
+
+export const STYLE_ICONS: Record<TextStyle, React.ReactNode> = {
+  bold: <TextBIcon />,
+  italic: <TextItalicIcon />,
+  underline: <TextUnderlineIcon />,
+};
+
+/** Bold, Italic, Underline: a button each, on a stepper's −, value and + (as the series'
+ *  buttons), its icon as theirs; gray while on, as a stepper's. */
+function TextStyleButtons({
+  value,
+  onChange,
+}: {
+  value: TextStyle[] | undefined;
+  onChange: (style: TextStyle[] | undefined) => void;
+}) {
+  return (
+    <div className={STEPPER_COLUMNS}>
+      {TEXT_STYLES.map((s) => {
+        const on = Boolean(value?.includes(s));
+        return (
+          <span key={s} className="flex justify-center">
+            <Button
+              size="icon"
+              variant={on ? "default" : "ghost"}
+              aria-label={STYLE_NAMES[s]}
+              aria-pressed={on}
+              title={STYLE_NAMES[s]}
+              onClick={() => onChange(toggledStyle(value, s))}
+              className="[&>svg]:size-3.5"
+            >
+              {STYLE_ICONS[s]}
+            </Button>
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
@@ -261,11 +319,15 @@ export function ColorRow({
         type="button"
         title={chosen && colorName(palette, chosen)}
         aria-label={label}
-        className={cn("text-small text-secondary", chosen && "flex size-6 items-center justify-center")}
+        className={cn("flex items-center text-small", chosen && "size-6 justify-center")}
         onClick={() => void chooseColor(palette, color, same, onChange)}
       >
         {!chosen ? (
-          same
+          <>
+            {same}
+            {/* Over the steppers' +. */}
+            <CaretUpDownIcon className="m-1.25 size-3.5 text-secondary" />
+          </>
         ) : (
           <svg viewBox="0 0 36 36" className="size-5 shrink-0">
             <circle cx="18" cy="18" r="13" fill="none" className="stroke-edge" strokeWidth={9} />
@@ -357,8 +419,8 @@ export function OutlineRows({
 /** A titled group of rows inside a section: what they all draw (Bars, Points…). */
 export function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-small font-medium text-primary">{title}</span>
+    <div className="flex flex-col gap-1.5">
+      <span className="-mb-1 flex h-6 items-center text-small font-medium text-primary">{title}</span>
       {children}
     </div>
   );
@@ -398,6 +460,7 @@ export function NumRow({
   label,
   value,
   required,
+  empty = "Auto",
   help,
   onChange,
 }: {
@@ -405,6 +468,8 @@ export function NumRow({
   value?: number;
   /** A number it must hold: left blank, the field shows it again. */
   required?: boolean;
+  /** What a blank field means. */
+  empty?: string;
   help?: string;
   onChange: (v?: number) => void;
 }) {
@@ -416,7 +481,7 @@ export function NumRow({
         key={shown}
         type="number"
         defaultValue={shown}
-        placeholder={required ? undefined : "Auto"}
+        placeholder={required ? undefined : empty}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         onBlur={(e) => {
           const typed = e.currentTarget.value;
@@ -603,4 +668,16 @@ export interface SectionContext {
   onFindGenes: (query: string) => string[];
   /** Where a new reference line goes: the middle of the value axis as drawn. */
   newLineAt: number;
+  /** The project's items: a reference line can come from any table's data set. */
+  nodes: Record<string, ProjectNode>;
+  /** The graph's table. */
+  tableId: string | null;
 }
+
+/** What an error bar or a reference line's band can show. */
+export const ERROR_ITEMS = [
+  { value: "none" as const, label: "None" },
+  { value: "sd" as const, label: "SD" },
+  { value: "sem" as const, label: "SEM" },
+  { value: "ci" as const, label: "95% CI" },
+];

@@ -21,8 +21,8 @@ interface ErrorTrace {
   error_y?: { array: number[]; color: string; thickness: number };
 }
 
-/** The traces as an exported image draws them: WebGL ones (the volcano's genes, fast on
- *  screen) as plain shapes, sharp at any resolution and true vectors in an SVG. */
+/** The traces with WebGL ones (the volcano's genes, fast on screen) as plain shapes: sharp at
+ *  any zoom or resolution, true vectors in an SVG (exports, figures, a graph zoomed in). */
 export function vectorTraces(data: unknown[]): unknown[] {
   return data.map((trace) =>
     (trace as { type?: string }).type === "scattergl" ? { ...(trace as object), type: "scatter" } : trace,

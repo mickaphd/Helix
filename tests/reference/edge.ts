@@ -99,6 +99,45 @@ export async function edgeDisagreements(): Promise<string[]> {
   if (!("error" in holed) || !holed.error.includes("“B” has no value at row “Day 2”"))
     out.push(`Edge two-way ANOVA with an empty cell: ${JSON.stringify(holed)}`);
 
+  // Cells of different sizes: B above A at each row, though A's values are higher on average.
+  // In plain words says the means the test compares, the averages of the cells' means.
+  const uneven = table(
+    ["Title", "B:Y1", "B:Y2", "B:Y3", "B:Y4", "A:Y1", "A:Y2", "A:Y3", "A:Y4"],
+    [
+      ["low", "3", "3.2", "2.8", "3", "1", "1.2", "", ""],
+      ["high", "12", "12.2", "", "", "9.9", "10.1", "9.8", "10.2"],
+    ],
+    { groups: 2, replicates: 4 },
+  );
+  const told = await runAnalysis("two-way-anova", uneven, {
+    design: "ordinary",
+    posthoc: "none",
+    posthocTarget: "groups",
+  } as AnalysisParams);
+  if ("error" in told || !told.summary?.includes("B's mean (7.55) is higher than A's (5.55)"))
+    out.push(`Edge two-way means of uneven cells: ${JSON.stringify("error" in told ? told : told.summary)}`);
+  // One value per cell, one missing: the additive model's means (R's `lm`, each row alike).
+  const gap = table(
+    ["Title", "A:Y1", "B:Y1", "C:Y1"],
+    [
+      ["r1", "1", "4", "6"],
+      ["r2", "2", "", "9"],
+      ["r3", "5", "7", "11"],
+    ],
+    { groups: 3, replicates: 1 },
+  );
+  const filled = await runAnalysis("two-way-anova", gap, {
+    design: "ordinary",
+    posthoc: "none",
+    posthocTarget: "groups",
+  } as AnalysisParams);
+  const lm = await evalNamedVector(
+    `d<-data.frame(v=c(1,2,5,4,7,6,9,11),g=factor(c(1,1,1,2,2,3,3,3)),r=factor(c(1,2,3,1,3,1,2,3)));` +
+      `p<-predict(lm(v~g+r,d),expand.grid(g=levels(d$g),r=levels(d$r)));m<-matrix(p,3);c(g=mean(m[2,]),r=mean(m[,2]))`,
+  );
+  close("two-way means, an empty cell, group B", "error" in filled ? null : filled.groupMeans?.[1].mean, lm.g);
+  close("two-way means, an empty cell, row 2", "error" in filled ? null : filled.rowMeans?.[1].mean, lm.r);
+
   // Regressions: X and the predictors far from 0 for their spread give the same slopes and
   // P values (the intercept moves with X).
   const shift = 1e9;

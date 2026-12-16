@@ -46,8 +46,9 @@ import { runMultipleRegression } from "./multiple/multiple-regression";
 import { CONTINGENCY_NAMES, runChiSquare } from "./contingency/chi-square";
 import { runSurvival } from "./survival/survival-analysis";
 import { runCox } from "./survival/cox-regression";
-import type { TableData } from "../store/types";
+import type { Factors, TableData } from "../store/types";
 import { readTable, setColumns, type Column } from "../lib/dataset";
+import { reason } from "../lib/format";
 import { PARAM_NAMES } from "../store/references";
 
 /** How every test runs: the columns of its data sets (`sets`, all by default), the
@@ -56,6 +57,8 @@ type Runner = (
   columns: Column[],
   params: AnalysisParams | undefined,
   titles: (string | null)[],
+  /** A grouped table's factors, as named (a two-way ANOVA's words). */
+  factors?: Factors,
 ) => Promise<AnalysisOutcome>;
 
 interface Analysis {
@@ -105,7 +108,8 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
       return grubbs ? "Outliers (Grubbs)" : `Outliers (ROUT, Q = ${q}%)`;
     },
     minColumns: 1,
-    run: (c, p) => ((p as OutliersParams | undefined)?.grubbs ? runGrubbs(c) : runRout(c, p as OutliersParams)),
+    run: (c, p, t) =>
+      (p as OutliersParams | undefined)?.grubbs ? runGrubbs(c, t) : runRout(c, p as OutliersParams, t),
   },
   correlation: { label: "Correlation", minColumns: 2, run: (c, p) => runXYCorrelation(c, p as XYCorrelationParams) },
   "linear-regression": {
@@ -141,7 +145,7 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
   "two-way-anova": {
     label: "Two-way ANOVA",
     minColumns: 2,
-    run: (c, p, t) => runTwoWayAnova(c, p as TwoWayAnovaParams, t),
+    run: (c, p, t, f) => runTwoWayAnova(c, p as TwoWayAnovaParams, t, f),
   },
   "multiple-t-tests": {
     label: "Multiple t tests",
@@ -212,14 +216,14 @@ export function runAnalysis(
   if (!result) {
     const columns = params?.sets ? setColumns(table, params.sets) : table.columns;
     result = analysis
-      .run(columns, params, table.titles)
+      .run(columns, params, table.titles, table.factors)
       .then((outcome): AnalysisOutcome | Promise<AnalysisOutcome> =>
         "error" in outcome ? outcome : withReport(testType, params, data, columns, outcome),
       )
       .then(sayBlanks, (err: unknown) => {
         // A failure (an R error, R not starting) is shown, not kept: asking again retries.
         byTest.delete(key);
-        return { error: `Could not run the test: ${err instanceof Error ? err.message : String(err)}` };
+        return { error: `Could not run the test: ${reason(err)}` };
       });
     byTest.set(key, result);
   }

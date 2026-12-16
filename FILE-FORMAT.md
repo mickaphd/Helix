@@ -38,6 +38,8 @@ it: your data are never locked into Helix.
 ```
 
 - `app` is always `"helix"`. `schemaVersion` and `savedAt` are informative.
+- `recovery` is only in the copies Helix keeps of unsaved changes, in its own data folder: the
+  path and title of the project copied. A project you save never has it.
 - `nodes` holds every item, keyed by its `id`.
 - `rootOrder` lists the data tables and figures in sidebar order; `childOrder` the analyses and
   graphs of each table. Items missing from these lists are shown after the others.
@@ -78,7 +80,10 @@ and `tags` (Helix 1.1.0 and later): the Finder's tag colors it bears, among `"re
   empty cell. Numbers are written as text (`"2.5"`), exactly as entered. A row may
   be shorter than `columns`: the missing cells are empty.
 - A grouped table names its sub-columns `<group>:<sub-column>` (`"A:Y1"`) and gives
-  `groups` and `replicates` (sub-columns per group).
+  `groups` and `replicates` (sub-columns per group). Every group's sub-columns have the
+  same names, in the same order: `"Y1"`, `"Y2"`… unless renamed (Helix 1.1.6 and later:
+  `"A:Mouse 1"`, `"B:Mouse 1"`); a name holds no `:`. A value belongs to its sub-column's
+  place in its group.
 - An XY table whose data sets hold replicates (Helix 1.0.9 and later) names them the same
   way after its X (`"Title", "X", "A:Y1", "A:Y2"…`), with `groups` (its data sets) and
   `replicates`; without them, each Y column is a data set of its own.
@@ -96,6 +101,7 @@ Optional fields:
 | `excluded` | Cells excluded from analyses and graphs, as `"row,column"` (0-based, column 0 is Title): `["2,1"]` |
 | `widths` | Column widths set by the user, in pixels, by column name |
 | `freezeTitle` | `true` keeps the Title column visible while scrolling |
+| `factors` | A Grouped table's two factors, named (1.1.6): `groups` and `rows`, e.g. `{"groups": "Treatment", "rows": "Time"}`; its analyses say them. Either may be absent ("Groups", "Rows") |
 
 A table computed from another (Transform or Normalize, Helix 1.1.0 and later) also has
 `transform`: `from`, the id of the table it is computed from; `kind`, `"log10"`, `"log2"`,
@@ -272,28 +278,41 @@ A graph's colors and style are its own:
   table no longer has is left out; none left, the graph says so.
 - `refLines` (Helix 1.1.0 and later): lines across the plot at values of its value axis
   (Y; X on horizontal bars), ten at most, each with its `value` (in the axis's units),
-  `dash` (as a series' `dash`), `width` (0.5 to 6 pixels), `color` (none: the axes') and
+  `dash` (as a series' `dash`), `width` (0 to 6 pixels; under 0.5, Helix 1.1.6 and later), `color` (none: the axes') and
   `label`, the text at its end (none: no text), and `labelPlace` (`"top-right"`, none,
   `"top-left"`, `"bottom-right"` or `"bottom-left"`: above or below a horizontal line, at
   its right or left end; at the top or bottom of a vertical one, right or left of it). A
-  line without a number is left out.
+  line without a number is left out. Helix 1.1.6 and later: `from` (`{ "table": a table's id,
+  "set": a data set's name }`) puts it at the mean of that data set, read from the table each
+  time (`value` is then the mean when it was chosen); a band around it, either side by that
+  data set's `band` (`"sd"`, `"sem"` or `"ci"`, its 95% CI) or, without `from`, by `error`, a
+  number above 0; `bandFill` (0 to 1, none: 0.2) and `bandColor` (none: the line's).
 - `drawings` (Helix 1.1.2 and later): what was drawn by hand on the plot, 200 at most, in the order drawn (the last over
   the others), each
   with its `kind` (`"line"`, `"arrow"`, `"rect"`, `"ellipse"` or `"text"`) and its place at
-  values of the axes (a value on a log axis, never its log): `x0`, `y0`, and `x1`, `y1` for
+  values of the axes (a value on a log axis, never its log; on a pie or donut, Helix 1.1.6
+  and later, 0 to 100 from one side of its sheet to the other, under its title, y up): `x0`, `y0`, and `x1`, `y1` for
   a line's ends (an arrow's head at `x1`, `y1`) or a rectangle's or ellipse's opposite
   corners. Its line: `color` (none: the axes' ink), `width` (0.5 to 6 pixels; from 0, no outline, for a rectangle or an ellipse), `dash` (as a
   series' `dash`; an arrow is always drawn solid); its fill: `fill` (none: none) and
   `opacity` (0 to 1); its `text` (along a line, inside a shape, or the text drawn; a "\n" breaks its line),
   `fontSize` (8 to 72, before Helix 1.1.4 28; none: the graph's) and `textColor` (none: its
-  line's); `behind` (Helix 1.1.4, `true` or absent): a line, rectangle or ellipse drawn
+  line's); `textStyle` (Helix 1.1.6): how its words are written, a list of `"bold"`,
+  `"italic"`, `"underline"` (none: plain; others left out); `behind` (Helix 1.1.4, `true`
+  or absent): a line, rectangle or ellipse drawn
   under the graph's data. A drawing of an unknown kind, or without a place, is left out
   alone.
 - `xTitleGap`, `yTitleGap`: the space in pixels between each axis title and its tick
   labels, 0 to 40.
+- `titleStyle`, `xTitleStyle`, `yTitleStyle`, `y2TitleStyle` (Helix 1.1.6 and later): how
+  the graph's title and each axis title are written, all of it, as a list of `"bold"`,
+  `"italic"`, `"underline"` (none: plain; others left out).
 - `xScale`, `yScale` (Helix 1.0.9 and later): `"linear"`, `"log10"` or `"log2"`, each axis's
   scale (Y is the value axis; X only where it holds numbers). On a log axis, `xMin`/`yMin`
   and `xMax`/`yMax` are values above 0, and the step is not used.
+- `xNumbers`, `yNumbers`, `y2Numbers` (Helix 1.1.6 and later): how each axis of values
+  writes its numbers: `"plain"` (in full, 1000000; the default), `"power"` (1×10⁶) or `"e"`
+  (1E+6), the last two from 1000 and under 0.001 (on a log axis, every power).
 - `y2Sets` (Helix 1.1.3 and later): the data sets drawn against a right Y axis, by name, on
   the graphs that offer one (XY scatter or line, bars and area; connected lines); without
   it, none. That axis has its own `y2Label` (its title; none: no title), `y2TitleGap` (as
@@ -333,6 +352,9 @@ The other settings, each by graph type where it applies:
   labeled by their percent (`true`) or their value.
 - `groupLayout`: a grouped table's groups `"interleaved"` within each row, or
   `"separated"`, each its own block.
+- `axisHolds` (Helix 1.1.6 and later): what a grouped graph's category axis holds,
+  `"rows"` (the default: each group a series) or `"groups"` (each row a series, named by
+  its title; a right Y axis is then not drawn).
 - `sigAnalysisId` (an analysis's id: the stars come from its comparisons), `sigPairs` (the
   comparisons bracketed, by key; empty: none) and `sigDisplay` (`"stars"`, `"pvalue"` or
   `"letters"`, a compact letter display over every group).

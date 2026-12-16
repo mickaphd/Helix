@@ -1,12 +1,12 @@
 // The sidebar: the project's tables, each with its analyses and graphs, then its figures, as
 // the Finder lists files: picked, renamed in place, folded, tagged, reordered by dragging, and
-// the keyboard's once clicked (↑↓, ←→, Return; a double-click renames too). A graph dragged out onto a figure's page is
-// placed there (`DROP_NODE`).
+// the keyboard's once clicked (↑↓, ←→, Return; a double-click renames too). A graph dragged
+// out onto a figure's page is placed there (`DROP_NODE`).
 import * as React from "react";
 import { PlusIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
-import { IconButton } from "../ui/controls";
-import { NodeIcon, ProjectSearch } from "./project-search";
-import { trackPointer } from "../ui/pointer";
+import { cn, IconButton } from "../ui/controls";
+import { NodeIcon, ProjectSearch, SectionTitle } from "./project-search";
+import { DRAG, trackPointer } from "../ui/pointer";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
 import { useOutline, useProjectActions, type OutlineNode } from "../store/use-project-store";
@@ -86,7 +86,8 @@ export function ProjectSidebar() {
   } = useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
 
-  const dragInfo = React.useRef<DragInfo | null>(null);
+  // The row pressed, where, and whether it is dragged yet: a click stays a click.
+  const dragInfo = React.useRef<(DragInfo & { x: number; y: number; dragged: boolean }) | null>(null);
   const dropTargetRef = React.useRef<DropTarget | null>(null);
   // A graph held over a view that takes it, and where.
   const dropZone = React.useRef<{ el: Element; x: number; y: number } | null>(null);
@@ -119,6 +120,9 @@ export function ProjectSidebar() {
   const onPointerMove = (e: PointerEvent) => {
     const src = dragInfo.current;
     if (!src) return;
+    src.dragged ||= Math.hypot(e.clientX - src.x, e.clientY - src.y) > DRAG;
+    if (!src.dragged) return;
+    setDraggingId(src.id);
     const under = document.elementFromPoint(e.clientX, e.clientY);
     const zone = get().nodes[src.id]?.type === "graph" ? under?.closest("[data-drop]") : null;
     dropZone.current = zone ? { el: zone, x: e.clientX, y: e.clientY } : null;
@@ -154,15 +158,12 @@ export function ProjectSidebar() {
     id: rowDomId(kind, id, parentId),
     onPointerDown: (e: React.PointerEvent) => {
       if (e.button !== 0) return;
-      dragInfo.current = { kind, id, parentId };
-      setDraggingId(id);
-      document.body.style.cursor = "grabbing";
+      dragInfo.current = { kind, id, parentId, x: e.clientX, y: e.clientY, dragged: false };
       cleanupRef.current = trackPointer(onPointerMove, (cancelled) => (cancelled ? endDrag() : onPointerUp()));
     },
   });
 
-  const rowClass = (id: string): string =>
-    [dropClass(dropTarget, id), draggingId === id ? "opacity-40" : ""].filter(Boolean).join(" ");
+  const rowClass = (id: string) => cn(dropClass(dropTarget, id), draggingId === id && "opacity-40");
 
   // The table, analysis or graph whose name is edited in place; the sidebar keeps the
   // keyboard after.
@@ -187,10 +188,15 @@ export function ProjectSidebar() {
   };
   // An analysis or graph that comes to show (a new one, one brought back by Undo) is
   // never hidden in its folded table.
+  const holder = tables.find((t) => t.children.some((c) => c.id === activeNodeId));
+  const hidden = holder !== undefined && collapsed.has(holder.id);
   React.useEffect(() => {
-    const table = tables.find((t) => t.children.some((c) => c.id === activeNodeId));
-    if (table && collapsed.has(table.id)) setOpen(table.id, true);
+    if (hidden) setOpen(holder.id, true);
   }, [activeNodeId]);
+  // The item picked is always in sight in a long list (↑↓, a new one, Undo).
+  React.useEffect(() => {
+    listRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+  }, [activeNodeId, hidden]);
 
   // The keyboard, as in the Finder: ↑↓ move, ←→ fold and unfold (← from an analysis
   // or graph goes to its table), Return renames. ⌘⌫ deletes, from the Table menu.
@@ -278,24 +284,22 @@ export function ProjectSidebar() {
       header={<SidebarToggle />}
       scrolls={false}
       footer={
-        <>
-          {/* What can be made, in a native menu (as the Table and Figure menus say them). */}
-          <IconButton
-            aria-label="New Table or Figure"
-            onClick={() =>
-              void popupMenu([
-                {
-                  text: "New Table…",
-                  accelerator: "CmdOrCtrl+Alt+T",
-                  action: () => openSelector({ kind: "new-table" }),
-                },
-                { text: "New Figure", accelerator: "CmdOrCtrl+Alt+F", action: createFigure },
-              ])
-            }
-          >
-            <PlusIcon />
-          </IconButton>
-        </>
+        // What can be made, in a native menu (as the Table and Figure menus say them).
+        <IconButton
+          aria-label="New Table or Figure"
+          onClick={() =>
+            void popupMenu([
+              {
+                text: "New Table…",
+                accelerator: "CmdOrCtrl+Alt+T",
+                action: () => openSelector({ kind: "new-table" }),
+              },
+              { text: "New Figure", accelerator: "CmdOrCtrl+Alt+F", action: createFigure },
+            ])
+          }
+        >
+          <PlusIcon />
+        </IconButton>
       }
     >
       <ProjectSearch done={() => listRef.current?.focus()}>
@@ -304,7 +308,7 @@ export function ProjectSidebar() {
           role="tree"
           aria-label="Project"
           tabIndex={0}
-          className="group px-2 pb-2 outline-none"
+          className="group pb-2 outline-none"
           onKeyDown={onKeyDown}
         >
           <SectionTitle>Tables</SectionTitle>
@@ -373,9 +377,4 @@ export function ProjectSidebar() {
       </ProjectSearch>
     </SidePanel>
   );
-}
-
-/** A heading of the sidebar's list, as the Finder's (Favorites, Locations). */
-function SectionTitle({ children }: { children: string }) {
-  return <div className="px-2 pt-3 pb-1 text-small-strong text-secondary select-none">{children}</div>;
 }

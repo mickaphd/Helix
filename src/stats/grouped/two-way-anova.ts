@@ -28,6 +28,7 @@ import {
   type Column,
   type ComparedCell,
   type ComparisonRow,
+  type SourceRow,
   type TwoWayAnovaParams,
 } from "../types";
 import {
@@ -35,7 +36,6 @@ import {
   identical,
   pairIndices,
   posthocOf,
-  pRow,
   R_ADJUST,
   R_CRIT,
   R_PTUKEY,
@@ -45,7 +45,7 @@ import {
 } from "../column/base";
 import { evalNamedVector } from "../webr";
 import { pooledGroups } from "../column/summaries";
-import { isOneOf } from "../../store/types";
+import { isOneOf, type Factors } from "../../store/types";
 import { R_MAXIMUM_T } from "../column/anova";
 import {
   cellRows,
@@ -54,6 +54,8 @@ import {
   flattenRepeated,
   groupRows,
   R_CELL,
+  factorNames,
+  factorWords,
   rowName,
   type Cell,
 } from "./base";
@@ -277,11 +279,40 @@ function correctedPosthoc(
 }
 
 /** The comparisons' heading: their test, and what each family compares. */
-const familiesLabel = (params: TwoWayAnovaParams) =>
-  `${posthocOf(params)} ` +
-  (params.posthocTarget === "groups"
-    ? "(groups within each row, each row a family)"
-    : "(rows within each group, each group a family)");
+const familiesLabel = (params: TwoWayAnovaParams, factors?: Factors) => {
+  const { groups, rows } = factorWords(factors);
+  const [compared, each] = params.posthocTarget === "groups" ? [groups, rows] : [rows, groups];
+  return `${posthocOf(params)} (${compared.many} within each ${each.one}, each ${each.one} a family)`;
+};
+
+/** The ANOVA table from R's numbers, each source's `{k}SS`, `{k}D` (its degrees of freedom),
+ *  `{k}MS`, `{k}S` (F or H) and `{k}P`: k is i (interaction), r (rows), g (groups), s
+ *  (subjects) or e (residual), those `keys` names, in that order. Where it has its own,
+ *  `{k}Df` and `{k}DfResid` are the degrees of freedom its P is computed with. */
+function sourcesOf(v: Record<string, number | null>, keys: SourceRow["key"][], factors?: Factors): SourceRow[] {
+  const { groups, rows } = factorNames(factors);
+  const names: Record<string, string> = { i: "Interaction", r: rows, g: groups, s: "Subjects", e: "Residual" };
+  const some = (key: string) => (key in v ? (v[key] ?? null) : undefined);
+  return keys.map((key) => ({
+    key,
+    source: names[key],
+    ss: v[`${key}SS`] ?? null,
+    df: v[`${key}D`] ?? null,
+    ms: some(`${key}MS`),
+    stat: some(`${key}S`),
+    p: some(`${key}P`),
+    dfn: some(`${key}Df`),
+    dfd: some(`${key}DfResid`),
+  }));
+}
+
+/** R: each group's mean (`gm_k`) and each row's (`rm_k`), k from 0 in `mu`'s
+ *  order, as the test compares them: of the cells' means `mu`, each alike whatever its number
+ *  of values. */
+const R_MEANS = `means<-function(mu)c(setNames(rowMeans(mu),paste0("gm_",seq_len(nrow(mu))-1)),
+setNames(colMeans(mu),paste0("rm_",seq_len(ncol(mu))-1)))`;
+const meansOf = (v: Record<string, number | null>, key: "gm" | "rm", names: string[]) =>
+  names.map((name, k) => ({ name, mean: v[`${key}_${k}`] ?? null }));
 
 /** Each group's values, in the order the groups come. */
 const byGroup = (values: number[], group: string[]) =>
@@ -297,8 +328,9 @@ const R_FLAT = (resid: string) => `${resid}<=1e-20*sum((v-mean(v))^2)`;
 /** R: the sums of squares of a two-way design from its cells' counts and means, never a model
  *  matrix of one column per row (which made 500 rows take a minute); the same numbers as
  *  `aov` and `drop1` (tests/reference.ts checks them on unbalanced designs).
- *  `add2(n, mu)`: what the additive model leaves of the cell means, weighted by counts (NA
- *  when groups and rows don't overlap enough to tell their effects apart).
+ *  `fit2(n, mu)`: the cell means as the additive model has them, weighted by counts (NA when
+ *  groups and rows don't overlap enough to tell their effects apart); `add2`, what it leaves
+ *  of them.
  *  `tw(v, g, r, inter)`: each effect's sum of squares, Type III (every cell filled: a main
  *  effect tests its unweighted means, the interaction what the additive model leaves:
  *  `tws`, from the cells' counts `n`, means `mu`, the residual sum of squares `e` and the
@@ -307,9 +339,10 @@ const R_FLAT = (resid: string) => `${resid}<=1e-20*sum((v-mean(v))^2)`;
  *  `sp(Y, gs)`: a split-plot (subjects in groups, each at every row) in the strata of
  *  `aov(v ~ g * r + Error(id / r))`: `e1` between subjects (groups, residual), `e2` within
  *  (rows, interaction, residual). */
-export const R_TWO_WAY = `add2<-function(n,mu){G<-nrow(n);ng<-rowSums(n);nr<-colSums(n);mu[n==0]<-0;W<-n%*%diag(1/nr,length(nr))
+export const R_TWO_WAY = `fit2<-function(n,mu){G<-nrow(n);ng<-rowSums(n);nr<-colSums(n);mu[n==0]<-0;W<-n%*%diag(1/nr,length(nr))
 S<-diag(ng,G)-W%*%t(n);b<-rowSums(n*mu)-W%*%colSums(n*mu);q<-qr(S[-1,-1,drop=FALSE])
-if(q$rank<G-1)return(NA);a<-c(0,qr.coef(q,b[-1]));be<-colSums(n*(mu-a))/nr;sum(n*(mu-outer(a,be,"+"))^2)}
+if(q$rank<G-1)return(NA);a<-c(0,qr.coef(q,b[-1]));be<-colSums(n*(mu-a))/nr;outer(a,be,"+")}
+add2<-function(n,mu){f<-fit2(n,mu);mu[n==0]<-0;sum(n*(mu-f)^2)}
 tws<-function(n,mu,e,N){G<-nrow(n);R<-ncol(n);one<-function(m,w){W<-1/w;sum(W*(m-sum(W*m)/sum(W))^2)}
 c(g=one(rowMeans(mu),rowSums(1/n)/R^2),r=one(colMeans(mu),colSums(1/n)/G^2),i=add2(n,mu),e=e,dfe=N-G*R)}
 tw<-function(v,g,r,inter){n<-unclass(table(g,r));mu<-tapply(v,list(g,r),mean)
@@ -327,6 +360,7 @@ async function runRepeatedMeasures(
   columns: Column[],
   params: TwoWayAnovaParams & { posthoc: Method | "none" },
   titles: (string | null)[],
+  factors?: Factors,
 ): Promise<AnalysisOutcome> {
   const { values, group, row, subject, dropped } = flattenRepeated(columns);
   if (new Set(group).size < 2 || new Set(row).size < 2 || values.length === 0) {
@@ -383,28 +417,25 @@ async function runRepeatedMeasures(
     `${gg};c(gflat=gf,gS=if(gf)NA else e1$"F value"[1],gDf=e1$Df[1],gP=if(gf)NA else e1$"Pr(>F)"[1],gDfResid=e1$Df[2],gMse=if(gf)NA else e1$"Sum Sq"[2]/e1$Df[2],` +
     `${within("r", 'e2$"F value"[1]', "e2$Df[1]", "e2$Df[3]", 'e2$"Pr(>F)"[1]')},` +
     `${within("i", 'e2$"F value"[2]', "e2$Df[2]", "e2$Df[3]", 'e2$"Pr(>F)"[2]')},` +
-    `rMse=e2$"Sum Sq"[3]/e2$Df[3],eps=e${posthoc ? "," + posthoc.rCode : ""})}`;
+    `eps=e,` +
+    // The ANOVA table: each stratum's sums of squares, df (uncorrected) and mean squares.
+    `gSS=e1$"Sum Sq"[1],gD=e1$Df[1],gMS=e1$"Sum Sq"[1]/e1$Df[1],sSS=e1$"Sum Sq"[2],sD=e1$Df[2],sMS=e1$"Sum Sq"[2]/e1$Df[2],` +
+    `rSS=e2$"Sum Sq"[1],rD=e2$Df[1],rMS=e2$"Sum Sq"[1]/e2$Df[1],iSS=e2$"Sum Sq"[2],iD=e2$Df[2],iMS=e2$"Sum Sq"[2]/e2$Df[2],` +
+    `eSS=e2$"Sum Sq"[3],eD=e2$Df[3],eMS=e2$"Sum Sq"[3]/e2$Df[3],` +
+    // Every subject holds each row: a group's mean is its values', a row's its subjects'.
+    `setNames(tapply(rowMeans(Y),gs,mean)[c(${groupNames.map(rStr).join(",")})],paste0("gm_",0:${groupNames.length - 1})),` +
+    `setNames(colMeans(Y),paste0("rm_",0:${q - 1}))` +
+    `${posthoc ? "," + posthoc.rCode : ""})}`;
 
   const v = await evalNamedVector(rCode);
   if (v.flat != null) return { error: NO_SCATTER };
-  const effect = (label: string, k: string) => [
-    { label: `${label} F`, value: v[`${k}S`] ?? null },
-    { label: `${label} DFn`, value: v[`${k}Df`] ?? null },
-    ...(corrected && k !== "g" ? [{ label: `${label} DFd`, value: v[`${k}DfResid`] ?? null }] : []),
-    pRow(`${label} P value`, v[`${k}P`] ?? null),
-  ];
-  const stats = [
-    ...effect("Group", "g"),
-    ...effect("Row", "r"),
-    ...effect("Interaction", "i"),
-    ...(corrected ? [{ label: "Geisser-Greenhouse epsilon", value: v.eps ?? null }] : []),
-  ];
+  const stats = corrected ? [{ label: "Geisser-Greenhouse epsilon", value: v.eps ?? null }] : [];
   const { groups } = await describe(byGroup(values, group));
   // Groups (between-subjects) comparisons use the "Error: id" stratum's residual;
   // rows (within-subject) comparisons use the "Error: id:r" stratum's — an
   // approximation of Prism's exact RM multiple-comparisons SE, using each effect's
   // own pooled error term.
-  const mse = params.posthocTarget === "groups" ? v.gMse : v.rMse;
+  const mse = params.posthocTarget === "groups" ? v.gMse : v.eMS;
   const dfResid = params.posthocTarget === "groups" ? v.gDfResid : v.rDfResid;
   const comparisons = posthoc
     ? posthoc.labels.map(([group1, group2], k): ComparisonRow => ({
@@ -430,6 +461,10 @@ async function runRepeatedMeasures(
   return {
     testType: "two-way-anova",
     subtitle: "Repeated-measures two-way ANOVA",
+    sources: sourcesOf(v, ["i", "r", "g", "s", "e"], factors),
+    sourcesStatistic: "F",
+    groupMeans: meansOf(v, "gm", groupNames),
+    rowMeans: meansOf(v, "rm", rowNames),
     stats,
     groups,
     notes:
@@ -455,7 +490,7 @@ async function runRepeatedMeasures(
         ? ` ${dropped} replicate column${dropped === 1 ? "" : "s"} excluded (missing a value in at least one row).`
         : ""),
     comparisons,
-    comparisonsLabel: comparisons?.length ? familiesLabel(params) : undefined,
+    comparisonsLabel: comparisons?.length ? familiesLabel(params, factors) : undefined,
   };
 }
 
@@ -463,6 +498,7 @@ export async function runTwoWayAnova(
   columns: Column[],
   params: TwoWayAnovaParams,
   titles: (string | null)[],
+  factors?: Factors,
 ): Promise<AnalysisOutcome> {
   // A table of summaries: each cell's mean, SD and N, no subjects nor ranks.
   const summaries = columns.some((c) => c.spread);
@@ -477,7 +513,7 @@ export async function runTwoWayAnova(
   if (params.design === "repeated-measures") {
     if (params.posthoc === "dunnett" || params.posthoc === "games-howell")
       return { error: `${posthocOf(params)} follows the ordinary two-way ANOVA, not the repeated-measures one.` };
-    return runRepeatedMeasures(columns, params as TwoWayAnovaParams & { posthoc: Method | "none" }, titles);
+    return runRepeatedMeasures(columns, params as TwoWayAnovaParams & { posthoc: Method | "none" }, titles, factors);
   }
 
   const cells = cellRows(columns, titles);
@@ -512,30 +548,37 @@ export async function runTwoWayAnova(
   if (!summaries && identical(values)) return { error: NOTHING_VARIES };
   // The design in R: its values, or its cells' counts `n`, means `mu` and residual sum of
   // squares `e` (`tws`); the numbers of groups `G` and rows `R`, the total sum of squares.
-  const designCells = groupNames.flatMap((g) => rowIndex.map((r) => cells.get(g)![r]!.r));
+  const designCells = () => groupNames.flatMap((g) => rowIndex.map((r) => cells.get(g)![r]!.r));
   const setup = summaries
-    ? `C<-list(${designCells.join(",")});x<-matrix(unlist(C),3);G<-${groupNames.length};R<-${rowIndex.length};` +
+    ? `C<-list(${designCells().join(",")});x<-matrix(unlist(C),3);G<-${groupNames.length};R<-${rowIndex.length};` +
       "n<-matrix(x[3,],G,byrow=TRUE);mu<-matrix(x[1,],G,byrow=TRUE);N<-sum(n);e<-sum((n-1)*matrix(x[2,],G,byrow=TRUE));" +
       "tot<-e+sum(n*(mu-sum(n*mu)/N)^2)"
     : `v<-${rVec(values)};g<-${rFactor(group)};r<-${rFactor(row)};G<-nlevels(g);R<-nlevels(r);tot<-sum((v-mean(v))^2)`;
   const nonparametric = params.design === "nonparametric";
+  // The cells' means, groups and rows in the table's order (R sorts a factor's levels);
+  // without the interaction, the additive model's, which fills the cells left empty.
+  const cellMeans = summaries
+    ? "mu"
+    : `{mu<-tapply(v,list(g,r),mean);${replicated ? "" : "mu[]<-fit2(unclass(table(g,r)),mu);"}` +
+      `mu[match(c(${groupNames.map(rStr).join(",")}),levels(g)),` +
+      `match(c(${rowIndex.map((r) => `"R${r + 1}"`).join(",")}),levels(r)),drop=FALSE]}`;
   const rCode = nonparametric
     ? // Each effect's Type III sum of squares on the ranks (as the ordinary ANOVA's, so an
       // unbalanced design gives the same H whatever the factors' order), over the ranks'
       // total mean square.
       `${setup};${R_TWO_WAY};k<-rank(v);s<-tw(k,g,r,TRUE);h<-s[1:3]/var(k);d<-c(nlevels(g)-1,nlevels(r)-1);d[3]<-d[1]*d[2];` +
-      `c(gS=h[[1]],gDf=d[1],gP=pchisq(h[[1]],d[1],lower.tail=FALSE),` +
-      `rS=h[[2]],rDf=d[2],rP=pchisq(h[[2]],d[2],lower.tail=FALSE),` +
-      `iS=h[[3]],iDf=d[3],iP=pchisq(h[[3]],d[3],lower.tail=FALSE))`
+      `c(gS=h[[1]],gD=d[1],gSS=s[[1]],gP=pchisq(h[[1]],d[1],lower.tail=FALSE),` +
+      `rS=h[[2]],rD=d[2],rSS=s[[2]],rP=pchisq(h[[2]],d[2],lower.tail=FALSE),` +
+      `iS=h[[3]],iD=d[3],iSS=s[[3]],iP=pchisq(h[[3]],d[3],lower.tail=FALSE))`
     : // Type III sums of squares (Prism's on unbalanced designs; on balanced ones Type
       // I = II = III), each effect's F on the residual mean square.
-      `${setup};${R_TWO_WAY};s<-${summaries ? "tws(n,mu,e,N)" : `tw(v,g,r,${rBool(replicated)})`};` +
+      `${setup};${R_TWO_WAY};${R_MEANS};s<-${summaries ? "tws(n,mu,e,N)" : `tw(v,g,r,${rBool(replicated)})`};` +
       `if(is.na(s[["e"]]))c(apart=1) else if(s[["e"]]<=1e-20*tot)c(flat=1) else{` +
       `dfr<-s[["dfe"]];mse<-s[["e"]]/dfr;d<-c(G-1,R-1);d[3]<-d[1]*d[2];` +
       `f<-s[c("g","r"${replicated ? ',"i"' : ""})]/d[1:${replicated ? 3 : 2}]/mse;p<-pf(f,d[seq_along(f)],dfr,lower.tail=FALSE);` +
-      `c(gS=f[[1]],gDf=d[1],gP=p[[1]],rS=f[[2]],rDf=d[2],rP=p[[2]],` +
-      (replicated ? `iS=f[[3]],iDf=d[3],iP=p[[3]],` : "") +
-      `dfResid=dfr,mse=mse)}`;
+      `c(gS=f[[1]],gD=d[1],gP=p[[1]],gSS=s[["g"]],gMS=s[["g"]]/d[1],rS=f[[2]],rD=d[2],rP=p[[2]],rSS=s[["r"]],rMS=s[["r"]]/d[2],` +
+      (replicated ? `iS=f[[3]],iD=d[3],iP=p[[3]],iSS=s[["i"]],iMS=s[["i"]]/d[3],` : "") +
+      `eSS=s[["e"]],eD=dfr,eMS=mse,means(${cellMeans}))}`;
 
   const v = await evalNamedVector(rCode);
   if (v.flat != null) return { error: NO_SCATTER };
@@ -544,41 +587,51 @@ export async function runTwoWayAnova(
       error:
         "The groups and rows don't share enough cells to tell their effects apart: fill some cells where they meet.",
     };
-  const stat = nonparametric ? "H" : "F";
-  const effect = (label: string, s: string, df: string, p: string) => [
-    { label: `${label} ${stat}`, value: v[s] ?? null },
-    { label: `${label} DFn`, value: v[df] ?? null },
-    pRow(`${label} P value`, v[p] ?? null),
-  ];
-  const stats = [
-    ...effect("Group", "gS", "gDf", "gP"),
-    ...effect("Row", "rS", "rDf", "rP"),
-    ...(replicated ? effect("Interaction", "iS", "iDf", "iP") : []),
-    ...(nonparametric ? [] : [{ label: "DFd (residual)", value: v.dfResid ?? null }]),
-  ];
+  const sources = sourcesOf(
+    v,
+    [...(replicated ? (["i"] as const) : []), "r", "g", ...(nonparametric ? [] : (["e"] as const))],
+    factors,
+  );
   const groups = summaries
     ? await pooledGroups(groupNames.map((name) => ({ name, cells: rowIndex.map((r) => cells.get(name)![r]!.r) })))
     : (await describe(byGroup(values, group))).groups;
+  const uneven = new Set(groupNames.flatMap((g) => rowIndex.map((r) => cells.get(g)![r]?.n))).size > 1;
   const posthoc =
     replicated && !nonparametric && params.posthoc !== "none"
-      ? await runPosthoc(cells, params.posthoc, params.posthocTarget, v.mse, v.dfResid, titles, params.control)
+      ? await runPosthoc(cells, params.posthoc, params.posthocTarget, v.eMS, v.eD, titles, params.control)
       : undefined;
   if (posthoc && "error" in posthoc) return posthoc;
   const comparisons = posthoc;
   return {
     testType: "two-way-anova",
     subtitle: nonparametric ? "Scheirer-Ray-Hare test" : "Ordinary two-way ANOVA",
-    stats,
+    sources,
+    sourcesStatistic: nonparametric ? "H" : "F",
+    ...(nonparametric
+      ? {}
+      : {
+          groupMeans: meansOf(v, "gm", groupNames),
+          rowMeans: meansOf(
+            v,
+            "rm",
+            rowIndex.map((r) => rowName(titles, r)),
+          ),
+        }),
+    stats: [],
     groups,
     notes: nonparametric
       ? "Non-parametric two-way analysis (rank-based); no normality assumption."
       : replicated
         ? "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares)." +
-          (summaries ? " Computed from each cell's mean, SD and N as typed." : "")
+          (summaries ? " Computed from each cell's mean, SD and N as typed." : "") +
+          (uneven
+            ? " The cells hold different numbers of values: the overall means compared are the averages of the cells' " +
+              "means, not of all the values as in the descriptive statistics."
+            : "")
         : "One value per cell (no replicates): the interaction can't be told apart from random scatter, so the model " +
           "assumes there is none and tests the group and row effects only; if there is an interaction, their P values " +
           "mean little. Comparisons within rows or groups need replicates. Assumes normal distributions with equal variances.",
     comparisons,
-    comparisonsLabel: comparisons?.length ? familiesLabel(params) : undefined,
+    comparisonsLabel: comparisons?.length ? familiesLabel(params, factors) : undefined,
   };
 }

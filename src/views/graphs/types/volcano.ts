@@ -10,7 +10,7 @@
 // either way, the higher a gene, the more significant.
 //
 // Rendered as a `scattergl` (WebGL) trace with per-point arrays so tens of thousands
-// of genes stay smooth (an export draws them as plain shapes, `vectorTraces`); points
+// of genes stay smooth (as plain shapes zoomed in, on a figure or exported, `vectorTraces`); points
 // are colored up / down / not-significant by the fold-change + significance thresholds,
 // which also draw the dashed guide lines.
 // Genes styled one by one (`points`, by row) are a second trace, over the others.

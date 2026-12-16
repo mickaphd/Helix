@@ -41,6 +41,6 @@ export const xyBar: GraphModule = {
   legend: true,
   axes: XY_AXES,
   patterns: () => true,
-  rightAxis: true,
+  rightAxis: () => true,
   build,
 };

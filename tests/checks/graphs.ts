@@ -10,6 +10,7 @@ import {
   type GraphType,
   type ProjectNode,
   type TableData,
+  type Drawing,
 } from "../../src/store/types";
 import { newGroupedTable, renameGroup, writeBlock } from "../../src/views/tables/table-data";
 import { followTable } from "../../src/store/references";
@@ -51,6 +52,8 @@ import { drawnStyle, pointLabels } from "../../src/views/graphs/plot/selection";
 import { matched, type Matched } from "../../src/views/graphs/panel/match-graph";
 import { graphsByTable } from "../../src/views/graphs/graph-menu";
 import type { OutlineNode } from "../../src/store/use-project-store";
+import { toggledStyle } from "../../src/text-menu";
+import { drawingParts } from "../../src/views/graphs/drawings/drawings";
 import { check, read, table, figureOf, fileOf, twoColumns, genes, grouped, treatments, volcanoOptions } from "./shared";
 
 check("reference lines are read safely, saved as they are, and drawn on the value axis", () => {
@@ -96,6 +99,16 @@ check("reference lines are read safely, saved as they are, and drawn on the valu
   deepStrictEqual([bottomLeft.x, bottomLeft.xanchor, bottomLeft.yanchor], [0, "left", "top"]);
   const topLeft = placed("top-left", true);
   deepStrictEqual([topLeft.y, topLeft.xanchor, topLeft.yanchor], [1, "right", "top"]);
+  // A band: the ± typed, under the data; on a log axis, one reaching under 0 goes down to the
+  // power of 10 under the smallest value. The line alone left out at a thickness of 0.
+  const band = (line: object, o: object = {}) =>
+    (refLineParts({ ...options, ...o, refLines: [{ ...got[0], ...line }] }, false, 0.5) as typeof flat).shapes;
+  const [rect, line] = band({ error: 2 });
+  deepStrictEqual([rect.type, rect.y0, rect.y1, rect.layer, line.type], ["rect", 1, 5, "below", "line"]);
+  strictEqual(band({ error: 2, width: 0 }).length, 1);
+  strictEqual(band({ error: 4 }, { yScale: "log10" })[0].y0, 0.1);
+  // An axis minimum a log axis can't take (typed while it was linear) is left aside.
+  strictEqual(band({ error: 4 }, { yScale: "log10", yMin: -5 })[0].y0, 0.1);
   file.project.nodes.g1.graphOptions.refLines = [
     { value: 1, labelPlace: "middle" },
     { value: 2, labelPlace: "Bottom-Left" },
@@ -264,6 +277,58 @@ check("every graph with a legend says so, Show legend hides it, and it has no ba
   }
 });
 
+check("a grouped graph can hold its groups along its axis, each row a series, every point and star its own", () => {
+  const data: TableData = {
+    columns: ["Title", "Ctrl:Y1", "Ctrl:Y2", "Drug:Y1", "Drug:Y2"],
+    rows: [
+      ["4h", "4", "6", "7", "9"],
+      ["8h", "5", "5", "10", "12"],
+    ],
+  };
+  type Trace = { type: string; name?: string; x: unknown[]; y: number[]; customdata?: string[] };
+  const turned = (type: GraphType) => ({ ...newGraphOptions(type), axisHolds: "groups" as const });
+  strictEqual(graphSeries("grouped-bars", data, "grouped", turned("grouped-bars")).join(), "4h,8h");
+  // Bars: one series per row, at each group, its mean.
+  const bars = figureOf("grouped-bars", data, turned("grouped-bars")).data as Trace[];
+  deepStrictEqual(
+    bars.map((b) => [b.name, b.x, b.y]),
+    [
+      ["4h", ["Ctrl", "Drug"], [5, 8]],
+      ["8h", ["Ctrl", "Drug"], [5, 11]],
+    ],
+  );
+  // Points keep their own cells' keys, so their styles follow them.
+  const scatter = figureOf("grouped-scatter", data, turned("grouped-scatter")).data as Trace[];
+  deepStrictEqual(scatter.find((t) => t.name === "4h")!.customdata, [
+    "Ctrl:Y1#0",
+    "Ctrl:Y2#0",
+    "Drug:Y1#0",
+    "Drug:Y2#0",
+  ]);
+  // A comparison of Ctrl and Drug at 4h is bracketed between them, in 4h's place at each.
+  const options = { ...turned("grouped-scatter"), sigAnalysisId: "a", sigPairs: ["k"] };
+  const fig = figureOf("grouped-scatter", data, options);
+  const cells: [ComparedCell, ComparedCell] = [
+    { group: "Ctrl", row: 0 },
+    { group: "Drug", row: 0 },
+  ];
+  addSignificance(
+    fig,
+    readTable(data).numeric,
+    "grouped-scatter",
+    options,
+    [{ key: "k", group1: "Ctrl", group2: "Drug", p: 0.01, cells }],
+    ["4h", "8h"],
+  );
+  const ends = (fig.layout.shapes as { x0: number; x1: number }[]).flatMap((s) => [s.x0, s.x1]);
+  deepStrictEqual([Math.min(...ends), Math.max(...ends)], [-0.2, 0.8]);
+  // Every grouped graph draws so, its legend naming the rows.
+  for (const type of ["grouped-stacked", "grouped-hbars", "grouped-lines", "grouped-box"] as GraphType[]) {
+    const names = (figureOf(type, data, turned(type)).data as Trace[]).map((t) => t.name).filter(Boolean);
+    deepStrictEqual([...new Set(names)], ["4h", "8h"], type);
+  }
+});
+
 check("horizontal bars draw their stars right of the bars, as upright bars draw them above", () => {
   const data: TableData = {
     columns: ["Title", "Ctrl:Y1", "Ctrl:Y2", "Drug:Y1", "Drug:Y2"],
@@ -375,7 +440,21 @@ check("an interleaved scatter can draw its bars behind its points", () => {
   );
   const pointsA = traces.find((t) => t.type !== "bar")!;
   ok(traces.indexOf(bars[0]) < traces.indexOf(pointsA));
-  deepStrictEqual(bars[0].x, [0 - 0.28, 1 - 0.28]);
+  deepStrictEqual(bars[0].x, [0 - 0.2, 1 - 0.2]);
+  // Whatever the number of groups, a row's bars never reach the next row's.
+  for (const groups of [2, 3, 5]) {
+    const t = newGroupedTable(groups, 1);
+    const filled = {
+      ...t,
+      rows: [
+        ["r1", ...Array(groups).fill("1")],
+        ["r2", ...Array(groups).fill("1")],
+      ],
+    };
+    const shown = figureOf("grouped-scatter", filled, { ...fresh, bars: true }).data as (Trace & { width: number })[];
+    const edges = shown.filter((b) => b.type === "bar").map((b) => b.x[0] + b.width / 2);
+    ok(Math.max(...edges) < 1 - Math.max(...edges), `${groups} groups`);
+  }
   strictEqual(graphGlyph("grouped-scatter", { bars: true }), "bars");
   strictEqual(graphGlyph("grouped-scatter", {}), "points");
 });
@@ -1190,4 +1269,51 @@ check("a graph from before 1.1.5 looks as it did then", () => {
   deepStrictEqual(was("survival", { pointSize: 7 }, ["pointSize", "pointOutline"]), [9, 1.5]);
   deepStrictEqual(was("qq-plot", { lineWidth: 3 }, ["fitWidth"]), [3]);
   deepStrictEqual(was("residuals", {}, ["fitWidth", "sigWidth"]), [1, 1.2]);
+});
+
+check("titles and drawn texts are written bold, italic or underlined, read safely, switched one by one", () => {
+  // Read: the styles Helix knows, in their order, any case; the rest left out.
+  const file = fileOf();
+  Object.assign(file.project.nodes.g1.graphOptions, {
+    titleStyle: ["Italic", "bold", "bold", "shadow"],
+    yTitleStyle: "bold", // not a list: none
+    xTitleStyle: [],
+    drawings: [{ kind: "text", x0: 1, y0: 2, text: "n = 6", textStyle: ["underline", 7] }],
+  });
+  const opened = read(JSON.stringify(file)).project.nodes.g1.graphOptions!;
+  deepStrictEqual(
+    [opened.titleStyle, opened.yTitleStyle, opened.xTitleStyle, opened.drawings![0].textStyle],
+    [["bold", "italic"], undefined, undefined, ["underline"]],
+  );
+  // Drawn: Plotly's font weight, style and line, on the graph's title and each axis title.
+  const options = {
+    ...DEFAULT_GRAPH_OPTIONS,
+    title: "Lesion",
+    xLabel: "Day",
+    yLabel: "Volume",
+    titleStyle: ["bold"],
+    xTitleStyle: ["italic", "underline"],
+  } as GraphOptions;
+  const { layout } = figureOf("individual", twoColumns, options);
+  const font = (k: string) => (layout[k] as { title: { font: Record<string, unknown> } }).title.font;
+  const title = (layout.title as { font: Record<string, unknown> }).font;
+  deepStrictEqual([title.weight, title.size], ["bold", options.fontSize + 3]);
+  deepStrictEqual(
+    [font("xaxis").style, font("xaxis").lineposition, font("xaxis").weight],
+    ["italic", "under", undefined],
+  );
+  strictEqual((layout.yaxis as { title: { font?: object } }).title.font, undefined);
+  // A drawing's words, as a text or a shape's label.
+  const [text, line] = [
+    opened.drawings![0],
+    { kind: "line", x0: 0, y0: 0, x1: 1, y1: 1, width: 1, dash: "solid", text: "a", textStyle: ["bold"] } as Drawing,
+  ];
+  const parts = drawingParts([text, line], { x: false, y: false }, 12) as {
+    shapes: { label: { font: Record<string, unknown> } }[];
+    annotations: { font: Record<string, unknown> }[];
+  };
+  deepStrictEqual([parts.annotations[0].font.lineposition, parts.shapes[0].label.font.weight], ["under", "bold"]);
+  // A style switched on joins the others in their order; the last switched off leaves none.
+  deepStrictEqual(toggledStyle(["underline"], "bold"), ["bold", "underline"]);
+  strictEqual(toggledStyle(["italic"], "italic"), undefined);
 });

@@ -1,6 +1,7 @@
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { useProjectStore, type ProjectNode } from "./use-project-store";
-import { parseProjectFile, serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
+import { parseProjectFile, serializeProjectFile, PROJECT_FILE_EXTENSION, type ProjectIssue } from "../lib/project-file";
 import * as native from "../native";
 import { DROP_IMAGES, isImage } from "../views/figures/images";
 import { loadRecents, MAX_RECENTS, saveRecents } from "./recents";
@@ -9,13 +10,28 @@ import { fileName, fileTitle } from "../lib/paths";
 
 const UNTITLED = "Untitled";
 
+// Unsaved changes are copied every minute (recovery.rs), and a copy just opened soon after:
+// that says Helix could open it.
+const COPY_EVERY = 60_000;
+const COPY_OPENED = 5_000;
+
+/** What the toolbar's warnings say of a recovery copy. */
+const notices: Record<NonNullable<native.Opening["notice"]>, (title: string) => ProjectIssue> = {
+  recovered: () => ({ message: "Recovered after Helix closed unexpectedly: not saved yet" }),
+  "file-changed": (title) => ({
+    message: `Recovered after Helix closed unexpectedly: “${title}” has changed or moved since, so saving asks where`,
+  }),
+  "set-aside": (title) => ({ message: `Unsaved changes to “${title}” couldn't be opened`, setAside: true }),
+};
+
 const isProjectFile = (path: string) => path.toLowerCase().endsWith(`.${PROJECT_FILE_EXTENSION}`);
 
 /**
  * The window's project, from opening to saving: what the shell gives it to open (a
  * file, the sample, a project still open when Helix last quit), files dropped on it,
  * Save / Save As, Open Recent, the title and unsaved-changes dot of the window, and the
- * Save / Don't Save / Cancel prompt when it closes. Each project has its own window:
+ * Save / Don't Save / Cancel prompt when it closes, and the copy of unsaved changes a crash
+ * would lose. Each project has its own window:
  * the shell decides where a project opens (native.openProjects).
  */
 export function useDocument() {
@@ -48,8 +64,23 @@ export function useDocument() {
   const title = filePath ? fileTitle(filePath) : untitled;
   const blank = !filePath && !isDirty && untitled === UNTITLED;
   // Told again when an opening fails, so the shell doesn't keep the file it expected here.
-  const report = () => native.setDocument(title, filePath, isDirty, blank);
+  const typing = React.useRef(false);
+  const report = () => {
+    typing.current = false;
+    native.setDocument(title, filePath, isDirty, blank);
+  };
   React.useEffect(() => report(), [title, filePath, isDirty, blank]);
+
+  // The project as last copied: one that hasn't changed since isn't written again.
+  const copied = React.useRef(-1);
+  const copy = () => {
+    const s = latest.current.get();
+    if (!s.isDirty || s.revision === copied.current) return;
+    copied.current = s.revision;
+    native
+      .writeCopy(serializeProjectFile(s, s.filePath, { path: s.filePath, title }))
+      .catch(() => (copied.current = -1)); // a full disk: tried again in a minute
+  };
 
   const save = async (saveAs = false): Promise<boolean> => {
     const { filePath } = latest.current;
@@ -62,6 +93,12 @@ export function useDocument() {
         PROJECT_FILE_EXTENSION,
       ));
     if (!target) return false;
+    // Two windows on one file would each save over the other.
+    if (target !== filePath && (await native.openElsewhere(target))) {
+      const detail = `“${fileName(target)}” is open in another window. Close it first, or save under another name.`;
+      await native.alert("Couldn't Save Project", detail, "error");
+      return false;
+    }
     // Read the project only now, after the dialog: edits made while it was open
     // must end up in the file. The revision lets markProjectSaved keep the dirty
     // flag if something changes during the write itself.
@@ -85,37 +122,46 @@ export function useDocument() {
 
   /** True when it's fine to discard the project (saved, or the user said so). */
   const confirmDiscard = async (): Promise<boolean> => {
+    // What is being typed (a cell, a title) is kept first, as a click away does.
+    flushSync(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
     if (!latest.current.isDirty) return true;
     const answer = await native.askToSave();
     return answer === "save" ? save() : answer === "discard";
   };
 
-  /** Opens a project file in this window; `untitled`, as a new document named after it. */
-  const load = async (path: string, untitled: boolean) => {
+  /** Opens in this window what the shell gives it. */
+  const load = async ({ from, path, title, notice }: native.Opening) => {
+    const notes = notice ? [notices[notice](title ?? UNTITLED)] : [];
+    if (!from)
+      return latest.current.loadProject({ ...latest.current.get(), filePath: null, edited: false, issues: notes });
+    const isCopy = notice === "recovered" || notice === "file-changed";
     let text: string;
     try {
-      text = await native.readText(path);
+      text = await native.readText(from);
     } catch {
+      if (isCopy) return location.reload(); // it is then set aside
       report();
       // Gone since it was opened last: it leaves Open Recent too.
-      setRecents((list) => list.filter((p) => p !== path));
-      return sayGone(path);
+      setRecents((list) => list.filter((p) => p !== from));
+      return sayGone(from);
     }
     try {
       const parsed = parseProjectFile(JSON.parse(text));
       if ("error" in parsed) {
+        if (isCopy) return location.reload();
         report();
         return native.alert("Couldn't Open Project", parsed.error, "error");
       }
       // A file changed as it was read (repaired, or from an older Helix) opens edited: saving
       // it keeps the project as it is now. The sample stays untitled, never to be saved.
       // What couldn't be read as it was is said by the toolbar's warnings (`Warnings`).
-      const edited = parsed.updated && !untitled;
-      const issues = parsed.issues.map((i) => i.message);
-      latest.current.loadProject({ ...parsed.project, filePath: untitled ? null : path, edited, issues });
-      if (untitled) setUntitled(fileTitle(path));
-      else addRecent(path);
+      const edited = isCopy || (parsed.updated && !!path);
+      latest.current.loadProject({ ...parsed.project, filePath: path, edited, issues: [...notes, ...parsed.issues] });
+      if (path) addRecent(path);
+      else setUntitled(title ?? fileTitle(from));
+      if (isCopy) setTimeout(() => handlers.current.copy(), COPY_OPENED);
     } catch {
+      if (isCopy) return location.reload();
       report();
       await native.alert("Couldn't Open Project", "This file is damaged or isn't a valid Helix project.", "error");
     }
@@ -134,13 +180,31 @@ export function useDocument() {
   };
 
   // Subscribed once; the handlers reach the current versions through this ref.
-  const handlers = React.useRef({ confirmDiscard, load, openPaths });
+  const handlers = React.useRef({ confirmDiscard, load, openPaths, copy });
   React.useEffect(() => {
-    handlers.current = { confirmDiscard, load, openPaths };
+    handlers.current = { confirmDiscard, load, openPaths, copy };
   });
+  React.useEffect(() => {
+    if (!isDirty) return;
+    const timer = setInterval(() => handlers.current.copy(), COPY_EVERY);
+    return () => clearInterval(timer);
+  }, [isDirty]);
+  // Something typed and not kept yet isn't a change, but quitting must ask this page.
+  React.useEffect(() => {
+    const tell = (now: boolean) => () => {
+      if (typing.current !== now) native.setTyping((typing.current = now));
+    };
+    const [on, off] = [tell(true), tell(false)];
+    window.addEventListener("input", on);
+    window.addEventListener("focusout", off);
+    return () => {
+      window.removeEventListener("input", on);
+      window.removeEventListener("focusout", off);
+    };
+  }, []);
   React.useEffect(() => native.onCloseRequested(() => handlers.current.confirmDiscard()), []);
   React.useEffect(() => native.onDrop((paths, at) => handlers.current.openPaths(paths, at)), []);
-  React.useEffect(() => native.onOpening(({ path, untitled }) => void handlers.current.load(path, untitled)), []);
+  React.useEffect(() => native.onOpening((opening) => void handlers.current.load(opening)), []);
 
   return { save, recents, forgetRecent, clearRecents };
 }

@@ -6,6 +6,7 @@
 // Layout: everything lives in one scroller. The column headers, the row numbers
 // and a frozen Title column are sticky, so macOS moves them together with the
 // cells, in the same frame.
+import { keepPlace, placeOf, useKeptScroll } from "../../store/places";
 import * as React from "react";
 import { clamp, DEFAULT_GRAPH_OPTIONS, SAME_AS_FILL, type TableData, type TableType } from "../../store/types";
 import { useProjectActions } from "../../store/use-project-store";
@@ -31,6 +32,7 @@ import {
   pasteNames,
   renameColumn,
   renameGroup,
+  renameSubColumn,
   rowLimit,
   setColumnWidth,
   toTSV,
@@ -96,7 +98,8 @@ const inRange = (g: Range, r: number, c: number) => r >= g.r0 && r <= g.r1 && c 
 type Editing =
   | { kind: "cell"; r: number; c: number; value: string; typed: boolean }
   | { kind: "column"; c: number; value: string }
-  | { kind: "group"; key: string; value: string };
+  | { kind: "group"; key: string; value: string }
+  | { kind: "sub"; c: number; value: string };
 
 /** Index of the column whose span holds `x` (xs = left edges, ascending). */
 function columnAt(xs: number[], x: number): number {
@@ -165,7 +168,11 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
   const inputRef = React.useRef<HTMLInputElement>(null);
   const frozen = Boolean(data.freezeTitle);
   const [view, setView] = React.useState({ top: 0, left: 0, width: 800, height: 600 });
-  const [sel, setSel] = React.useState<Selection>({ anchor: { r: 0, c: 1 }, focus: { r: 0, c: 1 } });
+  const [sel, setSel] = React.useState<Selection>(
+    () => placeOf<Selection>(id, "selection") ?? { anchor: { r: 0, c: 1 }, focus: { r: 0, c: 1 } },
+  );
+  React.useEffect(() => keepPlace(id, "selection", sel), [id, sel]);
+  useKeptScroll(id, scrollerRef);
   const [editing, setEditingState] = React.useState<Editing | null>(null);
   // Mirrors `editing` for finishEdit, which runs twice when saving also blurs the editor.
   const editingRef = React.useRef(editing);
@@ -261,10 +268,13 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     setEditing({ kind: "cell", r, c, value, typed });
     focusGrid();
   };
-  const startRename = (c: number) => {
+  /** Renames column `c`: a grouped table's group, or (`sub`) its sub-column in every group. */
+  const startRename = (c: number, sub = false) => {
     if (locked || c >= data.columns.length) return; // an empty column gets its name when data is written to it
     const name = data.columns[c];
-    if (grouped && c >= lead) setEditing({ kind: "group", key: seriesKeyOf(name), value: seriesKeyOf(name) });
+    if (grouped && c >= lead && sub) {
+      if (!data.summary) setEditing({ kind: "sub", c, value: headers[c] });
+    } else if (grouped && c >= lead) setEditing({ kind: "group", key: seriesKeyOf(name), value: seriesKeyOf(name) });
     else setEditing({ kind: "column", c, value: name });
   };
 
@@ -283,6 +293,10 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     }
     if (!cancel && ed.kind === "group")
       update(renameGroup(data, ed.key, value), "Rename Group", { renamed: { [ed.key]: value } });
+    if (!cancel && ed.kind === "sub") {
+      const done = renameSubColumn(data, (ed.c - lead) % data.replicates!, value);
+      update(done.data, "Rename Sub-column", { renamed: done.renamed });
+    }
     setEditing(null);
     focusGrid();
   };
@@ -628,7 +642,7 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
       )}
       style={box(c, grouped && c >= lead ? HEAD_H : 0, grouped && c < lead ? headH : HEAD_H)}
       onPointerDown={(e) => onColumnDown(e, c)}
-      onDoubleClick={() => startRename(c)}
+      onDoubleClick={() => startRename(c, true)}
       onContextMenu={(e) => showMenu(e, "column")}
     >
       <span className="truncate">{headers[c]}</span>
@@ -749,6 +763,7 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
               {editing?.kind === "column" &&
                 !inFrozen(editing.c) &&
                 headerEditor(editing.value, box(editing.c, 0, headH))}
+              {editing?.kind === "sub" && headerEditor(editing.value, box(editing.c, HEAD_H, HEAD_H))}
             </div>
           </div>
 

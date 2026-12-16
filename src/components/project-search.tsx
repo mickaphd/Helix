@@ -33,9 +33,8 @@ import { popupMenu } from "../native";
 import { separator } from "../menus";
 import { colorDot } from "../views/graphs/panel/style-menus";
 import { titleCase } from "../lib/format";
-import { TAG_COLORS, type TagColor } from "../store/types";
+import { TAG_COLORS, type NodeType, type TagColor } from "../store/types";
 import type { EditCommand } from "../app-menu";
-import type { NodeType } from "../store/types";
 import type { GraphGlyph } from "../views/graphs";
 
 const KIND_ICONS: Record<NodeType, Icon> = {
@@ -68,6 +67,12 @@ export function NodeIcon({ type, glyph }: { type: NodeType; glyph?: GraphGlyph }
   const Drawn = glyph ? GLYPH_ICONS[glyph] : KIND_ICONS[type];
   return <Drawn className={cn("size-4 shrink-0", COLOR[type])} />;
 }
+
+/** A heading of the sidebar's list, as the Finder's (Favorites, Locations), or the results'
+ *  count: the first right under the search field. */
+export const SectionTitle = ({ children }: { children: string }) => (
+  <div className="px-4 pt-3 pb-1 text-small-strong text-secondary select-none first:pt-0">{children}</div>
+);
 
 /** The search field, then the results while it holds text, else `children` (the items).
  *  `done`: the search is closed, the keyboard back to the items. */
@@ -145,6 +150,14 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
     return () => window.removeEventListener("helix:edit", onEdit);
   });
 
+  // The results start at their top; the items come back with the one picked in sight.
+  const list = React.useRef<HTMLDivElement>(null);
+  const searching = query.trim() !== "";
+  React.useEffect(() => {
+    if (searching) list.current?.scrollTo(0, 0);
+    else list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+  }, [searching]);
+
   return (
     <>
       <div className="shrink-0 px-2 pb-2">
@@ -156,6 +169,7 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
             aria-label="Search"
             placeholder="Search"
             value={query}
+            onInput={(e) => e.stopPropagation()} // nothing to keep on quitting (`setTyping`)
             onChange={(e) => {
               setQuery(e.target.value);
               setCurrent(-1);
@@ -189,8 +203,8 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
         </div>
       </div>
       {/* The field stays in sight: only what is under it scrolls. */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {query.trim() ? (
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto">
+        {searching ? (
           <Results
             tables={tables}
             figures={figures}
@@ -243,26 +257,28 @@ function Results({
   const byItem = new Map<string, number[]>();
   hits.forEach((hit, i) => byItem.set(hit.nodeId, [...(byItem.get(hit.nodeId) ?? []), i]));
 
-  const line = (key: string, depth: number, i: number | undefined, onClick: () => void, body: React.ReactNode) => (
+  // Each line starts `left` px from the edge: the icons where the tree has them, what is
+  // found under the names.
+  const line = (key: string, left: number, i: number | undefined, onClick: () => void, body: React.ReactNode) => (
     <button
       key={key}
       type="button"
       ref={i !== undefined && i === current ? currentRow : undefined}
       onClick={onClick}
-      style={{ paddingLeft: 4 + depth * 16 }}
+      style={{ paddingLeft: left }}
       className={cn(
-        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 text-left text-regular",
+        "flex h-6 w-full min-w-0 items-center gap-1.5 pr-4 text-left text-regular",
         i !== undefined && i === current ? "bg-accent text-white [&>svg]:text-white" : "hover:bg-control",
       )}
     >
       {body}
     </button>
   );
-  const item = (node: Item, depth: number) => {
+  const item = (node: Item, left: number) => {
     const found = byItem.get(node.id) ?? [];
     const named = found.find((i) => hits[i].where === "Name");
     return [
-      line(node.id, depth, named, () => (named === undefined ? open(node.id) : show(named)), [
+      line(node.id, left, named, () => (named === undefined ? open(node.id) : show(named)), [
         <NodeIcon key="icon" type={node.type} glyph={node.glyph} />,
         named === undefined ? (
           <span key="name" className="truncate text-secondary">
@@ -281,7 +297,7 @@ function Results({
       ...found
         .filter((i) => i !== named)
         .map((i) =>
-          line(`${i}`, depth + 1.4, i, () => show(i), [
+          line(`${i}`, left + 22, i, () => show(i), [
             <Marked key="text" text={hits[i].text} query={query} />,
             <span key="where" className={cn("ml-auto shrink-0 text-small", i !== current && "text-secondary")}>
               {hits[i].where}
@@ -292,20 +308,20 @@ function Results({
   };
 
   return (
-    <div className="px-2 pb-2">
-      <p className="px-1 pb-1 text-small text-secondary">
+    <div className="pb-2">
+      <SectionTitle>
         {!hits.length
           ? "No results"
           : hits.length >= MAX_HITS
             ? `${MAX_HITS} results or more`
             : `${hits.length} ${hits.length === 1 ? "result" : "results"}`}
-      </p>
+      </SectionTitle>
       {tables.flatMap((table) => {
         const children = table.children.filter((c) => byItem.has(c.id));
         if (!byItem.has(table.id) && !children.length) return [];
-        return [...item(table, 0), ...children.flatMap((c) => item(c, 1))];
+        return [...item(table, 24), ...children.flatMap((c) => item(c, 32))];
       })}
-      {figures.flatMap((figure) => (byItem.has(figure.id) ? item(figure, 0) : []))}
+      {figures.flatMap((figure) => (byItem.has(figure.id) ? item(figure, 24) : []))}
     </div>
   );
 }
@@ -320,7 +336,7 @@ function Marked({ text, query }: { text: string; query: string }) {
     <span className="truncate">
       {from > 0 && "…"}
       {line.slice(from, at)}
-      <strong className="text-small-strong">{line.slice(at, at + query.length)}</strong>
+      <strong className="text-strong">{line.slice(at, at + query.length)}</strong>
       {line.slice(at + query.length)}
     </span>
   );

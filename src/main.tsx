@@ -6,6 +6,7 @@ import { AppShell } from "./components/app-shell";
 import { connectR } from "./stats/webr";
 import { accentColor, evalR, isNative, onFocusChange, setSpinner } from "./native";
 import { checkForUpdatesDaily } from "./updates";
+import { catchContextMenus } from "./text-menu";
 import "./styles.css";
 
 // Highlights take the accent color chosen in System Settings, read again whenever
@@ -19,6 +20,9 @@ onFocusChange((focused) => focused && syncAccent());
 if (isNative) connectR(evalR);
 // A wheel left by a page reloaded while an analysis ran (the window keeps it) goes.
 if (isNative) setSpinner(null);
+
+// A right-click shows Helix's own menus, never WebKit's.
+if (isNative) catchContextMenus();
 
 // Whether a newer Helix is out, at most once a day.
 void checkForUpdatesDaily();

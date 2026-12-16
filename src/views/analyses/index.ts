@@ -50,7 +50,7 @@ export const ANALYSIS_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<Analysi
     "logistic-regression",
     "transform",
   ]),
-  grouped: optionsFor(["two-way-anova", "multiple-t-tests", "transform"]),
+  grouped: optionsFor(["two-way-anova", "multiple-t-tests", "outliers", "transform"]),
   multiple: optionsFor([
     "descriptive-statistics",
     "shapiro-wilk",

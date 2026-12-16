@@ -9,7 +9,7 @@ import { useDocument } from "../store/use-document";
 import { useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
 import { SearchProvider } from "../store/use-search";
-import { onFullscreenChange } from "../native";
+import { onFullscreenChange, setMinWidth } from "../native";
 import { UniversalModal } from "./universal-modal";
 import { TABLE_TYPE_OPTIONS } from "../views/tables";
 import { summaryOf, TableDetail, type Entry } from "../views/tables/table-detail";
@@ -28,9 +28,13 @@ const HIDDEN_SIDEBAR = {
 
 export function AppShell() {
   useAppMenu(useDocument());
-  const { sidebar } = useLayout();
+  const { sidebar, minWidth } = useLayout();
   const [fullscreen, setFullscreen] = React.useState(false);
   React.useEffect(() => onFullscreenChange(setFullscreen), []);
+  // A panel opened in a window too narrow for it widens the window.
+  React.useEffect(() => {
+    if (!fullscreen) setMinWidth(minWidth);
+  }, [fullscreen, minWidth]);
   const hidden = HIDDEN_SIDEBAR[fullscreen ? "fullscreen" : "window"];
   const { nodes, selector, closeSelector, createTable, createGraph } = useProjectStore();
   const startAnalysis = useStartAnalysis();

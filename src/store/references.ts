@@ -1,12 +1,12 @@
 // Analyses and graphs name the columns and groups they use: the data sets an analysis
 // runs on, a regression's X and Y, a multiple regression's variables, a scatter's variables, a
 // volcano's columns or groups, the comparisons drawn as stars, the
-// series styled by hand, and the points styled one by one (by column and row). When a
-// table edit renames a column or group, or moves rows, its analyses and graphs follow,
-// so they keep working on the same data.
+// series styled by hand, and the points styled one by one (by column and row); a computed
+// table, its control. When a table edit renames a column or group, or moves rows, they
+// follow, so they keep working on the same data.
 import type { AnalysisParams } from "../stats/types";
-import type { GraphOptions, ProjectNode } from "./types";
-import { pairKey, pairOf, parsePointKey, pointKeyOf, seriesKeyOf } from "../lib/columns";
+import type { GraphOptions, ProjectNode, TableData, Transform } from "./types";
+import { pairKey, pairOf, parsePointKey, pointKeyOf, rowLabels, seriesKeyOf } from "../lib/columns";
 
 /** What a table edit moved: the columns or groups it renamed (old → new), and where
  *  each row went (`rows(r)`; null when it was deleted). */
@@ -66,6 +66,46 @@ export function followTable(node: ProjectNode, { renamed = {}, rows }: TableMove
     return { ...node, graphOptions: options };
   }
   return node;
+}
+
+/** A grouped graph turned over (`axisHolds`), whose series are the rows of its table: their
+ *  styles following the rows from `before` to `after`, retitled, moved (`rows`) or deleted. */
+export function followRows(node: ProjectNode, before: TableData, after: TableData, rows?: TableMove["rows"]) {
+  const options = node.graphOptions;
+  if (options?.axisHolds !== "groups" || !options.series || before.rows === after.rows) return node;
+  const labels = (data: TableData) =>
+    rowLabels(
+      data.rows.length,
+      data.rows.map((r) => r[0]),
+    );
+  const now = labels(after);
+  const at = new Map(labels(before).map((label, r) => [label, rows ? rows(r) : r]));
+  const series = Object.fromEntries(
+    Object.entries(options.series).flatMap(([key, style]) => {
+      if (!at.has(key)) return [[key, style]];
+      const label = now[at.get(key) ?? -1];
+      return label === undefined ? [] : [[label, style]];
+    }),
+  );
+  return { ...node, graphOptions: { ...options, series } };
+}
+
+/** A graph whose reference lines come from the data sets of `table`, following those renamed
+ *  (the line's text too, when it is the data set's name). */
+export function followRefLines(node: ProjectNode, table: string, { renamed = {} }: TableMove): ProjectNode {
+  const { refLines } = node.graphOptions ?? {};
+  if (!refLines?.some((l) => l.from?.table === table && renamed[l.from.set])) return node;
+  const followed = refLines.map((l) => {
+    const set = l.from?.table === table ? renamed[l.from.set] : undefined;
+    return set ? { ...l, from: { table, set }, label: l.label === l.from!.set ? set : l.label } : l;
+  });
+  return { ...node, graphOptions: { ...node.graphOptions!, refLines: followed } };
+}
+
+/** A computed table's `transform`, the data set its percents are of (`control`) renamed with it. */
+export function followControl(transform: Transform, { renamed = {} }: TableMove = {}): Transform {
+  const control = renamed[transform.control ?? ""];
+  return control ? { ...transform, control } : transform;
 }
 
 /** Point styles under their new keys: a renamed column, or a grouped table's column

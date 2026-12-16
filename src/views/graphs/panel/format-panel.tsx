@@ -55,7 +55,7 @@ interface Props extends SectionContext {
   drawings: Omit<React.ComponentProps<typeof DrawingsSection>, "collapsed" | "onToggle">;
   canExport: boolean;
   onSave: (format: ExportFormat, dpi: Resolution) => void;
-  onCopy: (dpi: Resolution) => void;
+  onCopy: (dpi: Resolution) => Promise<boolean>;
   /** The table's series, in order: each shown one takes its place's color. */
   allSeries: string[];
 }
@@ -109,6 +109,9 @@ const AXES_OPTIONS: (keyof GraphOptions)[] = [
   "xStep",
   "xScale",
   "yScale",
+  "xNumbers",
+  "yNumbers",
+  "y2Numbers",
   "axisWidth",
   "refLines",
   "y2Sets",
@@ -144,7 +147,7 @@ export function FormatPanel(props: Props) {
   const titled: [string, "x" | "y" | "y2"][] = [
     ["X", keyOf("X")],
     ["Y", keyOf("Y")],
-    ...(module.rightAxis && options.y2Sets?.length ? [["Right Y", "y2"] as [string, "y2"]] : []),
+    ...(module.rightAxis?.(options) && options.y2Sets?.length ? [["Right Y", "y2"] as [string, "y2"]] : []),
   ];
   // A section folds or unfolds by its title; with ⌥, every section does the same.
   const fold = useFold(SECTIONS);
@@ -291,9 +294,27 @@ export function FormatPanel(props: Props) {
         title="Text"
         icon={<TextTIcon />}
         {...fold("Text")}
-        action={reset(["fontSize", "xTitleGap", "yTitleGap", "y2TitleGap", "legend", "note", "sigShifts"])}
+        action={reset([
+          "fontSize",
+          "xTitleGap",
+          "yTitleGap",
+          "y2TitleGap",
+          "titleStyle",
+          "xTitleStyle",
+          "yTitleStyle",
+          "y2TitleStyle",
+          "legend",
+          "note",
+          "sigShifts",
+        ])}
       >
-        <TextRow label="Title" value={options.title} onChange={(title) => set({ title })} />
+        <TextRow
+          label="Title"
+          value={options.title}
+          onChange={(title) => set({ title })}
+          style={options.titleStyle}
+          onStyle={(titleStyle) => set({ titleStyle })}
+        />
         {hasAxes && (
           <>
             {titled.map(([shown, k]) => (
@@ -302,6 +323,8 @@ export function FormatPanel(props: Props) {
                 label={`${shown} axis title`}
                 value={options.noTitles?.includes(k) ? "" : options[`${k}Label`] || (props.drawnTitles[k] ?? "")}
                 onChange={(label) => set(withTitle(options, k, label))}
+                style={options[`${k}TitleStyle`]}
+                onStyle={(style) => set({ [`${k}TitleStyle`]: style })}
               />
             ))}
             {titled.map(([shown, k]) => (

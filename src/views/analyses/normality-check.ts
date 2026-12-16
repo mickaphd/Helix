@@ -4,15 +4,30 @@
 // the test couldn't run.
 import { alert } from "../../native";
 import { runAnalysis } from "../../stats";
-import { isSignificant, pText } from "../../lib/format";
+import { residualsNormality } from "../../stats/report/checks";
+import { readTable, setColumns } from "../../lib/dataset";
+import { isSignificant, pText, reason } from "../../lib/format";
 import type { TableData } from "../../store/types";
+
+async function notRun(why: string) {
+  await alert("Couldn't Run the Shapiro-Wilk Test", why, "error");
+  return null;
+}
+
+async function verdict(gaussian: boolean, detail: string) {
+  await alert(
+    gaussian ? "Consistent with a Normal Distribution" : "Not Consistent with a Normal Distribution",
+    detail,
+    "info",
+  );
+  return gaussian;
+}
 
 /** `sets`: the data sets the test will run on (all by default). */
 export async function checkNormality(data: TableData, sets?: string[]): Promise<boolean | null> {
   const outcome = await runAnalysis("shapiro-wilk", data, sets && { sets });
   if ("error" in outcome) {
-    await alert("Couldn't Run the Shapiro-Wilk Test", outcome.error, "error");
-    return null;
+    return notRun(outcome.error);
   }
   const rows = outcome.normality ?? [];
   // A data set the test can't take (too few values, or all identical) is said, not judged.
@@ -21,15 +36,35 @@ export async function checkNormality(data: TableData, sets?: string[]): Promise<
     .map((r) => `${r.group}: ${r.p == null ? "not tested (too few or identical values)" : pText(r.p)}`)
     .join("\n");
   if (!tested.length) {
-    await alert("Couldn't Run the Shapiro-Wilk Test", summary, "error");
-    return null;
+    return notRun(summary);
   }
   // A departure is a significant P (under 0.05), as everywhere.
   const gaussian = tested.every((p) => !isSignificant(p));
-  await alert(
-    gaussian ? "Consistent with a Normal Distribution" : "Not Consistent with a Normal Distribution",
-    `Shapiro-Wilk test\n${summary}`,
-    "info",
+  return verdict(gaussian, `Shapiro-Wilk test\n${summary}`);
+}
+
+/** A two-way ANOVA's normality, on its residuals (each value less its cell's mean), as its
+ *  Checks will test them: whether they are consistent with a normal distribution, or null if
+ *  they can't be tested. `sets`: its groups (all by default). */
+export async function checkResiduals(data: TableData, sets?: string[]): Promise<boolean | null> {
+  const table = readTable(data);
+  let p: number | null;
+  try {
+    p = await residualsNormality(sets ? setColumns(table, sets) : table.numeric);
+  } catch (err) {
+    // R failing, or not starting.
+    return notRun(reason(err));
+  }
+  if (p == null) {
+    return notRun("The residuals need 3 values or more that vary.");
+  }
+  const gaussian = !isSignificant(p);
+  return verdict(
+    gaussian,
+    `Shapiro-Wilk test on the residuals (each value less its cell's mean): ${pText(p)}.\n` +
+      (gaussian
+        ? "The ordinary two-way ANOVA is chosen."
+        : "The Scheirer-Ray-Hare test, which doesn't assume it, is chosen. Counts and concentrations " +
+          "often become normal on a log scale: Transform or Normalize ▸ log10, then the ordinary ANOVA on that table."),
   );
-  return gaussian;
 }

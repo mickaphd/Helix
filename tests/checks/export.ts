@@ -4,9 +4,10 @@ import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { GRAPH_LIMITS } from "../../src/store/types";
 
 import { largestAt, SOFTWARE, stamped, svgStamped } from "../../src/lib/image-stamp";
-import { crc32, inflateSync } from "node:zlib";
+import { crc32, inflateRawSync, inflateSync } from "node:zlib";
 import { encodeTiff } from "../../src/lib/tiff";
-import { check } from "./shared";
+import { csvOf, sheetNames, tableLines, xlsxOf } from "../../src/lib/table-file";
+import { check, grouped, twoColumns } from "./shared";
 
 check("an exported image stays within what a Mac can draw", () => {
   const biggest = { width: GRAPH_LIMITS.width.max, height: GRAPH_LIMITS.height.max };
@@ -170,4 +171,75 @@ check("a TIFF holds the pixels as drawn, its resolution, and its alpha only when
   const clear = readTiff(new Uint8Array(await (await encodeTiff(pixels(0), 3, 2, 600)).arrayBuffer()));
   deepStrictEqual([clear.samples, clear.dpi, clear.tags.get(338)], [4, 600, 2]);
   deepStrictEqual([...clear.raw], [...pixels(0)]);
+});
+
+check("a table exports as CSV: its names on one line, excluded values blank unless asked", () => {
+  const data = {
+    columns: ["Title", 'Dose, "high"', "B", "C"],
+    rows: [
+      ["day 1", "1.5", "2", ""],
+      [null, " 3 ", "two\nlines", null],
+      ["", "", "", ""],
+    ],
+    excluded: ["0,2"],
+  };
+  strictEqual(csvOf(data, false), 'Title,"Dose, ""high""",B\r\nday 1,1.5,\r\n,3,"two\nlines"\r\n');
+  strictEqual(csvOf(data, true).split("\r\n")[1], "day 1,1.5,2");
+  // No row titles: no column for them.
+  strictEqual(csvOf(twoColumns, false), "A,B\r\n1,2\r\n3,4\r\n");
+  // A grouped table says each sub-column's group, and keeps them all.
+  deepStrictEqual(
+    tableLines(grouped(), false).map((line) => line.map((c) => c.text)),
+    [
+      ["Title", "A: Y1", "A: Y2", "A: Y3", "Treated: Y1", "Treated: Y2", "Treated: Y3"],
+      ["r1", "a1", "a2", "a3", "", "b2", "b3"],
+    ],
+  );
+});
+
+check("tables export as an Excel workbook: a sheet each, numbers as numbers", async () => {
+  deepStrictEqual(sheetNames(["A/B", "a-b", "x".repeat(40), "x".repeat(35), "'History'", " "]), [
+    "A-B",
+    "a-b (2)",
+    "x".repeat(31),
+    "x".repeat(27) + " (2)",
+    "History (2)",
+    "Table",
+  ]);
+  const data = {
+    columns: ["Title", "A & <B>"],
+    rows: [
+      ["007", "1e3"],
+      ["2", "n\u0001/a"],
+    ],
+    excluded: ["0,1"],
+  };
+  const bytes = Buffer.from(
+    await xlsxOf(
+      [
+        { name: "One", data },
+        { name: "Two", data: twoColumns },
+      ],
+      true,
+    ),
+  );
+  // Read back from the archive's directory: each file whole, its checksum right.
+  const files: Record<string, string> = {};
+  const end = bytes.length - 22;
+  strictEqual(bytes.readUInt32LE(end), 0x06054b50);
+  for (let at = bytes.readUInt32LE(end + 16), n = 0; n < bytes.readUInt16LE(end + 10); n++) {
+    const [sum, packed, size] = [16, 20, 24].map((o) => bytes.readUInt32LE(at + o));
+    const named = bytes.readUInt16LE(at + 28);
+    const from = bytes.readUInt32LE(at + 42) + 30 + named;
+    const raw = inflateRawSync(bytes.subarray(from, from + packed));
+    ok(raw.length === size && crc32(raw) === sum);
+    files[bytes.toString("utf8", at + 46, at + 46 + named)] = raw.toString();
+    at += 46 + named;
+  }
+  strictEqual(Object.keys(files).length, 7);
+  ok(files["xl/workbook.xml"].includes('name="One"') && files["xl/workbook.xml"].includes('name="Two"'));
+  const sheet = files["xl/worksheets/sheet1.xml"];
+  ok(sheet.includes("A &amp; &lt;B&gt;"));
+  ok(sheet.includes('<c r="B2" s="2"><v>1000</v></c>'), "an excluded value, a number in its own style");
+  ok(sheet.includes(">007<") && sheet.includes('<c r="A3" s="0"><v>2</v></c>') && sheet.includes(">n/a<"));
 });

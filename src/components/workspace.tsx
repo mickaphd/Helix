@@ -9,6 +9,7 @@ import { GraphView } from "../views/graphs/graph-view";
 import { FigureView } from "../views/figures/figure-view";
 import { GRAPHS } from "../views/graphs";
 import { ANALYSES } from "../stats";
+import { reason } from "../lib/format";
 
 const NEWER = "It was made with a newer version of Helix.";
 
@@ -52,7 +53,7 @@ export function Workspace() {
 class Shown extends React.Component<{ children: React.ReactNode }, { error: string | null }> {
   state: { error: string | null } = { error: null };
   static getDerivedStateFromError(error: unknown) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: reason(error) };
   }
   render() {
     return this.state.error ? (

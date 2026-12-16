@@ -1,10 +1,10 @@
 // The rows of a grouped table, as its graphs draw them: their labels or values, each
 // group's center and error at each row, and where each group stands.
 import type { GraphOptions } from "../../../store/types";
-import { valuesAt, type Column, type DataSet } from "../../../lib/dataset";
+import { groupsOf, valuesAt, type Column, type DataSet } from "../../../lib/dataset";
 import { parseCell } from "../../../lib/numeric";
 import { centerOf, errorOf, jitter, sideBySide, spreadError } from "./traces";
-import { pointKeyOf } from "../../../lib/columns";
+import { pointKeyOf, rowLabels } from "../../../lib/columns";
 
 // A grouped table stores `groups × replicates` sub-columns ("A:Y1", "A:Y2", "B:Y1", …);
 // rows are the X categories and each group is a legend series (see `groupsOf`).
@@ -13,16 +13,43 @@ import { pointKeyOf } from "../../../lib/columns";
  *  in any column, so the axis stops at the real data. */
 export const rowCountOf = (columns: Column[]) => Math.max(0, ...columns.map((c) => (c.rows.at(-1) ?? -1) + 1));
 
-/** The rows' labels on the category axis: each row's title, as in Prism, or its
- *  number when it has none. A repeated title stays a separate category. */
-export function rowLabels(rows: number, titles: (string | null)[] = []): string[] {
-  const seen = new Map<string, number>();
-  return Array.from({ length: rows }, (_, i) => {
-    const label = titles[i]?.trim() || String(i + 1);
-    const repeat = seen.get(label) ?? 0;
-    seen.set(label, repeat + 1);
-    return label + "​".repeat(repeat); // an invisible mark keeps repeats apart
-  });
+/** A grouped graph's columns and row titles as it draws them: as they are, or turned over
+ *  (`axisHolds` "groups": the groups along the axis, each row a series named by its label,
+ *  its replicates its columns). `cellOf` gives back a drawn group and row's own cell, and
+ *  each value keeps its own point key (`keys`), so styles and stars follow it. */
+export function arranged(columns: Column[], options: GraphOptions, titles: (string | null)[] = []) {
+  if (options.axisHolds !== "groups")
+    return { columns, titles, cellOf: (group: string, row: number) => ({ group, row }) };
+  const groups = groupsOf(columns);
+  const labels = rowLabels(rowCountOf(columns), titles);
+  const rows = labels.flatMap((_, r) => (groups.some((g) => g.columns.some((c) => c.byRow[r] != null)) ? [r] : []));
+  const width = Math.max(0, ...groups.map((g) => g.columns.length));
+  const turned = rows.flatMap((r) =>
+    Array.from({ length: width }, (_, j): Column => {
+      const own = groups.map((g) => g.columns[j]);
+      const byRow = own.map((c) => c?.byRow[r] ?? null);
+      const held = byRow.flatMap((v, g) => (v == null ? [] : [g]));
+      const spread = own[0]?.spread;
+      return {
+        name: `${labels[r]}:${j + 1}`,
+        set: labels[r],
+        cells: own.map((c) => c?.cells[r] ?? null),
+        byRow,
+        values: held.map((g) => byRow[g]!),
+        rows: held,
+        keys: own.map((c) => (c ? pointKeyOf(c.name, r) : "")),
+        ...(spread
+          ? { spread: { sd: own.map((c) => c?.spread?.sd[r] ?? null), n: own.map((c) => c?.spread?.n[r] ?? null) } }
+          : {}),
+      };
+    }),
+  );
+  const at = new Map(rows.map((r) => [labels[r], r]));
+  return {
+    columns: turned,
+    titles: groups.map((g) => g.name),
+    cellOf: (label: string, g: number) => ({ group: groups[g]?.name ?? "", row: at.get(label) ?? -1 }),
+  };
 }
 
 /** Where each row stands on a numeric X axis: its title's number, when every row holding
@@ -78,9 +105,13 @@ export function centerColumn({ name, columns }: DataSet, center: GraphOptions["c
   };
 }
 
-/** Horizontal offset of group `g` within a row's slot, so interleaved scatter
- *  points fan out per group across [-0.28, 0.28] (bars use Plotly's own barmode). */
-export const groupOffset = (g: number, total: number) => (total <= 1 ? 0 : -0.28 + (0.56 * g) / (total - 1));
+/** A group's share of its row's place: 80 % of it shared equally, as Plotly's interleaved
+ *  bars are (`bargap` 0.2), so the rows stay apart whatever their number of groups. */
+export const groupPlace = (total: number) => ROW_PLACE / Math.max(1, total);
+const ROW_PLACE = 0.8;
+
+/** Horizontal offset of group `g` within its row: the middle of its share. */
+export const groupOffset = (g: number, total: number) => -ROW_PLACE / 2 + groupPlace(total) * (g + 0.5);
 
 export interface SeparatedAxis {
   posOf: (group: number, row: number) => number;
@@ -132,7 +163,7 @@ export function groupPoints(set: DataSet, gi: number, rows: number, place: (r: n
       at.push(place(r));
       x.push(place(r) + across[i]);
       y.push(v);
-      keys.push(pointKeyOf(c.name, r));
+      keys.push(c.keys?.[r] ?? pointKeyOf(c.name, r));
     });
   }
   return { at, x, y, keys };

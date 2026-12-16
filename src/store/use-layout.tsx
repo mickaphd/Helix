@@ -8,9 +8,15 @@ import { readStored, texts, writeStored } from "../lib/stored";
 
 type Width = Limits & { initial: number };
 export const SIDEBAR_WIDTH: Width = { min: 180, max: 400, initial: 224 };
-export const INSPECTOR_WIDTH: Width = { min: 220, max: 480, initial: 256 };
-// The least room left between the panels for the table, analysis or graph.
-const MIN_CONTENT = 360;
+// At its narrowest, every setting's name still fits on one line.
+export const INSPECTOR_WIDTH: Width = { min: 256, max: 480, initial: 256 };
+// The least room left between the panels for the table, analysis or graph; more with a panel
+// hidden, its buttons (and the traffic lights, for the sidebar) being in the toolbar then.
+const minContent = (sidebar: boolean, inspector: boolean) => 360 + (sidebar ? 0 : 116) + (inspector ? 0 : 76);
+
+/** The narrowest the window goes, as its panels are shown. */
+export const minWindowWidth = (sidebar: boolean, inspector: boolean) =>
+  minContent(sidebar, inspector) + (sidebar ? SIDEBAR_WIDTH.min : 0) + (inspector ? INSPECTOR_WIDTH.min : 0);
 
 interface Layout {
   sidebar: boolean;
@@ -51,26 +57,39 @@ function read(kept: unknown): Layout | undefined {
   };
 }
 
-// The sections open in a graph's Format panel and a figure's Inspector, kept for every one
-// and launch (Statistics, Page and Graphs at first).
-const OPEN_KEY = "helix.graph.openSections";
-const readOpen = (): ReadonlySet<string> => new Set(readStored(OPEN_KEY, texts) ?? ["Statistics", "Page", "Graphs"]);
+/** A table's sections saying how it is laid out, one per table. */
+export const STRUCTURE = ["Groups", "Data sets", "Replicates"];
+
+// The Inspector's sections open, kept for every graph, figure and table and every launch:
+// Statistics, Page, Graphs and the tables' at first (those known before a table's folded, 1.1.6).
+const OPEN_KEY = "helix.openSections";
+const GRAPHS_KEY = "helix.graph.openSections";
+const readOpen = (): ReadonlySet<string> =>
+  new Set(
+    readStored(OPEN_KEY, texts) ?? [
+      ...(readStored(GRAPHS_KEY, texts) ?? ["Statistics", "Page", "Graphs"]),
+      ...STRUCTURE,
+      "Export",
+    ],
+  );
 
 /** The layout, with the panels' widths as shown (see `fitWidths`). */
 type LayoutValue = Layout & {
-  /** The Format panel's sections open (this Mac's), and the sidebar's tables folded (this
+  /** The Inspector's sections open (this Mac's), and the sidebar's tables folded (this
    *  window's): each one by its triangle, all at once by ⌥ or the View menu. */
   openSections: ReadonlySet<string>;
   setOpenSections: (open: ReadonlySet<string>) => void;
   foldedTables: ReadonlySet<string>;
   setFoldedTables: (folded: ReadonlySet<string>) => void;
   setLayout: (patch: Partial<Layout>) => void;
-  /** Whether the view shown has a right panel (every item), and settings in it (a graph, a
-   *  grouped or XY table), as it says while shown (`WithInspector`). */
+  /** Whether the view shown has a right panel (every item), and settings in it (not an
+   *  analysis), as it says while shown (`WithInspector`). */
   inspectorHere: boolean;
   setInspectorHere: (here: boolean) => void;
   settingsHere: boolean;
   setSettingsHere: (here: boolean) => void;
+  /** The narrowest the window goes now (`minWindowWidth`). */
+  minWidth: number;
 };
 
 const LayoutContext = React.createContext<LayoutValue | null>(null);
@@ -84,7 +103,8 @@ export function fitWidths(
   here: boolean,
 ) {
   inspector &&= here;
-  let over = (sidebar ? sidebarWidth : 0) + (inspector ? inspectorWidth : 0) + MIN_CONTENT - windowWidth;
+  let over =
+    (sidebar ? sidebarWidth : 0) + (inspector ? inspectorWidth : 0) + minContent(sidebar, inspector) - windowWidth;
   const shrink = (width: number, { min }: Limits) => {
     const cut = Math.max(0, Math.min(over, width - min));
     over -= cut;
@@ -118,6 +138,7 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
   // The right panel takes room where it shows: Settings chosen, a view without any shows none.
   const panelShown = inspectorHere && (layout.panel === "notes" || settingsHere);
   const { sidebarWidth, inspectorWidth } = fitWidths(layout, windowWidth, panelShown);
+  const minWidth = minWindowWidth(layout.sidebar, layout.inspector && panelShown);
   const value = React.useMemo(
     () => ({
       ...layout,
@@ -128,6 +149,7 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
       setInspectorHere,
       settingsHere,
       setSettingsHere,
+      minWidth,
       openSections,
       setOpenSections,
       foldedTables,
@@ -140,6 +162,7 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
       setLayout,
       inspectorHere,
       settingsHere,
+      minWidth,
       openSections,
       setOpenSections,
       foldedTables,

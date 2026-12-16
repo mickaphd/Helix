@@ -123,6 +123,10 @@
 .js-plotly-plot .drag {
   cursor: default !important;
 }
+/* A drawing tool in hand draws over a pie's slices too, which else keep the mouse. */
+[data-drawing] .js-plotly-plot .pielayer * {
+  pointer-events: none !important;
+}
 /* Plotly's thick corner marks while a selection is still small: its dashed rectangle says
  * it alone. */
 .js-plotly-plot .zoombox-corners {
@@ -141,6 +145,16 @@
 }
 .js-plotly-plot :is(.g-ytitle, .g-y2title) text {
   cursor: ew-resize !important;
+}
+
+/* A handle being dragged keeps its arrow wherever the pointer strays (ui/pointer.ts). The
+ * attribute is said three times to win over every cursor above. */
+:root[data-dragging][data-dragging][data-dragging] * {
+  cursor: var(--drag-cursor) !important;
+}
+/* And a point it goes over doesn't show its values. */
+:root[data-dragging] .js-plotly-plot * {
+  pointer-events: none !important;
 }
 
 /* A transparent graph's sheet: the usual gray and white checks. */

@@ -1,6 +1,9 @@
 // How numbers and P values are written everywhere (results, graph notes, brackets), and
 // names in menus and pickers.
 
+/** What an error says. */
+export const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
 /** A number as Helix shows it: 4 significant figures, "—" when missing; under 0.0001, always
  *  in e notation ("1.559e-7"), as one note may hold 0.0003551 and 0.0000001559. */
 export function num(value: number | null | undefined): string {

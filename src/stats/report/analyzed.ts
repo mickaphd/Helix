@@ -3,6 +3,7 @@
 // out. Read from the result and the params, the same for every analysis.
 import type { Dataset } from "../../lib/dataset";
 import { andList } from "../../lib/format";
+import { dataRows } from "../grouped/base";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed } from "../types";
 
 /** The analyses of a table with an X (its first data column): X is never one of its data sets. */
@@ -70,14 +71,24 @@ export function analyzedOf(
       return make(described);
     case "shapiro-wilk":
       return make((result.normality ?? []).map((r) => ({ name: r.group })));
-    case "outliers":
-      return make((result.outlierGroups ?? []).map((g) => ({ name: g.group, n: g.points })));
+    case "outliers": {
+      // A grouped table's: its groups, each searched cell by cell (a group at a row).
+      const searched = result.outlierGroups ?? [];
+      if (searched.some((g) => g.set !== undefined)) {
+        const sets = all
+          .filter((name) => searched.some((g) => g.set === name))
+          .map((name) => ({ name, n: searched.reduce((n, g) => n + (g.set === name ? g.points : 0), 0) }));
+        return make(sets, "list", "each cell (a group at a row) searched on its own");
+      }
+      return make(searched.map((g) => ({ name: g.group, n: g.points })));
+    }
     case "two-way-anova": {
-      const rows = table.titles.filter((_, r) =>
-        // A table of summaries' data set is one column, named for it.
-        table.columns.some((c) => described.some((g) => g.name === (c.set ?? c.name)) && c.byRow[r] != null),
-      ).length;
-      return make(described, "list", `${rows} rows`);
+      // A table of summaries' data set is one column, named for it.
+      const columns = table.columns.filter((c) => described.some((g) => g.name === (c.set ?? c.name)));
+      const rows = dataRows(columns, table.titles);
+      // Its rows named by their factor, when the table names it.
+      const named = table.factors?.rows;
+      return make(described, "list", named ? `${named}: ${rows.join(", ")}` : `${rows.length} rows`);
     }
     case "multiple-t-tests":
       return make(described, "vs", `${stat("Rows compared") ?? 0} rows, each compared`);

@@ -156,5 +156,27 @@ export async function prismDisagreements(): Promise<string[]> {
             .join(", ");
     if (found !== prismOutliers[q]) out.push(`ROUT at Q = ${q}%: ${found}; Prism: ${prismOutliers[q]}`);
   }
+  // The same values as a grouped table's cells (one group, a column's values on each row, as
+  // its replicates): each cell searched on its own finds them too, each named by its place.
+  const width = Math.max(...Object.values(prismColumns).map((c) => c.length));
+  const cells = table(
+    ["Title", ...Array.from({ length: width }, (_, i) => `G:Y${i + 1}`)],
+    Object.entries(prismColumns).map(([name, c]) => [
+      name,
+      ...Array.from({ length: width }, (_, i) => String(c[i] ?? "")),
+    ]),
+    { groups: 1, replicates: width },
+  );
+  for (const q of [1, 5]) {
+    const r = await runAnalysis("outliers", cells, { q });
+    const found =
+      "error" in r
+        ? r.error
+        : (r.notes ?? "")
+            .match(/G \([A-J]\), Y\d+ \(value [\d.]+\)/g)
+            ?.map((f) => f.replace(/G \(([A-J])\), Y\d+ \(value ([\d.]+)\)/, "$1 $2"))
+            .join(", ");
+    if (found !== prismOutliers[q]) out.push(`ROUT on cells at Q = ${q}%: ${found}; Prism: ${prismOutliers[q]}`);
+  }
   return out;
 }

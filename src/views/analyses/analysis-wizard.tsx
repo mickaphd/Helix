@@ -8,7 +8,7 @@ import { Dialog } from "../../ui/dialog";
 import { readTable } from "../../lib/dataset";
 import type { TableData, TableType } from "../../store/types";
 import { useProjectActions, useProjectStore } from "../../store/use-project-store";
-import { checkNormality } from "./normality-check";
+import { checkNormality, checkResiduals } from "./normality-check";
 import { useAnalysisLauncher } from "./use-analysis-launcher";
 import { analysisLabel } from ".";
 import {
@@ -119,10 +119,11 @@ function Steps({
     let answer = value!;
     if (answer === NOT_SURE.value) {
       setChecking(true);
-      const gaussian = await checkNormality(data, chosenSets(answers));
+      const check = q.kind === "choice" && typeof q.normality === "object" ? q.normality : undefined;
+      const gaussian = await (check ? checkResiduals : checkNormality)(data, chosenSets(answers));
       setChecking(false);
       if (gaussian == null) return;
-      answer = gaussian ? "yes" : "no";
+      answer = gaussian ? (check?.yes ?? "yes") : (check?.no ?? "no");
     }
     const a = { ...answers, [q.id]: answer };
     if (asked(a).length > step + 1) go(step + 1, a);

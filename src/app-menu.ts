@@ -16,6 +16,7 @@ import { analysisOptions } from "./views/analyses";
 import { graphOptions } from "./views/graphs";
 import { useStartAnalysis } from "./views/analyses/use-analysis-launcher";
 import { SECTIONS } from "./views/graphs/panel/format-panel";
+import { specialCharacters } from "./text-menu";
 
 const THEME_KEY = "helix.theme";
 
@@ -45,57 +46,20 @@ function edit(command: EditCommand) {
   }
 }
 
-// Edit ▸ Special Characters: superscripts and subscripts are Unicode's own characters
-// (mm³, CO₂), so they read the same everywhere (grid, menus, graphs, files); a character
-// without one stays as it is.
-const SUPERSCRIPTS = pairs(
-  "0123456789+-−=()abcdefghijklmnoprstuvwxyzABDEGHIJKLMNOPRTUVW",
-  "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂ",
-);
-const SUBSCRIPTS = pairs("0123456789+-−=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ");
-function pairs(from: string, to: string): Record<string, string> {
-  const into = [...to];
-  return Object.fromEntries([...from].map((c, i) => [c, into[i]]));
-}
-// The Greek letters science writes most, then its symbols (µ, the micro sign units take),
-// each with its name.
-// prettier-ignore
-const GREEK = [
-  ["α", "Alpha"], ["β", "Beta"], ["γ", "Gamma"], ["δ", "Delta"], ["ε", "Epsilon"], ["η", "Eta"],
-  ["θ", "Theta"], ["κ", "Kappa"], ["λ", "Lambda"], ["π", "Pi"], ["ρ", "Rho"], ["σ", "Sigma"],
-  ["τ", "Tau"], ["φ", "Phi"], ["χ", "Chi"], ["ψ", "Psi"], ["ω", "Omega"],
-  null, ["Δ", "Capital Delta"], ["Σ", "Capital Sigma"], ["Ω", "Capital Omega"],
-] as const;
-// prettier-ignore
-const SYMBOLS = [
-  ["µ", "Micro"], ["±", "Plus or Minus"], ["×", "Times"], ["°", "Degree"],
-  ["≤", "Less Than or Equal To"], ["≥", "Greater Than or Equal To"],
-] as const;
-
-/** The text field typed in (a grid cell too: its idle field starts typing), if any. */
-const textField = () => {
-  const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
-};
-/** Types `text` in the text field, as the keyboard would (its Undo, its edit). */
-const insert = (text: string) => textField() && document.execCommand("insertText", false, text);
-/** A menu line typing character `c`, named. */
-const character = ([c, name]: readonly [string, string]) => ({ text: `${c}\t${name}`, action: () => insert(c) });
-/** The selected characters as superscripts or subscripts, selected still. */
-function retype(map: Record<string, string>) {
-  const field = textField();
-  const [from, to] = [field?.selectionStart ?? 0, field?.selectionEnd ?? 0];
-  if (!field || from === to) return;
-  const text = [...field.value.slice(from, to)].map((c) => map[c] ?? c).join("");
-  document.execCommand("insertText", false, text);
-  field.setSelectionRange(from, from + text.length);
-}
-
 export function useAppMenu(doc: DocumentActions) {
   const store = useProjectStore();
   const startAnalysis = useStartAnalysis();
-  const { sidebar, inspector, panel, inspectorHere, settingsHere, setLayout, setOpenSections, setFoldedTables } =
-    useLayout();
+  const {
+    sidebar,
+    inspector,
+    panel,
+    inspectorHere,
+    settingsHere,
+    setLayout,
+    openSections,
+    setOpenSections,
+    setFoldedTables,
+  } = useLayout();
   // What the right panel shows, if shown: the note, or the settings (none shown where there
   // are none: a note opens only when asked for).
   const shown = !inspector ? null : panel === "notes" ? "notes" : settingsHere ? "settings" : null;
@@ -250,16 +214,7 @@ export function useAppMenu(doc: DocumentActions) {
           sep,
           { text: "Exclude / Include", accelerator: "CmdOrCtrl+E", enabled: hasTable, action: () => edit("exclude") },
           sep,
-          {
-            text: "Special Characters",
-            items: [
-              { text: "Superscript", accelerator: "Ctrl+CmdOrCtrl+=", action: () => retype(SUPERSCRIPTS) },
-              { text: "Subscript", accelerator: "Ctrl+CmdOrCtrl+-", action: () => retype(SUBSCRIPTS) },
-              sep,
-              { text: "Greek Letters", items: GREEK.map((c) => (c ? character(c) : sep)) },
-              { text: "Symbols", items: SYMBOLS.map(character) },
-            ],
-          },
+          specialCharacters(true),
           sep,
           { text: "Find…", accelerator: "CmdOrCtrl+F", action: () => edit("find") },
           { text: "Find Next", accelerator: "CmdOrCtrl+G", action: () => edit("find-next") },
@@ -365,8 +320,16 @@ export function useAppMenu(doc: DocumentActions) {
                 ),
               ),
           },
-          { text: "Expand All Sections", enabled: formatShown, action: () => setOpenSections(new Set(SECTIONS)) },
-          { text: "Collapse All Sections", enabled: formatShown, action: () => setOpenSections(new Set()) },
+          {
+            text: "Expand All Sections",
+            enabled: formatShown,
+            action: () => setOpenSections(new Set([...openSections, ...SECTIONS])),
+          },
+          {
+            text: "Collapse All Sections",
+            enabled: formatShown,
+            action: () => setOpenSections(new Set([...openSections].filter((s) => !SECTIONS.includes(s)))),
+          },
           sep,
           {
             text: "Appearance",
@@ -395,5 +358,6 @@ export function useAppMenu(doc: DocumentActions) {
     typing,
     undoName,
     redoName,
+    openSections,
   ]);
 }

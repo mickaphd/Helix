@@ -9,10 +9,10 @@ import type { Column } from "../../../lib/dataset";
 import { addToLayout, GRAPHS, type GraphFigure } from "..";
 import { isSignificant, pStars, pText } from "../../../lib/format";
 import { centers, errors } from "../plot/traces";
-import { groupOffset, perRowStats, rowCountOf, rowLabels, separatedPositions } from "../plot/rows";
+import { arranged, groupOffset, perRowStats, rowCountOf, separatedPositions } from "../plot/rows";
 import { INK } from "../plot/paint";
 import { groupsOf, valuesAt } from "../../../lib/dataset";
-import { pairKey } from "../../../lib/columns";
+import { pairKey, rowLabels } from "../../../lib/columns";
 import { headline } from "../../analyses/analysis-results-view";
 
 /** The data sets an analysis ran on: those it chose, else every one of the table's
@@ -353,13 +353,15 @@ const GROUPED_BARS = new Set<GraphType>(["grouped-bars", "grouped-hbars"]);
 
 /** A grouped graph's spots: each group at each row, at its place on the axis (bars side by
  *  side in a row's slot, Plotly's 0.2 gap between rows; points and boxes at their offsets;
- *  "Separated", each group's own block), topped by its highest value or error bar. */
+ *  "Separated", each group's own block), topped by its highest value or error bar. Turned
+ *  over (`axisHolds`), each keeps its own cell's key. */
 function groupedSpots(
-  columns: Column[],
+  table: Column[],
   graphType: GraphType,
   options: GraphOptions,
-  titles?: (string | null)[],
+  tableTitles?: (string | null)[],
 ): Spot[] {
+  const { columns, titles, cellOf } = arranged(table, options, tableTitles);
   const groups = groupsOf(columns);
   const rows = rowCountOf(columns);
   const n = groups.length;
@@ -377,7 +379,8 @@ function groupedSpots(
       const bar = center[r] == null ? -Infinity : center[r]! + (error?.[r] ?? 0);
       // Bars clear their error bar; their points too, when shown.
       const top = GROUPED_BARS.has(graphType) && !options.showPoints ? bar : Math.max(bar, ...values);
-      return { key: spotKey(group.name, r), x: xOf(g, r), top, mid: center[r] ?? 0 };
+      const cell = cellOf(group.name, r);
+      return { key: spotKey(cell.group, cell.row), x: xOf(g, r), top, mid: center[r] ?? 0 };
     }).filter((s) => Number.isFinite(s.top));
   });
 }

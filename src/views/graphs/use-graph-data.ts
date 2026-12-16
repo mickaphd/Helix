@@ -5,10 +5,11 @@ import * as React from "react";
 import { hasXColumn, type GraphOptions, type GraphType, type ProjectNode } from "../../store/types";
 import { groupsOf, isGrouped, readTable, xyProblem, type Column } from "../../lib/dataset";
 import { seriesKeyOf } from "../../lib/columns";
+import { minOf } from "../../lib/summary";
 import { computeGroupedDEG } from "../../lib/deg";
 import { tooManyBins } from "../../lib/histogram";
 import { axisKind, choosableSets, GRAPHS, graphSeries, plotColumns } from ".";
-import { rowValues } from "./plot/rows";
+import { arranged, rowValues } from "./plot/rows";
 import { volcanoAxes, volcanoPair } from "./types/volcano";
 
 export function useGraphData(type: GraphType, options: GraphOptions, parent: ProjectNode | undefined) {
@@ -59,7 +60,14 @@ export function useGraphData(type: GraphType, options: GraphOptions, parent: Pro
   const choosable = dataset && parent?.tableType ? choosableSets(type, dataset, parent.tableType) : [];
   const shownSets = choosable.length ? options.sets : undefined;
   const allSeries = data && parent?.tableType ? graphSeries(type, data, parent.tableType, options) : [];
-  const seriesNames = shownSets ? allSeries.filter((n) => shownSets.includes(n)) : allSeries;
+  // Turned over (`axisHolds`), its series are the rows holding values of the groups shown.
+  const turned = family === "grouped" && options.axisHolds === "groups";
+  const drawn = turned ? arranged(columns, options, dataset?.titles) : { columns, titles: dataset?.titles };
+  const seriesNames = turned
+    ? groupsOf(drawn.columns).map((g) => g.name)
+    : shownSets
+      ? allSeries.filter((n) => shownSets.includes(n))
+      : allSeries;
   // The data sets it shows that are left in the table: none, and it says so.
   const setsGone = shownSets && !shownSets.some((n) => choosable.includes(n));
 
@@ -77,10 +85,9 @@ export function useGraphData(type: GraphType, options: GraphOptions, parent: Pro
       ? { ...options, volcanoX: dataset?.columns[0]?.name }
       : options;
   // Its axes: connected lines' rows can stand at their titles' values when all are numbers.
-  const rowsAt = GRAPHS[type].placesRows ? rowValues(columns, dataset?.titles) : undefined;
+  const rowsAt = GRAPHS[type].placesRows ? rowValues(drawn.columns, drawn.titles) : undefined;
   const atValues = !!rowsAt;
   const { horizontal } = GRAPHS[type];
-  const axes = GRAPHS[type].axes(options, atValues);
   const scaled = {
     x: axisKind(type, options, "x", atValues) === "scale",
     y: axisKind(type, options, "y", atValues) === "scale",
@@ -95,11 +102,15 @@ export function useGraphData(type: GraphType, options: GraphOptions, parent: Pro
   // Each Y axis counts its own data sets' (a right one's: those of `y2Sets`).
   const ys = family === "xy" ? columns.slice(1) : columns;
   const onRightAxis = (c: Column) =>
-    !!GRAPHS[type].rightAxis && !!options.y2Sets?.includes(c.set ?? seriesKeyOf(c.name));
+    !!GRAPHS[type].rightAxis?.(options) && !!options.y2Sets?.includes(c.set ?? seriesKeyOf(c.name));
+  // The smallest value a log Y axis shows (the left one; a histogram's counts start at 1):
+  // asked for by a reference line's band alone, so counted then.
+  const leftYs = ys.filter((c) => !onRightAxis(c));
+  const smallestY = () => (family === "histogram" ? 1 : minOf(leftYs.flatMap((c) => c.values.filter((v) => v > 0))));
   const logLeftOut = {
     x: logKeys.x ? (rowsAt ? rowsAt.filter((v) => v != null && v <= 0).length : atOrUnder0(columns.slice(0, 1))) : 0,
     // A histogram's Y counts values: an empty bin is simply not drawn.
-    y: logKeys.y && family !== "histogram" ? atOrUnder0(ys.filter((c) => !onRightAxis(c))) : 0,
+    y: logKeys.y && family !== "histogram" ? atOrUnder0(leftYs) : 0,
     y2: options.y2Scale !== "linear" ? atOrUnder0(ys.filter(onRightAxis)) : 0,
   };
   const binsTooMany =
@@ -140,10 +151,10 @@ export function useGraphData(type: GraphType, options: GraphOptions, parent: Pro
     buildOptions,
     atValues,
     horizontal,
-    axes,
     scaled,
     logDrawn,
     logLeftOut,
+    smallestY,
     binsTooMany,
     volcanoBelowZero,
     lack,

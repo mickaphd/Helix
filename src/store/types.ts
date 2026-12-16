@@ -46,6 +46,9 @@ export const GRAPH_CHOICES = {
   xScale: ["linear", "log10", "log2"],
   yScale: ["linear", "log10", "log2"],
   y2Scale: ["linear", "log10", "log2"],
+  xNumbers: ["plain", "power", "e"],
+  yNumbers: ["plain", "power", "e"],
+  y2Numbers: ["plain", "power", "e"],
   stackAs: ["values", "percent"],
   shape: ["bar", "point", "line"],
   kind: ["box", "violin"],
@@ -54,6 +57,7 @@ export const GRAPH_CHOICES = {
   xyReplicates: ["mean", "each"],
   pieValue: ["sum", "mean"],
   groupLayout: ["interleaved", "separated"],
+  axisHolds: ["rows", "groups"],
   rowsAt: ["order", "values"],
   sigDisplay: ["stars", "pvalue", "letters"],
   regBand: ["confidence", "prediction"],
@@ -145,6 +149,9 @@ export interface GraphOptions {
   // lines (groups must share the same X axis to show interaction) or stacked
   // bars (stacking already combines groups per category).
   groupLayout: Choice<"groupLayout">;
+  // A grouped graph's category axis: the table's rows, each group a series, or its groups,
+  // each row a series (the table read turned over: `arranged`).
+  axisHolds: Choice<"axisHolds">;
   // Connected lines: the rows one after another, or at their titles' values when every
   // row holding data is titled by a number (times, doses), on a numeric X axis.
   rowsAt: Choice<"rowsAt">;
@@ -159,6 +166,11 @@ export interface GraphOptions {
   // in the y keys and the rows' in the x keys, though they draw them across.
   xScale: Choice<"xScale">;
   yScale: Choice<"yScale">;
+  // How each axis of values writes its numbers: in full (1000000), as powers of 10 (1×10⁶)
+  // or in E notation (1E+6), the last two from 1000 and under 0.001.
+  xNumbers: Choice<"xNumbers">;
+  yNumbers: Choice<"yNumbers">;
+  y2Numbers: Choice<"y2Numbers">;
   // Each axis of values' range, all optional (blank: auto): min and max, and the step
   // between ticks (every 1, 10, …). An axis of categories (columns, rows) takes none.
   yMin?: number;
@@ -300,6 +312,11 @@ export interface GraphOptions {
   xTitleGap: number;
   yTitleGap: number;
   y2TitleGap: number;
+  // How the graph's title and each axis title are written: bold, italic, underlined (none: plain).
+  titleStyle?: TextStyle[];
+  xTitleStyle?: TextStyle[];
+  yTitleStyle?: TextStyle[];
+  y2TitleStyle?: TextStyle[];
   // Error bars, and the mean or median line drawn with them: thickness and cap width (px),
   // color (none: the series'), and whether they go both ways or only above (right). Or a
   // band around a line of centers (`errorStyle`, XY scatter and connected lines; a survival
@@ -344,6 +361,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   pieValue: "sum",
   pieShowPercent: true,
   groupLayout: "interleaved",
+  axisHolds: "rows",
   rowsAt: "order",
   sigDisplay: "stars",
   sigEnds: true,
@@ -375,6 +393,9 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   xScale: "linear",
   yScale: "linear",
   y2Scale: "linear",
+  xNumbers: "plain",
+  yNumbers: "plain",
+  y2Numbers: "plain",
   axisWidth: 1,
   fontSize: 13,
   fill: 1,
@@ -460,10 +481,18 @@ export interface PointStyle {
   labelOffset?: Place;
 }
 
-/** A reference line: where (in the value axis's units), its dashes, thickness (px) and
- *  color (none: the axes'), and the text at its end. */
+/** A reference line: where (in the value axis's units), its dashes, thickness (px; 0: its band
+ *  alone) and color (none: the axes'), and the text at its end. */
 export interface RefLine {
+  /** Typed; with `from`, the mean of that data set, read at each draw (`readRefLine`). */
   value: number;
+  from?: { table: string; set: string };
+  /** The band around it: a data set's SD, SEM or 95% CI (`band`), or the ± typed (`error`);
+   *  none without. Its fill (none: `REF_BAND_FILL`) and color (none: the line's). */
+  band?: RefBand;
+  error?: number;
+  bandFill?: number;
+  bandColor?: string;
   dash: LineDash;
   width: number;
   color?: string;
@@ -476,12 +505,21 @@ export interface RefLine {
 export const REF_LABEL_PLACES = ["top-right", "top-left", "bottom-right", "bottom-left"] as const;
 export type RefLabelPlace = (typeof REF_LABEL_PLACES)[number];
 
+export const REF_BANDS = ["sd", "sem", "ci"] as const;
+type RefBand = (typeof REF_BANDS)[number];
+export const REF_BAND_FILL = 0.2;
+export const REF_LINE_WIDTH = { min: 0, max: 6 };
+
 /** How many reference lines a graph holds at most. */
 export const MAX_REF_LINES = 10;
 
+/** How a text is written besides its font and size, all of it: bold, italic, underlined. */
+export const TEXT_STYLES = ["bold", "italic", "underline"] as const;
+export type TextStyle = (typeof TEXT_STYLES)[number];
+
 /** What can be drawn on a graph by hand: Plotly's own shapes (line, rectangle, ellipse) and
  *  its annotations (an arrow, a text). Adding one: an entry here, its case in
- *  `views/graphs/drawings.ts`, its tool in the drawing bar. */
+ *  `views/graphs/drawings.ts`, its tool in drawing-bar.tsx. */
 export const DRAWING_KINDS = ["line", "arrow", "rect", "ellipse", "text"] as const;
 type DrawingKind = (typeof DRAWING_KINDS)[number];
 
@@ -507,6 +545,8 @@ export interface Drawing {
   text?: string;
   fontSize?: number;
   textColor?: string;
+  /** How its words are written (none: plain). */
+  textStyle?: TextStyle[];
   /** A line, rectangle or ellipse drawn under the graph's data (a graph's alone). */
   behind?: boolean;
 }
@@ -559,6 +599,14 @@ export interface TableData {
   widths?: Record<string, number>;
   /** Keep column 0 (the row titles) visible while scrolling right. */
   freezeTitle?: boolean;
+  /** A grouped table's two factors, named by the user ("Treatment", "Time"): what its groups
+   *  and its rows are, in its analyses' words. Unnamed: "Groups" and "Rows". */
+  factors?: Factors;
+}
+
+export interface Factors {
+  groups?: string;
+  rows?: string;
 }
 
 /** How a table computed from another transforms its values (lib/transform.ts). */

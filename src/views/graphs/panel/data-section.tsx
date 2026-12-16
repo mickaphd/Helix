@@ -1,34 +1,48 @@
-// The Format panel's Data section: which of the table's data sets a graph shows, and what
+// The Format panel's Data section: which of the table's data sets a graph shows (a grouped
+// graph's, along its axis or as its series), and what
 // it draws of them (center, error bars, replicates, a survival curve's band, a volcano's columns). Null when it has
 // nothing for this graph, and the section is left out.
 import * as React from "react";
 import { Checkbox, Input } from "../../../ui/controls";
-import { Row } from "../../../components/inspector";
+import { Hint, Row } from "../../../components/inspector";
 import { toggled } from "../../analyses/wizards";
 import type { GraphOptions } from "../../../store/types";
 import { volcanoAxes, volcanoPair } from "../types/volcano";
 import { MAX_BINS } from "../../../lib/histogram";
-import { Choice, ColumnSelectRow, NumRow, Toggle, type SetOptions } from "./panel-controls";
+import { Choice, ColumnSelectRow, ERROR_ITEMS, NumRow, Toggle, type SetOptions } from "./panel-controls";
 import { WITH_ERROR_BARS } from "./style-section";
+import { GRAPHS } from "..";
 import type { SectionContext } from "./panel-controls";
 
 const CENTER_ITEMS = [
   { value: "mean" as const, label: "Mean" },
   { value: "median" as const, label: "Median" },
 ];
-const ERROR_ITEMS = [
-  { value: "none" as const, label: "None" },
-  { value: "sd" as const, label: "SD" },
-  { value: "sem" as const, label: "SEM" },
-  { value: "ci" as const, label: "95% CI" },
-];
 
 export function dataControls(c: SectionContext): React.ReactNode {
   const options = dataOptions(c);
-  if (c.sets.length < 2) return options;
+  const sets = c.sets.length > 1 && (
+    <SetsRow sets={c.sets} chosen={c.options.sets} onChange={(sets) => c.set({ sets })} />
+  );
+  // What stands along a grouped graph's category axis: the table's rows (each group a
+  // series) or its groups (each row a series).
+  const holds = GRAPHS[c.graphType].family === "grouped" && (
+    <Choice
+      label={`On ${GRAPHS[c.graphType].horizontal ? "Y" : "X"} axis`}
+      help="The table's rows, each group drawn as a series, or its groups, each row drawn as a series."
+      value={c.options.axisHolds}
+      onChange={(axisHolds) => c.set({ axisHolds })}
+      items={[
+        { value: "rows", label: "Rows" },
+        { value: "groups", label: "Groups" },
+      ]}
+    />
+  );
+  if (!sets && !holds) return options;
   return (
     <>
-      <SetsRow sets={c.sets} chosen={c.options.sets} onChange={(sets) => c.set({ sets })} />
+      {sets}
+      {holds}
       {options}
     </>
   );
@@ -144,11 +158,7 @@ function dataOptions(c: SectionContext): React.ReactNode {
             value={options.binWidth}
             onChange={(binWidth) => set({ binWidth })}
           />
-          {c.binsTooMany && (
-            <p className="text-small text-secondary">
-              A width this small makes more than {MAX_BINS} bins: Auto is drawn.
-            </p>
-          )}
+          {c.binsTooMany && <Hint>A width this small makes more than {MAX_BINS} bins: Auto is drawn.</Hint>}
           {showAs("Count", "Each bar's count of values, or that count as a percent of the data set's values.")}
         </>
       );
@@ -352,9 +362,9 @@ function FlatVolcanoData({
         ]}
       />
       {options.volcanoYIsPValue && belowZero > 0 && (
-        <p className="text-small text-secondary">
+        <Hint>
           {belowZero} {belowZero === 1 ? "row has a P value" : "rows have a P value"} under 0, which can't be drawn.
-        </p>
+        </Hint>
       )}
       {!xy && (
         <ColumnSelectRow
@@ -386,9 +396,7 @@ function GroupedVolcanoData({
   const [groupA, groupB] = volcanoPair(groups, options);
   return (
     <>
-      {groups.length < 2 && (
-        <p className="text-small text-secondary">This table needs at least two groups to compute a volcano.</p>
-      )}
+      {groups.length < 2 && <Hint>This table needs at least two groups to compute a volcano.</Hint>}
       <ColumnSelectRow
         label="Group A (control)"
         value={groupA}
@@ -420,10 +428,10 @@ function GroupedVolcanoData({
         ]}
       />
       {leftOut > 0 && (
-        <p className="text-small text-secondary">
+        <Hint>
           {leftOut} {leftOut === 1 ? "row" : "rows"} left out: fewer than 2 values in a group
           {options.volcanoEffect === "log2ratio" && ", or a mean at or under 0"}.
-        </p>
+        </Hint>
       )}
     </>
   );
@@ -445,7 +453,7 @@ function FindGenes({ find }: { find: (query: string) => string[] }) {
           onChange={() => setMissing([])}
         />
       </Row>
-      {missing.length > 0 && <p className="text-small text-secondary">No point named {missing.join(", ")}.</p>}
+      {missing.length > 0 && <Hint>No point named {missing.join(", ")}.</Hint>}
     </>
   );
 }

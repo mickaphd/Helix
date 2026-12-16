@@ -49,6 +49,20 @@ function normalityCheck(n: Normality, v: Record<string, number | null>): Check |
   };
 }
 
+/** R: a grouped table's residuals, each value less its cell's mean (a group at a row). */
+function cellResiduals(columns: Column[]): string {
+  const { values, group, row } = flattenGrouped(columns);
+  const cell = group.map((g, i) => `${g}\u0000${row[i]}`);
+  const codes = new Map([...new Set(cell)].map((c, i) => [c, i]));
+  return `{v<-${rVec(values)};k<-${rVec(cell.map((c) => codes.get(c)!))};v-ave(v,k)}`;
+}
+
+/** Shapiro-Wilk's P on a grouped table's residuals, as an ordinary two-way ANOVA's Checks
+ *  test them (none when they can't be: under 3, or all alike). */
+export async function residualsNormality(columns: Column[]): Promise<number | null> {
+  return (await evalNamedVector(`${R_SW};c(p=sw(${cellResiduals(columns)}))`)).p ?? null;
+}
+
 const named = (groups: Group[]) => groups.map((g) => ({ name: `“${g.name}”`, r: rVec(g.values) }));
 const logs = (groups: Group[]) => groups.map((g) => ({ name: `“${g.name}”`, r: `log(${rVec(g.values)})` }));
 
@@ -182,16 +196,8 @@ export async function checksOf(
     case "two-way-anova": {
       if (p?.design !== "ordinary" && p?.design !== undefined) return [];
       if (summaries) break;
-      const { values, group, row } = flattenGrouped(columns);
-      const cell = group.map((g, i) => `${g}\u0000${row[i]}`);
-      const codes = [...new Set(cell)];
       normality = {
-        parts: [
-          {
-            name: "the residuals",
-            r: `{v<-${rVec(values)};k<-${rVec(cell.map((c) => codes.indexOf(c)))};v-ave(v,k)}`,
-          },
-        ],
+        parts: [{ name: "the residuals", r: cellResiduals(columns) }],
         what: "of the residuals",
         instead: "The Scheirer-Ray-Hare test",
       };

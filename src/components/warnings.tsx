@@ -3,10 +3,10 @@
 // fixes it, if anything does ("→ …"), and set apart from the next by a line.
 import { WarningIcon } from "@phosphor-icons/react";
 import { IconButton } from "../ui/controls";
-import { popupMenu } from "../native";
+import { popupMenu, showSetAside } from "../native";
 import { separator } from "../menus";
 import { useOutline, useProjectStore } from "../store/use-project-store";
-import { commaDecimals, convertCommaDecimals } from "../views/tables/table-data";
+import { separatedNumbers, convertSeparators } from "../views/tables/table-data";
 import { imageName, locate, useImages } from "../views/figures/images";
 import { withImage } from "../views/figures/figure";
 
@@ -27,21 +27,26 @@ export function Warnings() {
     filePath,
   );
   const groups = [
-    ...issues.slice(0, MAX_ISSUES).map((text) => [{ text, enabled: false }]),
+    ...issues
+      .slice(0, MAX_ISSUES)
+      .map(({ message, setAside }) => [
+        { text: message, enabled: false },
+        ...(setAside ? [{ text: `${FIX}Show in Finder`, action: showSetAside }] : []),
+      ]),
     ...(issues.length > MAX_ISSUES ? [[{ text: `…and ${issues.length - MAX_ISSUES} more`, enabled: false }]] : []),
-    // A table's numbers typed with a decimal comma are text to Helix (a computed table's aren't typed).
+    // A table's numbers written with separators (1,5 or 1,234.5) are text to Helix (a computed table's aren't typed).
     ...tables.flatMap(({ id }) => {
       const n = nodes[id];
-      const count = n.data && !n.transform ? commaDecimals(n.data) : 0;
+      const count = n.data && !n.transform ? separatedNumbers(n.data) : 0;
       if (!count) return [];
-      const fix = "Convert Decimal Commas to Points";
+      const fix = "Convert to Plain Numbers";
       return [
         [
           {
-            text: `“${n.name}”: ${count} number${count > 1 ? "s" : ""} with a comma (1,5) read as text`,
+            text: `“${n.name}”: ${count} number${count > 1 ? "s" : ""} written with separators (1,5 or 1,234.5)`,
             action: () => setActiveNode(n.id),
           },
-          { text: `${FIX}${fix}`, action: () => updateTable(n.id, convertCommaDecimals(n.data!), fix) },
+          { text: `${FIX}${fix}`, action: () => updateTable(n.id, convertSeparators(n.data!), fix) },
         ],
       ];
     }),

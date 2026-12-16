@@ -1,29 +1,33 @@
 // A figure: a page on the gray desk holding graphs of the project, each drawn as it exports
 // and kept up to date (graph-tile.tsx), never edited here, and images of the disk (images.ts).
 // A graph is placed by dropping it from the sidebar or with Add Graph… (Inspector), an image
-// by dropping it from the Finder or with Add Image…. Graphs are picked as points are (a click,
+// by dropping it from the Finder or with Add Image…. All on the page is picked as points are (a click,
 // ⌘- or ⇧-click to add, a rectangle dragged over the page), then moved together by dragging
 // them or with the arrow keys, resized by a corner (their proportions kept), each time drawn
 // to the other graphs' and the page's edges and centers (`snapped`, `resized`); taken off
 // with ⌫; opened with a double-click. Over them, what is drawn by hand on the page (panel
-// letters, arrows…), with a graph's drawing bar and tools: a plot of drawings alone, its
-// axes hidden and in px of the page (`drawingsLayout`), still but while a shape is drawn.
+// letters, arrows…), with a graph's drawing tools: a plot of drawings alone, its
+// axes hidden and in px of the page (`drawingsLayout`), still but while a shape is drawn. They
+// are picked, moved and resized with the graphs; one alone has its own handles and style.
+import { keepPlace, placeOf } from "../../store/places";
 import * as React from "react";
 import { WithInspector } from "../../components/inspector";
 import { DROP_NODE, type DroppedNode } from "../../components/project-sidebar";
 import { useOutline, useProjectStore } from "../../store/use-project-store";
 import {
   DEFAULT_GRAPH_OPTIONS,
+  DRAWING_FONT_SIZE,
   IMAGE_TYPES,
   NODE_NAMES,
   PANEL_WIDTH,
+  type Drawing,
   type Figure,
   type Panel,
   type ProjectNode,
 } from "../../store/types";
 import { paletteNamed } from "../../lib/palettes";
-import { trackPointer } from "../../ui/pointer";
-import { HandleDot, PickedBox } from "../../ui/picked";
+import { DRAG, trackPointer } from "../../ui/pointer";
+import { GuideLines, HandleDot, PickedBox, resizeCursor } from "../../ui/picked";
 import { GRAPHS } from "../graphs";
 import { useSheetZoom } from "../graphs/plot/sheet";
 import { ZoomPill } from "../graphs/plot/zoom-pill";
@@ -43,7 +47,10 @@ import { FigurePanel } from "./figure-panel";
 import { GraphTile, Unshown } from "./graph-tile";
 import {
   around,
+  carried,
+  drawingRect,
   fitted,
+  grown,
   graphSize,
   MAGNET,
   sizeOf,
@@ -54,6 +61,8 @@ import {
   rectOf,
   resized,
   snapped,
+  within,
+  type Guides,
   type Rect,
 } from "./figure";
 
@@ -64,7 +73,6 @@ const CORNERS = [
   { x: -1, y: 1 },
   { x: 1, y: 1 },
 ] as const;
-type Guides = { x?: number; y?: number };
 // The page's drawings take a new graph's text size and palette.
 const { fontSize } = DEFAULT_GRAPH_OPTIONS;
 const PALETTE = paletteNamed("okabe-ito")!;
@@ -75,21 +83,24 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const page = pageOf(figure);
   const set = (patch: Partial<Figure>) => updateFigure(node.id, { ...figure, ...patch });
   const setPanels = (panels: Panel[]) => set({ panels });
-  // The graphs picked, by their place in the list (never saved).
+  // What is picked (never saved): graphs and images by their place in the list, drawings by
+  // theirs turned negative (`~k`). A drawing picked alone is the drawing tools' (`draw.chosen`:
+  // its own handles, its style).
   const [picked, setPicked] = React.useState<ReadonlySet<number>>(new Set());
-  // Graphs being moved or resized: where each stands now, and the lines they line up on;
-  // the rectangle dragged over the page to pick graphs.
+  // What is being moved or resized: where each stands now, and the lines they line up on;
+  // the rectangle dragged over the page to pick.
   const [moving, setMoving] = React.useState<{ rects: Record<number, Rect>; guides: Guides } | null>(null);
   const [band, setBand] = React.useState<Rect | null>(null);
   const canvasRef = React.useRef<HTMLDivElement>(null);
   const sheetRef = React.useRef<HTMLDivElement>(null);
-  const { zoom, setZoom } = useSheetZoom(canvasRef, sheetRef);
+  const { zoom, setZoom } = useSheetZoom(node.id, canvasRef, sheetRef);
   // The plot of the page's drawings, once Plotly has drawn it.
   const layerRef = React.useRef<HTMLDivElement>(null);
   // Each graph drawn on the page, by its place in the list: what an export draws.
   const tiles = React.useRef(new Map<number, HTMLDivElement>());
   const [layer, setLayer] = React.useState<PlotElement | null>(null);
   const drawings = figure.drawings ?? [];
+  const panelRects = figure.panels.map((p) => rectOf(p, nodes));
   const draw = useDrawings({
     nodeId: node.id,
     drawings,
@@ -99,6 +110,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     fontSize,
     palette: PALETTE,
     scale: 1 / zoom,
+    others: panelRects,
   });
   const drawing = typeof drawMode(draw.tool) === "string"; // a shape, which Plotly draws
   const onDrawn = React.useEffectEvent(draw.drawn);
@@ -124,28 +136,49 @@ export function FigureView({ node }: { node: ProjectNode }) {
     return () => void (el && loadPlotly().then((Plotly) => Plotly.purge(el)));
   }, []);
   // The whole page in sight when it opens (never larger than its size), within the desk's
-  // margins: 48 px, 72 above (room for the drawing bar).
+  // margins, 48 px, or turned; but as it was left when it was open before in this window.
   React.useLayoutEffect(() => {
     const desk = canvasRef.current;
-    if (desk) setZoom(Math.min(1, (desk.clientWidth - 96) / page.width, (desk.clientHeight - 120) / page.height));
+    if (!desk || placeOf(node.id, "fitted") === figure.landscape) return;
+    keepPlace(node.id, "fitted", figure.landscape);
+    setZoom(Math.min(1, (desk.clientWidth - 96) / page.width, (desk.clientHeight - 96) / page.height));
   }, [figure.landscape]);
 
-  const rects = figure.panels.map((p) => rectOf(p, nodes));
   const images = useImages(
     figure.panels.map((p) => p.image),
     filePath,
   );
-  const chosen = [...picked].filter((k) => rects[k]);
-  const placed = (to: Record<number, Rect>) =>
-    setPanels(
-      figure.panels.map((p, i) =>
-        to[i] ? { ...p, x: Math.round(to[i].x), y: Math.round(to[i].y), width: Math.round(to[i].width) } : p,
+  // Where each thing of the page stands, by what `picked` calls it.
+  const rects: Record<number, Rect> = { ...panelRects };
+  drawings.forEach((d, k) => (rects[~k] = drawingRect(d, draw.sizeOf(k))));
+  const keys = Object.keys(rects).map(Number);
+  const chosen = draw.chosen !== null ? [~draw.chosen] : [...picked].filter((k) => rects[k]);
+  const select = (ks: number[]) => {
+    const alone = ks.length === 1 && ks[0] < 0;
+    draw.choose(alone ? ~ks[0] : null);
+    setPicked(new Set(alone ? [] : ks));
+  };
+  /** Drawings `ks` as what surrounds them all, `from`, became `to`. */
+  const carry = (ks: number[], from: Rect, to: Rect): Record<number, Drawing> =>
+    Object.fromEntries(ks.flatMap((k) => (k < 0 ? [[~k, carried(drawings[~k], from, to, fontSize)]] : [])));
+  /** Keeps `ks` as what surrounds them, `from`, became `to`. */
+  const place = (ks: number[], from: Rect, to: Rect) => {
+    // Whole px, so graphs and drawings moved together stay as they were to each other.
+    if (to.width === from.width)
+      to = { ...to, x: from.x + Math.round(to.x - from.x), y: from.y + Math.round(to.y - from.y) };
+    const at = fitted(Object.fromEntries(ks.map((k) => [k, rects[k]])), from, to);
+    const marks = carry(ks, from, to);
+    set({
+      panels: figure.panels.map((p, i) =>
+        at[i] ? { ...p, x: Math.round(at[i].x), y: Math.round(at[i].y), width: Math.round(at[i].width) } : p,
       ),
-    );
+      ...(drawings.length > 0 && { drawings: drawings.map((d, i) => marks[i] ?? d) }),
+    });
+  };
   const center = { x: page.width / 2, y: page.height / 2 };
   const add = (graph: ProjectNode, at = center) => {
     setPanels([...figure.panels, placedAt({ graph: graph.id }, graphSize(graph), at, figure)]);
-    setPicked(new Set([figure.panels.length]));
+    pickAll([figure.panels.length]);
   };
   // Images of the disk, each a little lower and further right than the one before.
   // After reading the disk: the figure as it is now.
@@ -161,7 +194,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     );
     if (!added.length) return;
     updateFigure(node.id, { ...now, panels: [...now.panels, ...added] });
-    setPicked(new Set(added.map((_, i) => now.panels.length + i)));
+    pickAll(added.map((_, i) => now.panels.length + i));
   };
   const relocate = async (k: number) => {
     const found = await locate(figure.panels[k].image!);
@@ -173,64 +206,103 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const addGraph = (at = center) => void chooseGraph(graphs, (id) => add(nodes[id], at));
   const addImage = (at = center) =>
     void chooseImages("Add Image", IMAGE_TYPES).then((paths) => void (paths.length && addImages(paths, at)));
-  // The right-click menu of graphs and images `ks` (on the page and in the Inspector), picked first.
-  const panelMenu = (ks: number[]) => {
-    setPicked(new Set(ks));
+  // The right-click menu of `ks` (on the page and in the Inspector), picked first.
+  const pickedMenu = (ks: number[]) => {
+    select(ks);
     const one = ks.length === 1 ? figure.panels[ks[0]] : undefined;
-    const n = figure.panels.length;
     void popupMenu([
-      one?.image
-        ? { text: "Locate Image…", action: () => void relocate(ks[0]) }
-        : { text: "Open Graph", enabled: Boolean(one?.graph), action: () => setActiveNode(one!.graph!) },
-      separator,
-      { text: "Bring to Front", enabled: ks.some((i) => i < n - ks.length), action: () => restack(ks, true) },
-      { text: "Send to Back", enabled: ks.some((i) => i >= ks.length), action: () => restack(ks, false) },
+      ...(one
+        ? [
+            one.image
+              ? { text: "Locate Image…", action: () => void relocate(ks[0]) }
+              : { text: "Open Graph", action: () => setActiveNode(one.graph!) },
+            separator,
+          ]
+        : []),
+      { text: "Bring to Front", enabled: canRestack(ks, true), action: () => restack(ks, true) },
+      { text: "Send to Back", enabled: canRestack(ks, false), action: () => restack(ks, false) },
       separator,
       { text: "Remove from Figure", action: () => remove(ks) },
     ]);
   };
   const remove = (ks: number[]) => {
-    setPanels(figure.panels.filter((_, i) => !ks.includes(i)));
-    setPicked(new Set());
-  };
-  // Graphs and images `ks` drawn over the others (`front`), or under them, still picked.
-  const restack = (ks: number[], front: boolean) => {
-    const moved = figure.panels.filter((_, i) => ks.includes(i));
-    const others = figure.panels.filter((_, i) => !ks.includes(i));
-    setPanels(front ? [...others, ...moved] : [...moved, ...others]);
-    const first = front ? others.length : 0;
-    setPicked(new Set(moved.map((_, i) => first + i)));
-  };
-  // A graph picked (with ⌘ or ⇧: added, or let go if it was); the arrow keys move them then.
-  const pick = (k: number, add: boolean) => {
-    setPicked((s) => {
-      if (!add) return new Set([k]);
-      const next = new Set(s);
-      if (!next.delete(k)) next.add(k);
-      return next;
+    set({
+      panels: figure.panels.filter((_, i) => !ks.includes(i)),
+      ...(drawings.length > 0 && { drawings: drawings.filter((_, i) => !ks.includes(~i)) }),
     });
+    select([]);
+  };
+  // `ks` drawn over the others (`front`), or under them, still picked: graphs and images
+  // among themselves, drawings among theirs, always over.
+  const restacked = <T,>(list: T[], at: (i: number) => boolean, front: boolean) => {
+    const order = list.map((_, i) => i);
+    const [moved, others] = [order.filter(at), order.filter((i) => !at(i))];
+    return front ? [...others, ...moved] : [...moved, ...others];
+  };
+  const restack = (ks: number[], front: boolean) => {
+    const panels = restacked(figure.panels, (i) => ks.includes(i), front);
+    const marks = restacked(drawings, (i) => ks.includes(~i), front);
+    set({
+      panels: panels.map((i) => figure.panels[i]),
+      ...(drawings.length > 0 && { drawings: marks.map((i) => drawings[i]) }),
+    });
+    select(ks.map((k) => (k < 0 ? ~marks.indexOf(~k) : panels.indexOf(k))));
+  };
+  const canRestack = (ks: number[], front: boolean) =>
+    restacked(figure.panels, (i) => ks.includes(i), front).some((i, at) => i !== at) ||
+    restacked(drawings, (i) => ks.includes(~i), front).some((i, at) => i !== at);
+  // One picked (with ⌘ or ⇧: added, or let go if it was); the arrow keys move them then.
+  const pickAll = (ks: number[]) => {
+    select(ks);
     canvasRef.current?.focus();
+  };
+  const pick = (k: number, add = false) =>
+    pickAll(!add ? [k] : chosen.includes(k) ? chosen.filter((c) => c !== k) : [...chosen, k]);
+  // What the Drawings section does with them, as on the page.
+  const section = {
+    ...draw.section,
+    picked: new Set(chosen.filter((k) => k < 0).map((k) => ~k)),
+    choose: (k: number) => pick(~k),
+    menu: (k: number) => menuOf(~k),
+  };
+  // Right-clicked: the menu of all that is picked with it, else its own.
+  const menuOf = (k: number) => {
+    if (chosen.length > 1 && chosen.includes(k)) pickedMenu(chosen);
+    else if (k < 0) drawingMenu(section, ~k);
+    else pickedMenu([k]);
   };
   const onPage = (e: { clientX: number; clientY: number }) => {
     const r = sheetRef.current!.getBoundingClientRect();
     return { x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom };
   };
 
-  // A drag of graphs `ks` (or of a corner of what surrounds them): they follow the pointer
-  // together, and are kept on release.
-  const drag = (e: React.MouseEvent, ks: number[], corner?: (typeof CORNERS)[number]) => {
+  // A drag of `ks` (or of a corner of what surrounds them): they follow the pointer together,
+  // and are kept on release; `clicked`: what a press that never went `DRAG` px does.
+  const drag = (e: React.MouseEvent, ks: number[], corner?: (typeof CORNERS)[number], clicked?: () => void) => {
     const start = { x: e.clientX, y: e.clientY };
     const from = Object.fromEntries(ks.map((k) => [k, rects[k]]));
     const box = around(ks.map((k) => rects[k]));
-    const others = rects.filter((_, i) => !ks.includes(i));
-    // The width each graph may take, for what surrounds them.
+    // Drawings line up on the texts too.
+    const toTexts = ks.every((k) => k < 0);
+    const others = keys
+      .filter((k) => !ks.includes(k) && (k >= 0 || (toTexts && drawings[~k].kind === "text")))
+      .map((k) => rects[k]);
+    // How much bigger or smaller each may be, for what surrounds them.
+    const scales = ks.map((k) => {
+      if (k >= 0) return { min: PANEL_WIDTH.min / rects[k].width, max: PANEL_WIDTH.max / rects[k].width };
+      const size = drawings[~k].fontSize ?? fontSize;
+      if (drawings[~k].text) return { min: DRAWING_FONT_SIZE.min / size, max: DRAWING_FONT_SIZE.max / size };
+      return { min: 0.1, max: 10 };
+    });
     const limits = {
-      min: box.width * Math.max(...ks.map((k) => PANEL_WIDTH.min / rects[k].width)),
-      max: box.width * Math.min(...ks.map((k) => PANEL_WIDTH.max / rects[k].width)),
+      min: box.width * Math.max(...scales.map((s) => s.min)),
+      max: box.width * Math.min(...scales.map((s) => s.max)),
     };
-    let to: Record<number, Rect> | null = null;
+    let to: Rect | null = null;
+    let frame = 0;
     trackPointer(
       (ev) => {
+        if (!to && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= DRAG) return;
         const dx = (ev.clientX - start.x) / zoom;
         const dy = (ev.clientY - start.y) / zoom;
         let next = box;
@@ -241,44 +313,55 @@ export function FigureView({ node }: { node: ProjectNode }) {
           next = { ...box, x: at.x, y: at.y };
           guides = at.guides;
         }
-        to = fitted(from, box, next);
-        setMoving({ rects: to, guides });
+        to = next;
+        setMoving({ rects: fitted(from, box, next), guides });
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => draw.preview(carry(ks, box, next)));
       },
       (cancelled) => {
+        cancelAnimationFrame(frame);
         setMoving(null);
-        if (to && !cancelled) placed(to);
+        if (to && !cancelled) place(ks, box, to);
+        else if (to) draw.preview(carry(ks, box, box));
+        else if (!cancelled) clicked?.();
       },
+      corner && resizeCursor(corner.x, corner.y),
     );
   };
 
-  // A press on a graph picks it (⌘ or ⇧: adds it or lets it go) and drags what is picked.
+  /** What is under the pointer, the one on top: a drawing, else a graph or an image. */
+  const under = (e: React.MouseEvent): number | undefined => {
+    const d = draw.at(e);
+    if (d !== undefined) return ~d;
+    const at = onPage(e);
+    const k = panelRects.findLastIndex((r) => within(at, r));
+    return k < 0 ? undefined : k;
+  };
+
+  // A press on a graph picks it (⌘ or ⇧: adds it or lets it go) and drags it.
   const pressGraph = (e: React.MouseEvent, k: number) => {
     if (e.button !== 0) return;
     // A double-click opens a graph, or looks for an image not found (not one on a drawing
     // over it: that press is the drawing's).
     const { graph } = figure.panels[k];
     if (e.detail === 2) return graph ? setActiveNode(graph) : images[k] === null && void relocate(k);
-    draw.choose(null);
     e.preventDefault();
     e.stopPropagation();
-    canvasRef.current?.focus();
     if (e.metaKey || e.shiftKey) return pick(k, true);
-    const ks = picked.has(k) ? chosen : [k];
-    setPicked(new Set(ks));
-    drag(e, ks);
+    select([k]);
+    drag(e, [k]);
   };
-  // A press on the page drags a rectangle picking the graphs it meets (⌘ or ⇧: adding them);
+  // A press on the page drags a rectangle picking what it meets (⌘ or ⇧: adding them);
   // a click lets them all go.
   const pressPage = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     e.stopPropagation(); // the desk's own lets go of everything
     if (draw.tool !== "select") return; // a shape being drawn: Plotly's
     e.preventDefault();
-    draw.choose(null);
-    canvasRef.current?.focus();
     const kept = e.metaKey || e.shiftKey ? chosen : [];
     const start = onPage(e);
-    setPicked(new Set(kept));
+    let met = kept;
+    select(kept);
     trackPointer(
       (ev) => {
         const at = onPage(ev);
@@ -289,22 +372,39 @@ export function FigureView({ node }: { node: ProjectNode }) {
           height: Math.abs(at.y - start.y),
         };
         setBand(r);
-        setPicked(new Set([...kept, ...rects.flatMap((g, i) => (meets(g, r) ? [i] : []))]));
+        met = [...new Set([...kept, ...keys.filter((k) => meets(rects[k], r))])];
+        draw.choose(null);
+        setPicked(new Set(met));
       },
-      () => setBand(null),
+      () => {
+        setBand(null);
+        select(met); // a drawing alone gets its handles and its style
+      },
     );
   };
 
-  // With the pointer in hand, a press on a drawing is its own (moved, resized, picked, its
-  // words asked for); with the text tool, a press places a text. Before the graphs' own.
-  const pressDrawing = (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
+  // Before a graph's own press or the page's. With several picked, a drag anywhere in what
+  // surrounds them moves them, whatever is under it; a click picks that. Else, with the
+  // pointer in hand, a press on a drawing is its own (moved, resized, picked, its words asked
+  // for); with the text tool, it places a text.
+  const pressFirst = (e: React.MouseEvent) => {
+    // A corner of what surrounds those picked may lie over a drawing.
+    if (e.button !== 0 || (e.target as Element).hasAttribute("data-corner")) return;
     const at = onPage(e);
+    const adds = e.metaKey || e.shiftKey;
+    const over = under(e);
+    const several = draw.tool === "select" && e.detail !== 2 && !adds && chosen.length > 1;
+    if ((several && box && within(at, box)) || (adds && over !== undefined && over < 0)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (adds) pick(over!, true);
+      else drag(e, chosen, undefined, () => select(over === undefined ? [] : [over]));
+      return;
+    }
     if (!draw.press(e) && !draw.placeText(at.x, at.y)) return;
     e.preventDefault();
     e.stopPropagation();
     setPicked(new Set());
-    canvasRef.current?.focus();
   };
 
   // A right-click: a drawing's menu, else the menu of the graph or image under the pointer
@@ -312,20 +412,18 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const contextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const d = draw.at(e);
-    if (d !== undefined) return drawingMenu(draw.section, d);
     const at = onPage(e);
-    const inside = (r: Rect) => at.x >= r.x && at.x <= r.x + r.width && at.y >= r.y && at.y <= r.y + r.height;
-    const k = rects.findLastIndex(inside);
-    if (k >= 0) return panelMenu(picked.has(k) ? chosen : [k]);
-    setPicked(new Set());
+    const over = under(e);
+    if (over !== undefined) return menuOf(over);
+    if (box && within(at, box)) return pickedMenu(chosen);
+    select([]);
     void popupMenu([
       { text: "Add Graph…", enabled: graphs.length > 0, action: () => addGraph(at) },
       { text: "Add Image…", action: () => addImage(at) },
     ]);
   };
 
-  // The arrow keys move the drawing or the graphs picked by a px (⇧: 10), ⌫ takes them off,
+  // The arrow keys move what is picked by a px (⇧: 10), ⌫ takes them off,
   // Escape lets them go (and puts the pointer in hand).
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -335,14 +433,12 @@ export function FigureView({ node }: { node: ProjectNode }) {
     if (step) {
       if (draw.nudge(step[0], step[1])) return e.preventDefault();
       if (!some) return;
-      placed(
-        Object.fromEntries(chosen.map((k) => [k, { ...rects[k], x: rects[k].x + step[0], y: rects[k].y + step[1] }])),
-      );
+      const from = around(chosen.map((k) => rects[k]));
+      place(chosen, from, { ...from, x: from.x + step[0], y: from.y + step[1] });
     } else if (e.key === "Backspace" || e.key === "Delete") {
-      if (!draw.erase() && some) remove(chosen);
+      if (some) remove(chosen);
     } else if (e.key === "Escape") {
-      draw.choose(null);
-      setPicked(new Set());
+      select([]);
     } else return;
     e.preventDefault();
   };
@@ -383,27 +479,32 @@ export function FigureView({ node }: { node: ProjectNode }) {
       layer,
     );
   const shown = (k: number) => moving?.rects[k] ?? rects[k];
-  const box = chosen.length ? around(chosen.map(shown)) : null;
   const px = 1 / zoom; // a px of the screen, on the page
+  // Around those picked (a drawing alone has its own); several: with a little room, so a
+  // corner never covers a letter.
+  const held = chosen.length && draw.chosen === null ? around(chosen.map(shown)) : null;
+  const box = held && (chosen.length > 1 ? grown(held, 6 * px) : held);
 
   return (
     <WithInspector
       title={node.name}
       tags={[NODE_NAMES.figure]}
+      tools={draw.tools}
       node={node}
       settings={
         <FigurePanel
           figure={figure}
           set={set}
-          picked={picked}
+          picked={chosen}
           pick={pick}
+          pickAll={pickAll}
           graphs={graphs.length > 0}
           addGraph={() => addGraph()}
           addImage={() => addImage()}
           missing={(k) => images[k] === null}
           locate={(k) => void relocate(k)}
-          menu={(k) => panelMenu(picked.has(k) ? chosen : [k])}
-          drawings={draw.section}
+          menu={menuOf}
+          drawings={section}
           onSave={(format: ExportFormat, dpi: Resolution) =>
             saveImage(pageImage(), "Figure", page, format, dpi, node.name)
           }
@@ -417,13 +518,14 @@ export function FigureView({ node }: { node: ProjectNode }) {
           tabIndex={-1}
           onKeyDown={onKeyDown}
           onContextMenu={(e) => e.preventDefault()}
-          onMouseDown={() => {
-            setPicked(new Set());
-            draw.choose(null);
-          }}
+          // The page takes the keyboard before a press does anything: what was being typed is kept
+          // first (a text left without words goes), so a drag starts from the page as it is.
+          onPointerDownCapture={(e) => e.currentTarget.focus()}
+          onMouseDown={() => select([])}
           className="absolute inset-0 overflow-auto bg-desk outline-none"
+          style={{ clipPath: draw.deskClip }}
         >
-          <div className="flex min-h-full w-max min-w-full items-center justify-center px-12 pt-18 pb-12">
+          <div className="flex min-h-full w-max min-w-full items-center justify-center p-12">
             {/* The page, zoomed: it takes its zoomed size, so the view scrolls to every edge. */}
             <div
               ref={sheetRef}
@@ -434,7 +536,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
               <div
                 className="absolute top-0 left-0 bg-white shadow-sheet"
                 style={{ ...page, transform: `scale(${zoom})`, transformOrigin: "0 0" }}
-                onMouseDownCapture={pressDrawing}
+                onMouseDownCapture={pressFirst}
                 onMouseDown={pressPage}
                 onContextMenu={contextMenu}
               >
@@ -474,44 +576,29 @@ export function FigureView({ node }: { node: ProjectNode }) {
                   ref={layerRef}
                   style={{ position: "absolute", inset: 0, pointerEvents: drawing ? undefined : "none" }}
                 />
-                {/* The graphs picked and the corners of what surrounds them, the lines moved
-                    graphs line up on, the rectangle picking graphs. */}
+                {/* What surrounds those picked and its corners (several: each tinted), the lines
+                    they line up on as they move, the rectangle picking them. */}
                 <svg
                   className="pointer-events-none absolute inset-0 overflow-visible text-accent"
                   width={page.width}
                   height={page.height}
                 >
-                  {moving?.guides.x !== undefined && (
-                    <line
-                      x1={moving.guides.x}
-                      x2={moving.guides.x}
-                      y2={page.height}
-                      stroke="currentColor"
-                      strokeWidth={px}
-                    />
-                  )}
-                  {moving?.guides.y !== undefined && (
-                    <line
-                      y1={moving.guides.y}
-                      y2={moving.guides.y}
-                      x2={page.width}
-                      stroke="currentColor"
-                      strokeWidth={px}
-                    />
-                  )}
-                  {chosen.map((k) => {
-                    const r = shown(k);
-                    return <PickedBox key={k} x0={r.x} y0={r.y} x1={r.x + r.width} y1={r.y + r.height} scale={px} />;
-                  })}
+                  {moving && <GuideLines at={moving.guides} {...page} scale={px} />}
+                  {chosen.length > 1 &&
+                    chosen.map((k) => <rect key={k} {...shown(k)} fill="currentColor" fillOpacity={0.08} />)}
+                  {box && <PickedBox x0={box.x} y0={box.y} x1={box.x + box.width} y1={box.y + box.height} scale={px} />}
                   {box &&
+                    held!.width > 0 &&
+                    held!.height > 0 &&
                     CORNERS.map((c) => (
                       <HandleDot
                         key={`${c.x}${c.y}`}
                         x={box.x + (c.x > 0 ? box.width : 0)}
                         y={box.y + (c.y > 0 ? box.height : 0)}
                         scale={px}
+                        data-corner
                         className="pointer-events-auto"
-                        cursor={c.x === c.y ? "nwse-resize" : "nesw-resize"}
+                        cursor={resizeCursor(c.x, c.y)}
                         onMouseDown={(e) => {
                           if (e.button !== 0) return;
                           e.preventDefault();
@@ -536,8 +623,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
             </div>
           </div>
         </div>
-        {/* The drawing bar, over the desk above the page. */}
-        {draw.bar}
+        {draw.style}
         <ZoomPill zoom={zoom} reset={() => setZoom(1)} />
       </div>
     </WithInspector>

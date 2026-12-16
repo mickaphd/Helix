@@ -17,13 +17,15 @@ import { analysisOptions } from "../../src/views/analyses";
 import { tCrit95 } from "../../src/lib/student-t";
 import {
   columnsBeyond,
-  commaDecimals,
-  convertCommaDecimals,
+  separatedNumbers,
+  convertSeparators,
   deleteColumns,
+  fillRange,
   freshColumnNames,
   newGroupedTable,
   regroupLoses,
   regroupTable,
+  renameSubColumn,
   replicateXY,
   rowsDeleted,
   rowsInserted,
@@ -45,11 +47,58 @@ check("fewer sub-columns keep each value in its group", () => {
   deepStrictEqual(t.excluded, ["0,3"]);
 });
 
+check("an exclusion is its value's: kept when corrected, gone when cleared", () => {
+  const t = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "1", "2"],
+      ["r2", "900", "4"],
+    ],
+    excluded: ["1,1", "0,2"],
+  };
+  const at = (r: number, c: number) => ({ r0: r, r1: r, c0: c, c1: c });
+  const type = (d: TableData, v: string | null) => writeBlock(d, 1, 1, [[v]], "column");
+  deepStrictEqual(type(t, "90").excluded, ["1,1", "0,2"]);
+  for (const cleared of [fillRange(t, at(1, 1), null), type(t, null), type(t, "")]) {
+    deepStrictEqual(cleared.excluded, ["0,2"]);
+    const again = type(cleared, "9");
+    deepStrictEqual([again.rows[1][1], again.excluded], ["9", ["0,2"]]);
+  }
+  // A cell left empty and excluded by an older Helix: what is typed there counts too.
+  deepStrictEqual(type({ ...t, rows: [t.rows[0], ["r2", null, "4"]] }, "9").excluded, ["0,2"]);
+  deepStrictEqual(fillRange(t, { r0: 0, r1: 1, c0: 1, c1: 2 }, null).excluded, undefined);
+
+  // Undo brings the value back, excluded.
+  let s = reducer(makeInitialState(), { type: "load", ...read(JSON.stringify(fileOf())).project, filePath: null });
+  const id = Object.values(s.nodes).find((n) => n.data?.excluded)!.id;
+  const before = s.nodes[id].data!;
+  const [r, c] = before.excluded![0].split(",").map(Number);
+  s = reducer(s, { type: "updateTable", id, data: fillRange(before, at(r, c), null), label: "Clear" });
+  ok(!s.nodes[id].data!.excluded?.includes(`${r},${c}`));
+  deepStrictEqual(reducer(s, { type: "undo" }).nodes[id].data, before);
+});
+
 check("more groups and sub-columns add empty ones after the data", () => {
   const t = regroupTable(grouped(), 3, 4);
   deepStrictEqual(t.columns.slice(1, 5), ["A:Y1", "A:Y2", "A:Y3", "A:Y4"]);
   deepStrictEqual(t.columns.slice(-4), ["C:Y1", "C:Y2", "C:Y3", "C:Y4"]);
   deepStrictEqual(t.rows[0].slice(5, 9), ["b1", "b2", "b3", null]);
+});
+
+check("a sub-column renamed is renamed in every group, and keeps its name and values", () => {
+  const { data, renamed } = renameSubColumn(grouped(), 0, "Mouse 1");
+  deepStrictEqual(data.columns, ["Title", "A:Mouse 1", "A:Y2", "A:Y3", "Treated:Mouse 1", "Treated:Y2", "Treated:Y3"]);
+  deepStrictEqual(renamed, { "A:Y1": "A:Mouse 1", "Treated:Y1": "Treated:Mouse 1" });
+  const t = grouped();
+  for (const name of ["", "Y2", "a:b", "Y1"]) strictEqual(renameSubColumn(t, 0, name).data, t); // refused
+  // More groups and sub-columns: every group takes the names, a new sub-column a free Y.
+  const more = regroupTable(renameSubColumn(t, 0, "Y5").data, 3, 5);
+  deepStrictEqual(more.columns.slice(-5), ["C:Y5", "C:Y2", "C:Y3", "C:Y4", "C:Y6"]);
+  deepStrictEqual(more.rows[0].slice(6, 11), ["b1", "b2", "b3", null, null]);
+  const fewer = regroupTable(data, 2, 2);
+  deepStrictEqual(fewer.columns, ["Title", "A:Mouse 1", "A:Y2", "Treated:Mouse 1", "Treated:Y2"]);
+  deepStrictEqual(fewer.rows[0], ["r1", "a1", "a2", "b1", "b2"]);
+  deepStrictEqual(fewer.excluded, ["0,3"]);
 });
 
 check("fewer groups or sub-columns ask first only when they hold values", () => {
@@ -367,6 +416,34 @@ check("a transformed table follows its table, renames reach its analyses, and it
   ok(s.nodes.log.transform);
 });
 
+check("a percent of control follows its control renamed, through a chain, and Undo", () => {
+  let s = makeInitialState();
+  const source = s.rootOrder[0];
+  const data = treatments(["A", "B"]);
+  s = reducer(s, { type: "updateTable", id: source, data, label: "Typing" });
+  for (const [id, from] of [
+    ["p", source],
+    ["pp", "p"],
+  ]) {
+    const transform = { from, kind: "percent-of-control", control: "A" } as const;
+    const computed = transformTable(s.nodes[from].data!, "column", transform);
+    const node: ProjectNode = { ...table, id, tableType: "column", transform, data: computed };
+    s = reducer(s, { type: "create", node });
+  }
+  const before = ["p", "pp"].map((id) => cellsOf(s.nodes[id].data!));
+  ok(before.flat(2).every((cell) => cell !== null));
+  const columns = data.columns.map((name) => (name === "A" ? "Vehicle" : name));
+  const move = { renamed: { A: "Vehicle" } };
+  s = reducer(s, { type: "updateTable", id: source, data: { ...data, columns }, label: "Rename Column", move });
+  deepStrictEqual(
+    ["p", "pp"].map((id) => cellsOf(s.nodes[id].data!)),
+    before,
+  );
+  deepStrictEqual([s.nodes.p.transform!.control, s.nodes.pp.transform!.control], ["Vehicle", "Vehicle"]);
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes.p.transform!.control, "A");
+});
+
 check("a transformed table's file is read safely and computed again from its table", () => {
   const file = fileOf();
   const nodes = file.project.nodes;
@@ -595,7 +672,7 @@ check("Tables of summaries: each data set's Mean, SD or SEM and N, drawn and kep
   deepStrictEqual([one.project.nodes.t1.data!.rows.length, one.issues.length > 0], [1, true]);
 });
 
-check("numbers typed with a decimal comma are counted, then turned into points", () => {
+check("numbers written with separators are counted, then made plain numbers", () => {
   const data: TableData = {
     columns: ["Title", "A", "B"],
     rows: [
@@ -603,13 +680,22 @@ check("numbers typed with a decimal comma are counted, then turned into points",
       [null, "1,234.5", "x,1"],
     ],
   };
-  strictEqual(commaDecimals(data), 3); // a row title too, never "1,234.5" nor "x,1"
-  const fixed = convertCommaDecimals(data);
-  deepStrictEqual([fixed.rows[0], commaDecimals(fixed)], [["1.5", "1.5", "-2.25"], 0]);
+  strictEqual(separatedNumbers(data), 4); // a row title too, never "x,1"
+  const fixed = convertSeparators(data);
+  deepStrictEqual(
+    [fixed.rows, separatedNumbers(fixed)],
+    [
+      [
+        ["1.5", "1.5", "-2.25"],
+        [null, "1234.5", "x,1"],
+      ],
+      0,
+    ],
+  );
   // "1,234" may be a thousand and more: a decimal comma only beside a certain one.
   const thousands: TableData = { columns: ["Title", "A"], rows: [[null, "1,234"]] };
-  strictEqual(commaDecimals(thousands), 0);
-  strictEqual(convertCommaDecimals(thousands), thousands);
+  strictEqual(separatedNumbers(thousands), 0);
+  strictEqual(convertSeparators(thousands), thousands);
   const french: TableData = {
     columns: ["Title", "A"],
     rows: [
@@ -617,8 +703,40 @@ check("numbers typed with a decimal comma are counted, then turned into points",
       [null, "0,125"],
     ],
   };
-  deepStrictEqual(convertCommaDecimals(french).rows, [
+  deepStrictEqual(convertSeparators(french).rows, [
     [null, "1.234"],
     [null, "0.125"],
   ]);
+  // Copied from Excel as shown: thousands, then "1,234" beside them is a thousand and more.
+  const excel: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      [null, "11,316,000.0"],
+      [null, "-1,234"],
+      [null, "9,955,200"],
+    ],
+  };
+  deepStrictEqual(convertSeparators(excel).rows.flat(), [null, "11316000.0", null, "-1234", null, "9955200"]);
+  const european: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      [null, "1.234.567,5"],
+      [null, "1,234"],
+      [null, "2.500"],
+    ],
+  };
+  deepStrictEqual(convertSeparators(european).rows.flat(), [null, "1234567.5", null, "1.234", null, "2500"]);
+  // Both kinds certain: a "1,234" stays as it is.
+  const both: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      [null, "1,234,567"],
+      [null, "2,5"],
+      [null, "1,234"],
+    ],
+  };
+  deepStrictEqual(
+    [separatedNumbers(both), convertSeparators(both).rows.flat()],
+    [2, [null, "1234567", null, "2.5", null, "1,234"]],
+  );
 });

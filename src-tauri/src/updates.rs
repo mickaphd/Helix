@@ -1,7 +1,7 @@
 // Updates: a newer Helix read from the latest release's `latest.json` on GitHub
 // (`tauri.conf.json`), downloaded, checked against Helix's public key and put in place
 // of this one; Helix then quits as usual and starts again.
-use crate::projects::close_projects;
+use crate::projects::{close_projects, restart};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
@@ -63,7 +63,7 @@ pub async fn install_update(app: AppHandle, found: State<'_, Found>) -> Result<(
     progress(ProgressBarStatus::None, None);
     installed.map_err(|e| e.to_string())?;
     if !close_projects(&app, true) {
-        app.restart();
+        restart(&app);
     }
     Ok(())
 }

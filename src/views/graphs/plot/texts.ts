@@ -1,6 +1,6 @@
 // The graphs' texts: their font and width, the ones moved by hand (legend, note, points'
 // names), and the note.
-import type { GraphOptions, Place } from "../../../store/types";
+import type { GraphOptions, Place, TextStyle } from "../../../store/types";
 import { addToLayout, type GraphFigure } from "..";
 import { INK, GUIDE } from "./paint";
 import { placed } from "../../../lib/format";
@@ -10,6 +10,13 @@ import { placed } from "../../../lib/format";
 export const FONT = "Arial";
 // Texts are measured in it before drawing; where there is no page (the tests), estimated.
 const measure = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+
+/** Plotly's font for a text written in `style` (bold, italic, underlined). */
+export const styledFont = (style: TextStyle[] | undefined) => ({
+  ...(style?.includes("bold") && { weight: "bold" }),
+  ...(style?.includes("italic") && { style: "italic" }),
+  ...(style?.includes("underline") && { lineposition: "under" }),
+});
 
 /** The width a text of `fontSize` takes in the graphs' font, with a little room. */
 export function textWidth(text: string, fontSize: number): number {

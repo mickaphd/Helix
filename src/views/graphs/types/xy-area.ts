@@ -41,6 +41,6 @@ export const xyArea: GraphModule = {
   axes: XY_AXES,
   defaults: { fill: 0.5, outline: 2 },
   patterns: () => true,
-  rightAxis: true,
+  rightAxis: () => true,
   build,
 };

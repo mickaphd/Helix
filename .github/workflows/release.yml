@@ -46,6 +46,9 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - run: npm ci
+      # The native side's tests, once (Tauri compiles only with a `dist` folder there).
+      - run: mkdir -p dist && cargo test --locked --manifest-path src-tauri/Cargo.toml
+        if: matrix.target == 'aarch64-apple-darwin'
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

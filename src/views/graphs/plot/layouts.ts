@@ -1,10 +1,11 @@
 // The Plotly layout of each family of graph: its page, axes (scales, ranges, labels spaced
 // so they never overlap), reference lines; the grouped tables' bars and scatter.
-import type { GraphOptions, RefLabelPlace } from "../../../store/types";
+import { REF_BAND_FILL, type GraphOptions, type RefLabelPlace, type RefLine } from "../../../store/types";
+import { withOpacity } from "../../../lib/palettes";
 import type { DrawnLayout } from "./plotly";
 import { INK } from "./paint";
 import { extent } from "./traces";
-import { FONT } from "./texts";
+import { FONT, styledFont } from "./texts";
 import type { SeparatedAxis } from "./rows";
 import type { Column } from "../../../lib/dataset";
 import type { GraphFigure } from "..";
@@ -27,6 +28,9 @@ function chromeLayout(options: GraphOptions): Record<string, unknown> {
     // Static chart (Prism-style): no box-zoom, no pan. Resizing the graph box
     // rescales the whole plot, so the axes/bars resize instead of adding space.
     dragmode: false,
+    // Numbers as the tables hold them: a decimal point and no thousands separator (Plotly
+    // writes 10,000 from five digits on).
+    separators: ".",
     font: { color: INK, family: FONT, size: options.fontSize },
     // A legend has no background: moved over the plot, it hides nothing.
     legend: { bgcolor: "rgba(0,0,0,0)" },
@@ -38,7 +42,7 @@ function chromeLayout(options: GraphOptions): Record<string, unknown> {
       ? {
           title: {
             text: options.title,
-            font: { size: options.fontSize + 3 },
+            font: { size: options.fontSize + 3, ...styledFont(options.titleStyle) },
             xref: "paper",
             x: 0.5,
             xanchor: "center",
@@ -63,12 +67,27 @@ export const inTableOrder = (layout: Record<string, unknown>) => ({
   legend: { ...(layout.legend as object), traceorder: "normal" },
 });
 
-/** An axis's title, `gap` px from its tick labels; none without text. */
-const axisTitle = (text: string, gap: number) => (text ? { title: { text, standoff: gap } } : {});
+/** Axis `k`'s title (see `titleOf`), in its style, its gap px from the tick labels; none without text. */
+function axisTitle(options: GraphOptions, k: "x" | "y" | "y2", auto = "") {
+  const text = titleOf(options, k, auto);
+  return text
+    ? {
+        title: {
+          text,
+          standoff: options[`${k}TitleGap`],
+          ...(options[`${k}TitleStyle`] && { font: styledFont(options[`${k}TitleStyle`]) }),
+        },
+      }
+    : {};
+}
 
 /** Axis `k`'s title: the one typed, else `auto` (its column's name…); none once deleted. */
 export const titleOf = (options: GraphOptions, k: "x" | "y" | "y2", auto = "") =>
   options.noTitles?.includes(k) ? "" : options[`${k}Label`] || auto;
+
+/** The option holding the style of a title: the graph's or an axis's. */
+export const titleStyleKey = (of: "plot" | "x" | "y" | "y2") =>
+  of === "plot" ? "titleStyle" : (`${of}TitleStyle` as const);
 
 /** The options titling axis `k` with `text`, as typed in its field or on the plot:
  *  emptied, the axis has no title, not even the one it has by default. */
@@ -173,16 +192,23 @@ const valueXAxis = (options: GraphOptions, xName = "") => ({
   type: "linear",
   ...axisChrome(options),
   ...xAxisRange(options), // type "log" when X is on a log scale
-  ...axisTitle(titleOf(options, "x", xName), options.xTitleGap),
+  ...axisTitle(options, "x", xName),
 });
 
-/** A power's tick label: written out from 0.000001 to 1000000 while short (8 characters
- *  at most), so an axis is all figures or, beyond, all powers, never a mix in practice. */
-function powerLabel(v: number, base: number): string {
+/** A power's tick label: in E notation (1E+6) or as a power (10⁶) when asked; else
+ *  written out from 0.000001 to 1000000 while short (8 characters at most), so an axis is
+ *  all figures or, beyond, all powers, never a mix in practice. */
+function powerLabel(v: number, base: number, numbers: GraphOptions["yNumbers"]): string {
   const k = Math.round(Math.log(v) / Math.log(base));
   const plain = String(Number(v.toPrecision(6)));
-  return v >= 1e-6 && v <= 1e6 && plain.length <= 8 ? plain : `${base}<sup>${k}</sup>`;
+  if (numbers === "e") return Number(v.toPrecision(6)).toExponential().toUpperCase();
+  return numbers === "plain" && v >= 1e-6 && v <= 1e6 && plain.length <= 8 ? plain : `${base}<sup>${k}</sup>`;
 }
+
+/** How a linear axis writes its numbers (`xNumbers`…): in full (`axisChrome`), or from 1000
+ *  and under 0.001 as powers of 10 (2×10⁵) or in E notation (2E+5), as Plotly writes them. */
+const numbersOf = (numbers: GraphOptions["yNumbers"]) =>
+  numbers === "plain" ? {} : { exponentformat: numbers === "power" ? "power" : "E", showexponent: "all" };
 
 const POWERS = Array.from({ length: 81 }, (_, i) => i - 40);
 
@@ -198,11 +224,17 @@ export function curveXs(xs: number[], scale: GraphOptions["xScale"], steps: numb
   });
 }
 
-/** A logarithmic axis: ticks at the powers of `base` (only those in range show), small
+/** A logarithmic axis: ticks at the powers of `base` (only those in range show, written as
+ *  `numbers` says), small
  *  ticks between the powers of 10, and its range typed in real values (above 0). Values
  *  at or under 0 have no place on it: Plotly leaves them out (the Format panel says how
  *  many). No step: the ticks are the powers. */
-function logAxis(scale: "log10" | "log2", min?: number, max?: number): Record<string, unknown> {
+function logAxis(
+  scale: "log10" | "log2",
+  numbers: GraphOptions["yNumbers"],
+  min?: number,
+  max?: number,
+): Record<string, unknown> {
   const base = scale === "log2" ? 2 : 10;
   const ticks = POWERS.map((k) => base ** k);
   const at = (v?: number) => (v != null && v > 0 ? Math.log10(v) : undefined);
@@ -211,7 +243,7 @@ function logAxis(scale: "log10" | "log2", min?: number, max?: number): Record<st
     type: "log",
     tickmode: "array",
     tickvals: ticks,
-    ticktext: ticks.map((v) => powerLabel(v, base)),
+    ticktext: ticks.map((v) => powerLabel(v, base, numbers)),
     ...(base === 10
       ? { minor: { tickvals: POWERS.flatMap((k) => [2, 3, 4, 5, 6, 7, 8, 9].map((d) => d * 10 ** k)), ticklen: 3 } }
       : {}),
@@ -223,19 +255,22 @@ function logAxis(scale: "log10" | "log2", min?: number, max?: number): Record<st
  *  or the right one's (`y2`): linear (from 0 when `zeroBase`, for bars), or log. */
 function yAxisRange(options: GraphOptions, zeroBase?: boolean, k: "y" | "y2" = "y") {
   const [scale, min, max, step] = [options[`${k}Scale`], options[`${k}Min`], options[`${k}Max`], options[`${k}Step`]];
-  return scale === "linear" ? axisRange(min, max, step, zeroBase) : logAxis(scale, min, max);
+  const numbers = options[`${k}Numbers`];
+  return scale === "linear"
+    ? { ...axisRange(min, max, step, zeroBase), ...numbersOf(numbers) }
+    : logAxis(scale, numbers, min, max);
 }
 const xAxisRange = (options: GraphOptions, zeroBase?: boolean) =>
   options.xScale === "linear"
-    ? axisRange(options.xMin, options.xMax, options.xStep, zeroBase)
-    : logAxis(options.xScale, options.xMin, options.xMax);
+    ? { ...axisRange(options.xMin, options.xMax, options.xStep, zeroBase), ...numbersOf(options.xNumbers) }
+    : logAxis(options.xScale, options.xNumbers, options.xMin, options.xMax);
 
 /** The value axis (Y; X on horizontal bars): its chrome, scale and range (`zeroBase`: from 0,
  *  for bars), titled `yName` until titled by hand. */
 const valueYAxis = (options: GraphOptions, zeroBase?: boolean, yName = "") => ({
   ...axisChrome(options),
   ...yAxisRange(options, zeroBase),
-  ...axisTitle(titleOf(options, "y", yName), options.yTitleGap),
+  ...axisTitle(options, "y", yName),
 });
 
 /** Where a label goes on an axis of this scale: Plotly places shapes and traces at
@@ -266,25 +301,50 @@ function labelAt(place: RefLabelPlace, at: number, vertical: boolean) {
 
 /** Reference lines across the plot at values of its value axis (Y; X when `horizontal`):
  *  Plotly shapes at their values, their texts at their end, at the log10 of the value on a
- *  log axis (`onAxis`); a value a log axis can't show (0 and under) isn't drawn. */
+ *  log axis (`onAxis`); a value a log axis can't show (0 and under) isn't drawn. Their bands
+ *  lie under the data; one reaching 0 or under on a log axis goes down to the power of 10
+ *  under the smallest value drawn (`smallest`), or the axis's typed minimum. */
 export function refLineParts(
   options: GraphOptions,
   horizontal: boolean,
+  smallest = Infinity,
 ): { shapes: unknown[]; annotations: unknown[] } {
   const lines = (options.refLines ?? []).filter((l) => options.yScale === "linear" || l.value > 0);
   const [value, across] = horizontal ? (["x", "y"] as const) : (["y", "x"] as const);
+  // From `low` to `high` on the value axis, all across the plot.
+  const span = (low: number, high: number) => ({
+    [`${across}ref`]: "paper",
+    [`${across}0`]: 0,
+    [`${across}1`]: 1,
+    [`${value}ref`]: value,
+    [`${value}0`]: low,
+    [`${value}1`]: high,
+  });
+  const foot = (l: RefLine) => {
+    const low = l.value - l.error!;
+    if (options.yScale === "linear" || low > 0) return low;
+    return 10 ** Math.floor(Math.log10(Math.min(smallest, l.value, options.yMin! > 0 ? options.yMin! : Infinity)));
+  };
   return {
-    shapes: lines.map((l) => ({
-      type: "line",
-      [`${across}ref`]: "paper",
-      [`${across}0`]: 0,
-      [`${across}1`]: 1,
-      [`${value}ref`]: value,
-      [`${value}0`]: l.value,
-      [`${value}1`]: l.value,
-      line: { color: l.color ?? INK, width: l.width, dash: l.dash },
-      layer: "above",
-    })),
+    shapes: [
+      ...lines
+        .filter((l) => l.error)
+        .map((l) => ({
+          type: "rect",
+          ...span(foot(l), l.value + l.error!),
+          fillcolor: withOpacity(l.bandColor ?? l.color ?? INK, l.bandFill ?? REF_BAND_FILL),
+          line: { width: 0 },
+          layer: "below",
+        })),
+      ...lines
+        .filter((l) => l.width)
+        .map((l) => ({
+          type: "line",
+          ...span(l.value, l.value),
+          line: { color: l.color ?? INK, width: l.width, dash: l.dash },
+          layer: "above",
+        })),
+    ],
     annotations: lines
       .filter((l) => l.label)
       .map((l) => ({
@@ -315,16 +375,61 @@ export function baseLayout(
       // Symmetric half-unit padding so categories never hug the Y axis (uniform across graph types).
       range: [-0.5, names.length - 0.5],
       ...axisChrome(options),
-      ...axisTitle(titleOf(options, "x"), options.xTitleGap),
+      ...axisTitle(options, "x"),
     },
     yaxis: valueYAxis(options, opts.zeroBase),
   };
 }
 
-/** Pie/donut layout: the shared chrome (background, font, title, margins) with no
- *  cartesian axes. Slice labels are drawn on the pie itself, so the legend stays off. */
+/** An axis that shows nothing and stays still: where drawings stand on a plot without axes
+ *  of its own. */
+export const hiddenAxis = (range: number[]) => ({
+  range,
+  fixedrange: true,
+  showgrid: false,
+  zeroline: false,
+  showline: false,
+  showticklabels: false,
+  ticks: "",
+});
+
+/** Pie/donut layout: the shared chrome (background, font, title, margins); its axes, hidden,
+ *  only place what is drawn by hand: 0 to 100 from one side of the sheet to the other, y up
+ *  (`pieOnSheet`).
+ *  Slice labels are drawn on the pie itself, so the legend stays off. */
 export function pieLayout(options: GraphOptions): Record<string, unknown> {
-  return { ...chromeLayout(options), showlegend: false };
+  return {
+    ...chromeLayout(options),
+    showlegend: false,
+    xaxis: hiddenAxis([0, 100]),
+    yaxis: hiddenAxis([0, 100]),
+  };
+}
+
+/** A pie's figure once Plotly drew it, its margins (`drawn`) widened for the names outside
+ *  its slices: the pie kept where it is, the plot area now the whole sheet (under the title,
+ *  if any), so that drawings go anywhere on it. Undefined for another graph. */
+export function pieOnSheet(fig: GraphFigure, options: GraphOptions, drawn: DrawnLayout["_size"]) {
+  const pie = fig.data[0] as { type?: string } | undefined;
+  if (pie?.type !== "pie" || !drawn) return undefined;
+  const { width } = options;
+  const t = options.title ? marginsFor(options).t : 0;
+  const height = options.height - t;
+  const domain = {
+    x: [drawn.l / width, 1 - drawn.r / width],
+    y: [drawn.b / height, 1 - (drawn.t - t) / height],
+  };
+  return {
+    data: [{ ...pie, domain, automargin: false }, ...fig.data.slice(1)],
+    layout: {
+      ...fig.layout,
+      margin: { l: 0, r: 0, t, b: 0 },
+      // The title stays centered over the pie.
+      ...(options.title && {
+        title: { ...(fig.layout.title as object), x: (domain.x[0] + domain.x[1]) / 2 },
+      }),
+    },
+  };
 }
 
 /** Heatmap layout: two categorical axes (columns = variables, rows = table row
@@ -340,7 +445,7 @@ export function heatmapLayout(options: GraphOptions, colNames: string[], rowName
       categoryarray: colNames,
       autotickangles: [0, 90],
       ...axisChrome(options),
-      ...axisTitle(titleOf(options, "x"), options.xTitleGap),
+      ...axisTitle(options, "x"),
     },
     yaxis: {
       type: "category",
@@ -348,7 +453,7 @@ export function heatmapLayout(options: GraphOptions, colNames: string[], rowName
       categoryarray: rowNames,
       autorange: "reversed",
       ...axisChrome(options),
-      ...axisTitle(titleOf(options, "y"), options.yTitleGap),
+      ...axisTitle(options, "y"),
     },
   };
 }
@@ -397,7 +502,7 @@ export function groupedBarLayout(
         }
       : { type: "category", autotickangles: [0, 90] }),
     ...axisChrome(options),
-    ...axisTitle(titleOf(options, "x"), options.xTitleGap),
+    ...axisTitle(options, "x"),
   };
   return {
     ...chromeLayout(options),
@@ -434,7 +539,7 @@ export function groupedScatterLayout(
               )),
           range: separated ? separated.range : [-0.5, labels.length - 0.5],
           ...axisChrome(options),
-          ...axisTitle(titleOf(options, "x"), options.xTitleGap),
+          ...axisTitle(options, "x"),
         },
     yaxis: valueYAxis(options, zeroBase),
   };
@@ -484,7 +589,7 @@ export function withRightAxis(
     ...axisChrome(options),
     tickmode: "auto", // its own round ticks: Plotly would line them up with the left axis's
     ...yAxisRange(options, zeroBase, "y2"),
-    ...axisTitle(titleOf(options, "y2"), options.y2TitleGap),
+    ...axisTitle(options, "y2"),
     overlaying: "y",
     side: "right",
   };

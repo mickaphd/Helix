@@ -33,3 +33,15 @@ export function parsePointKey(key: string): { column: string; row: number } {
 export const pairKey = (a: string, b: string) => `${a}\u0000${b}`;
 /** The two column names of a `pairKey`. */
 export const pairOf = (key: string) => key.split("\u0000") as [string, string];
+
+/** The rows' labels on the category axis: each row's title, as in Prism, or its
+ *  number when it has none. A repeated title stays a separate category. */
+export function rowLabels(rows: number, titles: (string | null)[] = []): string[] {
+  const seen = new Map<string, number>();
+  return Array.from({ length: rows }, (_, i) => {
+    const label = titles[i]?.trim() || String(i + 1);
+    const repeat = seen.get(label) ?? 0;
+    seen.set(label, repeat + 1);
+    return label + "​".repeat(repeat); // an invisible mark keeps repeats apart
+  });
+}

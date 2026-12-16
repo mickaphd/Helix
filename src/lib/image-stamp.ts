@@ -115,7 +115,7 @@ function jpegStamped(jpeg: Bytes, dpi: number): Bytes[] {
 }
 
 /** The CRC-32 a PNG chunk ends with. */
-function crc32(bytes: Bytes) {
+export function crc32(bytes: Bytes) {
   let c = ~0;
   for (const b of bytes) {
     c ^= b;

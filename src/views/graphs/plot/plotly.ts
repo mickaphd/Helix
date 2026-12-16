@@ -85,6 +85,12 @@ export function plotPixel(el: HTMLElement, clientX: number, clientY: number, ins
 const lin = (axis: DrawnAxis, v: number) => (axis.type === "log" ? Math.log10(v) : v);
 const value = (axis: DrawnAxis, l: number) => (axis.type === "log" ? 10 ** l : l);
 
+/** The size of the plot area `el` drew, in its px. */
+export function plotSize(el: HTMLElement): { width: number; height: number } {
+  const { xaxis: xa, yaxis: ya } = drawnLayout(el) ?? {};
+  return { width: xa?._length ?? 0, height: ya?._length ?? 0 };
+}
+
 /** Where values (x, y) of its axes stand on the plot area `el` drew, in its px. */
 export function pixelOf(el: HTMLElement, x: number, y: number): Px {
   const { xaxis: xa, yaxis: ya } = drawnLayout(el) ?? {};

@@ -3,14 +3,16 @@
 // picks it on the graph (and a drawing picked there is the row shown picked), a
 // double-click asks for its words, ⌫ deletes the one picked (as on the graph), and a
 // right-click offers Bring to Front, Send to Back (the list's order is the order drawn, the
-// last on top), Behind Data (a graph's line, rectangle or ellipse), Delete and Delete All
-// Drawings…. Left out while there are none.
+// last on top), Behind Data (a graph's line, rectangle or ellipse), its words' style (Bold,
+// Italic, Underline), Delete and Delete All Drawings…. Left out while there are none.
+import type * as React from "react";
 import { ShapesIcon } from "@phosphor-icons/react";
 import { ItemRow, Section } from "../../../components/inspector";
 import { separator } from "../../../menus";
 import { confirmDelete, popupMenu } from "../../../native";
 import type { Drawing } from "../../../store/types";
 import { TOOLS } from "../drawings/drawing-bar";
+import { styleItems } from "../../../text-menu";
 import { INK } from "../plot/paint";
 
 /** Each drawing's name: its words, else its kind and its number among drawings of that kind. */
@@ -25,27 +27,34 @@ export function drawingNames(drawings: Drawing[]): string[] {
 /** What the drawings' section and right-click menu do with them. */
 type DrawingActions = {
   drawings: Drawing[];
-  chosen: number | null;
-  choose: (k: number) => void;
+  picked: ReadonlySet<number>;
+  /** Picks drawing `k`; on a figure, the click `e` may pick others with it (⌘, ⇧). */
+  choose: (k: number, e?: React.MouseEvent) => void;
   /** Asks for drawing `k`'s words, as a double-click on the graph does. */
   editText: (k: number) => void;
   /** Deletes the drawings at these places. */
   remove: (ks: number[]) => void;
   /** Draws drawing `k` over the others (`front`), or under them. */
   restack: (k: number, front: boolean) => void;
+  /** Writes drawing `k`'s words in `style`. */
+  setStyle: (k: number, style: Drawing["textStyle"]) => void;
   /** Draws drawing `k` under the data or over it (a graph's: none on a figure). */
   setBehind?: (k: number, on: boolean) => void;
+  /** Drawing `k`'s right-click menu, where it isn't `drawingMenu` (one of several picked on a figure). */
+  menu?: (k: number) => void;
 };
 
 /** Drawing `k`'s right-click menu, in the section and on the plot: it is picked first. */
-export function drawingMenu({ drawings, choose, remove, restack, setBehind }: DrawingActions, k: number) {
+export function drawingMenu({ drawings, choose, remove, restack, setStyle, setBehind }: DrawingActions, k: number) {
   choose(k);
+  const d = drawings[k];
   void popupMenu([
     { text: "Bring to Front", enabled: k < drawings.length - 1, action: () => restack(k, true) },
     { text: "Send to Back", enabled: k > 0, action: () => restack(k, false) },
-    ...(setBehind && drawings[k].kind !== "text" && drawings[k].kind !== "arrow"
-      ? [{ text: "Behind Data", checked: drawings[k].behind === true, action: () => setBehind(k, !drawings[k].behind) }]
+    ...(setBehind && d.kind !== "text" && d.kind !== "arrow"
+      ? [{ text: "Behind Data", checked: d.behind === true, action: () => setBehind(k, !d.behind) }]
       : []),
+    ...(d.text ? [separator, ...styleItems(d.textStyle, (style) => setStyle(k, style))] : []),
     separator,
     { text: "Delete", action: () => remove([k]) },
     {
@@ -63,24 +72,24 @@ export function DrawingsSection({
   onToggle,
   ...props
 }: DrawingActions & { collapsed: boolean; onToggle: (all: boolean) => void }) {
-  const { drawings, chosen, choose, editText } = props;
+  const { drawings, picked, choose, editText, menu = (k) => drawingMenu(props, k) } = props;
   if (!drawings.length) return null;
   const fold = { collapsed, onToggle };
   const names = drawingNames(drawings);
   return (
     <Section title={`Drawings (${drawings.length})`} icon={<ShapesIcon />} {...fold}>
-      <div className="flex flex-col gap-0.5">
+      <div className="-mx-3">
         {drawings.map((d, k) => (
           <ItemRow
             key={k}
             icon={TOOLS.find((t) => t.tool === d.kind)!.icon}
             name={names[k]}
-            picked={k === chosen}
-            onClick={() => choose(k)}
+            picked={picked.has(k)}
+            onClick={(e) => choose(k, e)}
             onDoubleClick={() => editText(k)}
             onContextMenu={(e) => {
               e.preventDefault();
-              drawingMenu(props, k);
+              menu(k);
             }}
             after={
               <span

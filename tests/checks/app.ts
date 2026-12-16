@@ -3,15 +3,17 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readPalette, serializeProjectFile } from "../../src/lib/project-file";
-import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type TableData } from "../../src/store/types";
+import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type RefLine, type TableData } from "../../src/store/types";
 import { isHelixPalette, paletteColor } from "../../src/lib/palettes";
 import { deletePalette, keepPalette, loadMyPalettes } from "../../src/store/my-palettes";
-import { fitWidths } from "../../src/store/use-layout";
+import { fitWidths, minWindowWidth } from "../../src/store/use-layout";
 import { makeInitialState, reducer } from "../../src/store/use-project-store";
 import { num, titleCase } from "../../src/lib/format";
 import { loadRecents } from "../../src/store/recents";
 import { parseQuery, searchProject } from "../../src/lib/search";
 import { check, analysis, graph, read, fileOf } from "./shared";
+import { readRefLine } from "../../src/views/graphs/plot/ref-source";
+import { sd } from "../../src/lib/summary";
 import { pointKeysIn } from "../../src/views/tables/grid-menu";
 
 // ── Undo and names ───────────────────────────────────────────────────────
@@ -118,6 +120,77 @@ check("a copy comes right after its item; a table's with its analyses and graphs
   strictEqual(s.past.at(-1)?.label, "Duplicate");
   s = reducer(s, { type: "undo" });
   strictEqual(s.nodes.t3, undefined);
+});
+
+check("a reference line taken from a group is its mean and band, and follows it", () => {
+  let s = makeInitialState();
+  const [t] = s.rootOrder;
+  const naive = (rows: (string | null)[][], more: Partial<TableData> = {}): TableData => ({
+    columns: ["Title", "Naive"],
+    rows,
+    ...more,
+  });
+  const naiveNode: ProjectNode = { id: "n", type: "table", name: "Naive", parentId: null, tableType: "column" };
+  s = reducer(s, {
+    type: "create",
+    node: {
+      ...naiveNode,
+      data: naive([
+        [null, "1"],
+        [null, "2"],
+        [null, "3"],
+        [null, "90"],
+      ]),
+    },
+  });
+  const from = { table: "n", set: "Naive" };
+  const refLines: RefLine[] = [{ value: 0, from, band: "sd", dash: "dash", width: 0, label: "Naive" }];
+  s = reducer(s, {
+    type: "create",
+    node: { ...graph, parentId: t, graphOptions: { ...graph.graphOptions!, refLines } },
+  });
+  const line = () => s.nodes[graph.id].graphOptions!.refLines![0];
+  const drawn = () => readRefLine(line(), s.nodes);
+  const edit = (data: TableData, move?: object) =>
+    (s = reducer(s, { type: "updateTable", id: "n", data, label: "Edit", move }));
+  strictEqual(drawn()!.value, 24);
+  // A value excluded; then the group renamed, its line and its text with it.
+  edit({ ...s.nodes.n.data!, excluded: ["3,1"] });
+  deepStrictEqual([drawn()!.value, drawn()!.error], [2, 1]);
+  edit({ ...s.nodes.n.data!, columns: ["Title", "Sham"] }, { renamed: { Naive: "Sham" } });
+  deepStrictEqual([line().from!.set, line().label, drawn()!.value], ["Sham", "Sham", 2]);
+  // Saved and read again.
+  const { nodes, rootOrder, childOrder, activeNodeId } = s;
+  const back = read(serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeId })).project;
+  deepStrictEqual(back.nodes[graph.id].graphOptions!.refLines, [line()]);
+  // The SEM, no band with none asked; nothing drawn of a group emptied.
+  strictEqual(readRefLine({ ...line(), band: "sem" }, s.nodes)!.error, 1 / Math.sqrt(3));
+  strictEqual(readRefLine({ ...line(), band: undefined }, s.nodes)!.error, undefined);
+  edit({ ...s.nodes.n.data!, rows: [[null, null]] });
+  strictEqual(drawn(), undefined);
+  s = reducer(s, { type: "undo" });
+  // Its table deleted: typed from then on, where it was.
+  s = reducer(s, { type: "remove", id: "n" });
+  deepStrictEqual([line().from, line().value, line().error], [undefined, 2, 1]);
+  // Means, SDs and Ns typed, on two rows: as their values together (1 2 3, then 4 6).
+  const typed: TableData = {
+    columns: ["Title", "A:Mean", "A:SD", "A:N"],
+    rows: [
+      [null, "2", "1", "3"],
+      [null, "5", String(Math.SQRT2), "2"],
+    ],
+    groups: 1,
+    replicates: 3,
+    summary: "sd",
+  };
+  const pooled = readRefLine(
+    { ...refLines[0], from: { table: "m", set: "A" } },
+    {
+      m: { ...naiveNode, id: "m", tableType: "grouped", data: typed },
+    },
+  )!;
+  strictEqual(pooled.value, 3.2);
+  ok(Math.abs(pooled.error! - sd([1, 2, 3, 4, 6])) < 1e-12);
 });
 
 check("quick edits to one graph undo together; a pause starts a new step", () => {
@@ -247,8 +320,19 @@ check("My Palettes keep, replace and delete palettes; a gradient of few colors b
 
 check("a narrow window narrows the sidebar for the inspector only where there is one", () => {
   const layout = { sidebar: true, sidebarWidth: 224, inspector: true, inspectorWidth: 256 };
-  deepStrictEqual(fitWidths(layout, 700, true), { sidebarWidth: 180, inspectorWidth: 220 });
+  deepStrictEqual(fitWidths(layout, 700, true), { sidebarWidth: 180, inspectorWidth: 256 });
   strictEqual(fitWidths(layout, 700, false).sidebarWidth, 224);
+  // The window goes as narrow as its panels shown allow, each then at its own narrowest.
+  deepStrictEqual(
+    [
+      minWindowWidth(true, true),
+      minWindowWidth(true, false),
+      minWindowWidth(false, true),
+      minWindowWidth(false, false),
+    ],
+    [796, 616, 732, 552],
+  );
+  deepStrictEqual(fitWidths(layout, 796, true), { sidebarWidth: 180, inspectorWidth: 256 });
 });
 
 check("a note is kept in the file as text, undone in one step, and gone once emptied", () => {
@@ -395,4 +479,40 @@ check("a table's Point Style styles its cells' points in every graph of the tabl
   strictEqual(s.past.at(-1)?.label, "Point Style");
   s = reducer(s, { type: "stylePoints", tableId: t, keys: ["A#1"], style: null });
   strictEqual(s.nodes.g1.graphOptions?.points?.["A#1"], undefined);
+});
+
+check("a graph turned over keeps its rows' styles as they are retitled, moved or deleted", () => {
+  let s = makeInitialState();
+  const id = s.rootOrder[0];
+  const red = { color: "#ff0000" };
+  const blue = { color: "#0000ff" };
+  const rows = (...titles: (string | null)[]): TableData => ({
+    columns: ["Title", "A:Y1", "B:Y1"],
+    groups: 2,
+    replicates: 1,
+    rows: titles.map((t, r) => [t, String(r), String(r + 1)]),
+  });
+  const edit = (data: TableData, move?: object) =>
+    (s = reducer(s, { type: "updateTable", id, data, label: "Edit", move }));
+  edit(rows("4h", null));
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "g",
+      type: "graph",
+      name: "G",
+      parentId: id,
+      graphType: "grouped-bars",
+      graphOptions: { ...DEFAULT_GRAPH_OPTIONS, axisHolds: "groups", series: { "4h": red, "2": blue } },
+    },
+  });
+  const series = () => s.nodes.g.graphOptions!.series;
+  edit(rows("4 h", null));
+  deepStrictEqual(series(), { "4 h": red, "2": blue });
+  // A row inserted above: the untitled one is now the third.
+  edit(rows(null, "4 h", null), { rows: (r: number) => r + 1 });
+  deepStrictEqual(series(), { "4 h": red, "3": blue });
+  // The titled one deleted.
+  edit(rows(null, null), { rows: (r: number) => (r === 1 ? null : r > 1 ? r - 1 : r) });
+  deepStrictEqual(series(), { "2": blue });
 });

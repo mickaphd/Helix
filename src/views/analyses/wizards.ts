@@ -5,7 +5,7 @@
 import { DOSE_MODELS, KINETIC_MODELS, NONLINEAR_MODELS, PAIR_CORRECTIONS, ROUT_Q } from "../../stats/types";
 import { incompleteRows, pairIndices } from "../../stats/column/base";
 import { pairKey } from "../../lib/columns";
-import { rowName } from "../../stats/grouped/base";
+import { dataRows } from "../../stats/grouped/base";
 import { MODEL_LABEL } from "../../stats/xy/nonlinear-regression";
 
 import type {
@@ -33,8 +33,9 @@ export type Question = { id: string; ask: string } & (
   | {
       kind: "choice";
       options: { value: string; label: string }[];
-      /** Adds "Not sure — check for normality first", answered "yes" or "no" by Shapiro-Wilk. */
-      normality?: boolean;
+      /** Adds "Not sure — check for normality first", answered by Shapiro-Wilk: "yes" or "no"
+       *  on the data sets, or, a two-way ANOVA's, `yes` or `no` on its residuals. */
+      normality?: boolean | { yes: string; no: string };
     }
   | { kind: "number"; label: string; initial: number; min?: number; max?: number; step?: number }
   /** Several of `options`, all ticked at first: at least `min` (1 by default). */
@@ -48,7 +49,12 @@ export interface Wizard {
   finish: (a: Answers, table: Dataset, type?: TableType) => { type: AnalysisType; params?: AnalysisParams };
 }
 
-const choice = (id: string, ask: string, options: [string, string][], normality = false): Question => ({
+const choice = (
+  id: string,
+  ask: string,
+  options: [string, string][],
+  normality: Extract<Question, { kind: "choice" }>["normality"] = false,
+): Question => ({
   id,
   ask,
   kind: "choice",
@@ -121,10 +127,6 @@ const gaps = (table: Dataset, sets?: string[]) =>
 /** A table of summaries: each data set's mean, SD and N, so no pairs, ranks or logarithms
  *  (the tests then ask only what remains). */
 const ofSummaries = (table: Dataset) => table.columns.some((c) => c.spread);
-
-/** A grouped table's rows holding data, by the names results give them. */
-const dataRows = (table: Dataset) =>
-  table.titles.flatMap((_, r) => (table.numeric.some((c) => c.byRow[r] != null) ? [rowName(table.titles, r)] : []));
 
 /** Whether a grouped table holds replicates: a group with 2 values or more at a row. */
 const replicated = (table: Dataset) =>
@@ -643,11 +645,16 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ...someSets(table, 2),
         repl &&
           !summaries &&
-          choice("design", "Which two-way ANOVA? Each compares the groups, the rows and their interaction.", [
-            ["ordinary", "Ordinary two-way ANOVA (parametric)"],
-            ["repeated-measures", "Repeated-measures (matched by row, parametric)"],
-            ["nonparametric", "Scheirer-Ray-Hare test (non-parametric)"],
-          ]),
+          choice(
+            "design",
+            "Which two-way ANOVA? Each compares the groups, the rows and their interaction.",
+            [
+              ["ordinary", "Ordinary two-way ANOVA (parametric)"],
+              ["repeated-measures", "Repeated-measures (matched by row, parametric)"],
+              ["nonparametric", "Scheirer-Ray-Hare test (non-parametric)"],
+            ],
+            { yes: "ordinary", no: "nonparametric" },
+          ),
         repl &&
           design === "repeated-measures" &&
           choice("sphericity", "Assume sphericity (equal variability of the differences between rows)?", [
@@ -680,7 +687,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ]),
         a.posthoc === "dunnett" &&
           (a.posthocTarget === "rows"
-            ? choice("control", "Which row is the control?", names(dataRows(table)))
+            ? choice("control", "Which row is the control?", names(dataRows(table.numeric, table.titles)))
             : choice("control", "Which group is the control?", names(chosenSets(a) ?? setNames(table)))),
       ];
     },

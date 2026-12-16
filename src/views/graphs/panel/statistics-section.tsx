@@ -3,7 +3,7 @@
 // has nothing for this graph, and the section is left out.
 import * as React from "react";
 import { Button, Checkbox, Select, cn } from "../../../ui/controls";
-import { Row, Stepper } from "../../../components/inspector";
+import { Hint, Row, Stepper } from "../../../components/inspector";
 import type {
   AnalysisPickerValue,
   AnalysisType,
@@ -98,7 +98,7 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
     return (
       <>
         <RegressionControls analyses={sources} options={options} set={set} />
-        {c.fitError && <p className="text-small text-secondary">{c.fitError}</p>}
+        {c.fitError && <Hint>{c.fitError}</Hint>}
       </>
     );
   }
@@ -173,7 +173,7 @@ function NoAnalysis({
 }) {
   return (
     <>
-      <p className="text-small text-secondary">{children}</p>
+      <Hint>{children}</Hint>
       <Button className="self-start" onClick={() => onNewAnalysis(test)}>
         New {test ? analysisLabel(test) : "Analysis"}…
       </Button>
@@ -273,13 +273,13 @@ function SignificanceControls({
             onChange={(sigGap) => set({ sigGap })}
           />
           {comparisons === null ? (
-            <p className="text-small text-secondary">Running the analysis…</p>
+            <Hint>Running the analysis…</Hint>
           ) : options.sigDisplay === "letters" ? (
-            <p className="text-small text-secondary">
+            <Hint>
               {lettersFit(comparisons)
                 ? "Groups that share a letter don't differ significantly (P ≥ 0.05); “a” goes to the highest."
                 : "Letters need every pair compared (Tukey's test, say): this analysis compares only some pairs."}
-            </p>
+            </Hint>
           ) : comparisons.length ? (
             <Row
               label="Comparisons"
@@ -305,10 +305,10 @@ function SignificanceControls({
               </div>
             </Row>
           ) : (
-            <p className="text-small text-secondary">
+            <Hint>
               This analysis has no pairwise comparisons. Use a test of two groups, or of more groups with multiple
               comparisons.
-            </p>
+            </Hint>
           )}
         </>
       ) : null}

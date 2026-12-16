@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // Checks of what is drawn by hand on a graph: read, drawn by Plotly, picked, moved, resized.
-import { deepStrictEqual, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { serializeProjectFile } from "../../src/lib/project-file";
 import { DRAWING_FONT_SIZE, GRAPH_LIMITS, type Drawing } from "../../src/store/types";
 import { withOpacity } from "../../src/lib/palettes";
@@ -16,9 +16,12 @@ import {
   drawingsShown,
   previewUpdate,
   resized,
+  textResized,
 } from "../../src/views/graphs/drawings/drawings";
 import { drawingNames } from "../../src/views/graphs/panel/drawings-section";
-import { check, read, fileOf } from "./shared";
+import { newGraphOptions } from "../../src/views/graphs";
+import { pieOnSheet } from "../../src/views/graphs/plot/layouts";
+import { check, read, fileOf, figureOf, twoColumns } from "./shared";
 
 check("drawings are read safely, each on its own, and saved as they are", () => {
   const file = fileOf();
@@ -204,12 +207,38 @@ check("a drawing is picked where it lies, dragged by as much as the pointer, res
   // (to 6 significant figures, as everything placed by hand: a thousandth of a px)
   strictEqual(Math.round((Math.log10(nudged.x0) * 100 - 100) * 1e3), 10e3);
   strictEqual(Math.round((Math.log10(nudged.x1!) * 100 - 200) * 1e3), 10e3);
-  // A line's two ends, a shape's four corners, a text none; a handle sets its two places.
+  // A line's two ends, a shape's four corners (a text's: below); a handle sets its two places.
   deepStrictEqual(
     drawings.map((d) => handlesOf(d).length),
     [4, 2, 4, 0, 4],
   );
   deepStrictEqual(resized(drawings[0], ["x1", "y0"], { x: 15, y: -2 }), { ...drawings[0], x1: 15, y0: -2 });
+});
+
+check("a text's corner dragged writes it bigger or smaller by whole px, its opposite corner staying put", () => {
+  const text: Drawing = { kind: "text", x0: 5, y0: 40, text: "Note", width: 1.5, dash: "solid" };
+  // 10 px a unit; 40 × 20 px at 10 px: its corners at 30–70, 390–410.
+  const toPx = (x: number, y: number) => ({ x: x * 10, y: y * 10 });
+  const fromPx = (p: { x: number; y: number }) => ({ x: p.x / 10, y: p.y / 10 });
+  const size = { width: 40, height: 20, fontSize: 10 };
+  const to = (corner: readonly [-1 | 1, -1 | 1], x: number, y: number) =>
+    textResized(text, corner, { x, y }, size, toPx, fromPx);
+  // Twice as big from its right bottom corner: 80 × 40, its left top still at 30, 390.
+  deepStrictEqual(to([1, 1], 40, 20), { ...text, x0: 7, y0: 41, fontSize: 20 });
+  // From its left top: its right bottom still at 70, 410.
+  deepStrictEqual(to([-1, -1], -40, -20), { ...text, x0: 3, y0: 39, fontSize: 20 });
+  // Within its limits; as it was while the corner went less than half a px of letters.
+  deepStrictEqual([to([1, 1], 4000, 2000).fontSize, to([1, 1], -400, -200).fontSize], [72, 8]);
+  strictEqual(to([1, 1], 1, 0), text);
+  // Its preview says its size too.
+  const update = previewUpdate(
+    { annotations: [{ name: "drawing:0" }] },
+    0,
+    to([1, 1], 40, 20),
+    { x: false, y: false },
+    10,
+  );
+  deepStrictEqual(update, { "annotations[0].x": 7, "annotations[0].y": 41, "annotations[0].font.size": 20 });
 });
 
 check("the Drawings section names each drawing by its words, else its kind and number", () => {
@@ -262,4 +291,22 @@ check("a rectangle or an ellipse may have no outline (filled alone); a line alwa
     got.map((d) => d.width),
     [0, 0, GRAPH_LIMITS.lineWidth.min],
   );
+});
+
+check("a pie takes drawings anywhere on its sheet, its hidden axes' 0 to 100, and stays where it is", () => {
+  const options = { ...newGraphOptions("pie"), width: 300, height: 260 };
+  const fig = figureOf("pie", twoColumns, options);
+  // Names outside the slices widened the margins: the pie keeps the place they left it.
+  const drawn = { l: 60, r: 30, t: 16, b: 26 };
+  const { data, layout } = pieOnSheet(fig, options, drawn)!;
+  const { domain, automargin } = data[0] as { domain: { x: number[]; y: number[] }; automargin: boolean };
+  deepStrictEqual([domain.x[0] * 300, domain.x[1] * 300], [60, 270]);
+  ok(Math.abs(domain.y[0] * 260 - 26) < 1e-9 && Math.abs(domain.y[1] * 260 - 244) < 1e-9 && !automargin);
+  deepStrictEqual(layout.margin, { l: 0, r: 0, t: 0, b: 0 });
+  // A title keeps its room above.
+  const titled = { ...options, title: "Subtypes" };
+  const over = pieOnSheet(figureOf("pie", twoColumns, titled), titled, { ...drawn, t: 44 })!;
+  strictEqual((over.layout.margin as { t: number }).t, 44);
+  strictEqual((over.data[0] as { domain: { y: number[] } }).domain.y[1], 1);
+  strictEqual(pieOnSheet(figureOf("mean-error", twoColumns, options), options, drawn), undefined);
 });

@@ -4,7 +4,8 @@
 // with how large the difference could be when the test gives it (its 95% CI).
 import type { Dataset } from "../../lib/dataset";
 import { andList, isSignificant, num, pText } from "../../lib/format";
-import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed } from "../types";
+import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, ComparisonRow } from "../types";
+import { factorNames, factorWords, rowName } from "../grouped/base";
 
 type Params = Record<string, unknown> | undefined;
 
@@ -128,25 +129,8 @@ export function conclusionOf(
             (differing.length ? pairsText() : "");
     }
 
-    case "two-way-anova": {
-      const effect = (name: string) => stat(`${name} P value`);
-      const [pg, pr, pi] = [effect("Group"), effect("Row"), effect("Interaction")];
-      const said = (pv: number | null | undefined, yes: string, no: string) =>
-        sig(pv) ? `${yes} (${P(pv)}).` : `${no} (${P(pv)}).`;
-      const interaction =
-        pi === undefined
-          ? ""
-          : sig(pi)
-            ? `The difference between the groups depends on the row (a significant interaction, ${P(pi)}): look at the comparisons within each row or group, not only at the overall effects. `
-            : `The data don't show that the difference between the groups depends on the row (interaction ${P(pi)}). `;
-      return (
-        interaction +
-        said(pg, "Overall, the groups differ", "The data don't show an overall difference between the groups") +
-        " " +
-        said(pr, "Overall, the rows differ", "The data don't show an overall difference between the rows") +
-        (comparisons.length ? pairsText() : "")
-      );
-    }
+    case "two-way-anova":
+      return twoWay(result, table, p, P);
 
     case "multiple-t-tests": {
       const rows = stat("Rows compared");
@@ -452,4 +436,70 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
     `${what} The curve accounts for ${percent(r2)} of the variation in ${Y} (R²).` +
     (left ? ` ROUT left out ${left} outlier${left > 1 ? "s" : ""}.` : "")
   );
+}
+
+/** A two-way ANOVA in plain words, a line per question, each opening with what it is about:
+ *  the groups' factor, the rows' factor (as the table names them), their interaction, then
+ *  the comparisons. Means are R's, those the test compares. */
+function twoWay(result: AnalysisResult, table: Dataset, p: Params, P: (v: number | null | undefined) => string) {
+  const names = factorNames(table.factors);
+  // A factor's words inside a sentence: its name, or "the groups", "the row".
+  const groupsWord = table.factors?.groups ?? "the groups";
+  const rowsWord = table.factors?.rows ?? "the row";
+  const pOf = (key: string) => result.sources?.find((s) => s.key === key)?.p;
+  // A factor's line, its means said when the test compares them (not ranks).
+  const overall = (name: string, p: number | null | undefined, means: AnalysisResult["rowMeans"]) =>
+    !isSignificant(p)
+      ? `${name}: the data don't show an overall difference (${P(p)}).`
+      : means
+        ? `${name}: the means differ overall (${P(p)}): ${means.map((m) => `${m.name} ${num(m.mean)}`).join(", ")}.`
+        : `${name}: the values differ overall (${P(p)}).`;
+
+  const pg = pOf("g");
+  const [a, b, more] = result.groupMeans ?? [];
+  const lines = [
+    isSignificant(pg) && b && !more
+      ? `${names.groups}: ${a.name}'s mean (${num(a.mean)}) is ${higher((a.mean ?? 0) - (b.mean ?? 0))} than ${b.name}'s (${num(b.mean)}) overall (${P(pg)}).`
+      : overall(names.groups, pg, result.groupMeans),
+    overall(names.rows, pOf("r"), result.rowMeans),
+  ];
+
+  const pi = pOf("i");
+  if (pi !== undefined)
+    lines.push(
+      isSignificant(pi)
+        ? `Interaction: the effect of ${groupsWord} depends on ${rowsWord} (${P(pi)}): read the comparisons, not only the overall effects.`
+        : `Interaction: the data don't show that the effect of ${groupsWord} depends on ${rowsWord} (${P(pi)}).`,
+    );
+
+  const compared = (result.comparisons ?? []).filter((c) => c.cells);
+  if (compared.length) lines.push(comparedIn(compared, table, p, P));
+  return lines.join("\n");
+}
+
+/** A two-way ANOVA's comparisons in a line: where its two groups (or rows) differ, each
+ *  family named, when each family holds one comparison; else how many pairs differ. */
+function comparedIn(compared: ComparisonRow[], table: Dataset, p: Params, P: (v: number | null | undefined) => string) {
+  const byRow = p?.posthocTarget === "groups";
+  // Each comparison's family: the row its groups are compared at, or the group its rows are.
+  const family = (c: ComparisonRow) => (byRow ? rowName(table.titles, c.cells![0].row) : c.cells![0].group);
+  const families = new Set(compared.map(family));
+  const differ = compared.filter((c) => isSignificant(c.p));
+  if (families.size !== compared.length) {
+    const named =
+      differ.length && differ.length <= 4 ? `: ${differ.map((c) => `${c.group1} vs. ${c.group2}`).join(", ")}` : "";
+    return `Comparisons: ${differ.length} of ${compared.length} pairs differ significantly${named}.`;
+  }
+  // One comparison per family: its two members, named as compared (a group, or a row).
+  const [a, b] = byRow
+    ? [compared[0].cells![0].group, compared[0].cells![1].group]
+    : [rowName(table.titles, compared[0].cells![0].row), rowName(table.titles, compared[0].cells![1].row)];
+  const at = (cs: ComparisonRow[]) => andList(cs.map((c) => `${family(c)} (${P(c.p)})`));
+  const same = compared.filter((c) => !isSignificant(c.p));
+  const words = factorWords(table.factors);
+  const within = byRow ? `At each ${words.rows.one}` : `Within each ${words.groups.one}`;
+  const where = byRow ? "at" : "in";
+  return differ.length
+    ? `${within}: ${a} and ${b} differ ${where} ${at(differ)}${same.length ? `, not ${where} ${at(same)}` : ""}.`
+    : `${within}: the data don't show a difference between ${a} and ${b} ${where} any (${andList(same.map((c) => `${family(c)} ${P(c.p)}`))}).`;
 }

@@ -12,7 +12,8 @@ import { addToLayout, GRAPHS, hasValueAxis, type GraphFigure } from ".";
 import { addFittedCurves, addLogisticCurve } from "./overlays/fitted-curve";
 import { addRegression } from "./overlays/regression-overlay";
 import { addSignificance, deriveComparisons, GROUPED_STARS, starsFit } from "./overlays/significance-overlay";
-import { fitLabels, onAxis, refLineParts } from "./plot/layouts";
+import { fitLabels, onAxis, pieOnSheet, refLineParts } from "./plot/layouts";
+import { readRefLine } from "./plot/ref-source";
 import { paintOf } from "./plot/paint";
 import { drawnLayout, loadPlotly, type PlotElement } from "./plot/plotly";
 import { pointsOverAxes, withCaps } from "./plot/traces";
@@ -28,7 +29,7 @@ export function useGraphFigure(node: ProjectNode, nodes: Record<string, ProjectN
   // Merged over the defaults, so options added after a file was saved have a value.
   const options: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...node.graphOptions };
   const graph = useGraphData(type, options, parent);
-  const { dataset, columns, volcanoColumns, allSeries, buildOptions, horizontal, axes, scaled, logDrawn } = graph;
+  const { dataset, columns, volcanoColumns, allSeries, buildOptions, horizontal, scaled, logDrawn } = graph;
 
   // The table's analyses; significance brackets read the chosen one's own result (the one
   // its view shows), none while it runs (its stars come once R answers), none from an
@@ -58,6 +59,9 @@ export function useGraphFigure(node: ProjectNode, nodes: Record<string, ProjectN
     regNode?.analysisParams,
   );
   const curveFit = curveOutcome && !("error" in curveOutcome) ? curveOutcome : null;
+
+  // The reference lines, those taken from a data set where it is now.
+  const refLines = (options.refLines ?? []).flatMap((l) => readRefLine(l, nodes) ?? []);
 
   const figure = (): GraphFigure => {
     const paint = paintOf(options, allSeries.length, allSeries);
@@ -93,9 +97,10 @@ export function useGraphFigure(node: ProjectNode, nodes: Record<string, ProjectN
                   : label.y,
           }));
     addToLayout(fig, { annotations: labels });
-    if (hasValueAxis(family) && options.refLines?.length) addToLayout(fig, refLineParts(options, !!horizontal));
-    // What was drawn by hand, over everything else, on a graph with axes.
-    if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
+    if (hasValueAxis(family) && refLines.length)
+      addToLayout(fig, refLineParts({ ...options, refLines }, !!horizontal, graph.smallestY()));
+    // What was drawn by hand, over everything else.
+    addDrawings(fig, options, logDrawn);
     return fig;
   };
 
@@ -118,11 +123,12 @@ export function useGraphFigure(node: ProjectNode, nodes: Record<string, ProjectN
       curveParams,
       curveFit,
       allSeries.join("\n"),
+      JSON.stringify(refLines),
     ],
   };
 }
 
-/** Draws a figure at its size; labels that would overlap, on any axis, are spaced; the
+/** Draws a figure at its size (a pie, twice: `pieOnSheet`); labels that would overlap, on any axis, are spaced; the
  *  drawings, drawn hidden so they never widen an axis, are shown, the axes kept as Plotly
  *  ranged them. One more relayout, before the screen is painted. */
 export async function drawFigure(
@@ -132,7 +138,11 @@ export async function drawFigure(
   config: Record<string, unknown>,
 ): Promise<PlotElement> {
   const Plotly = await loadPlotly();
-  await Plotly.react(el, fig.data, { ...fig.layout, width: options.width, height: options.height }, config);
+  const draw = ({ data, layout }: GraphFigure) =>
+    Plotly.react(el, data, { ...layout, width: options.width, height: options.height }, config);
+  await draw(fig);
+  const pie = pieOnSheet(fig, options, drawnLayout(el)?._size);
+  if (pie) await draw(pie);
   const drawnNow = drawnLayout(el) ?? {};
   const after = {
     ...fitLabels(fig.layout, drawnNow, options.fontSize),

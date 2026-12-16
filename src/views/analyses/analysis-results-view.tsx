@@ -5,7 +5,7 @@
 // keep same-width digits so columns line up; everything is selectable.
 import type * as React from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
-import type { AnalysisResult, Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
+import type { AnalysisResult, Analyzed, Check, GroupDescriptives, SourceRow, StatRow } from "../../stats/types";
 import { cn } from "../../ui/controls";
 import { isSignificant, num, pStars, pValue } from "../../lib/format";
 
@@ -147,6 +147,37 @@ export function headline(stats: StatRow[]): number | null {
   return main.length === 1 ? main[0].value : null;
 }
 
+/** An ANOVA table: a row per source of variation, its columns those some source has (an
+ *  error term has no F; a Scheirer-Ray-Hare's sources no mean square). */
+function SourcesTable({ sources, statistic }: { sources: SourceRow[]; statistic: "F" | "H" }) {
+  const has = (key: "ms" | "stat" | "p") => sources.some((s) => s[key] !== undefined);
+  const cell = (v: number | null | undefined) => (v === undefined ? "" : num(v));
+  // F with the degrees of freedom its P is computed with, where the DF column doesn't say them.
+  const ownDf = sources.some((s) => s.dfn !== undefined);
+  const statCell = (s: SourceRow) =>
+    s.dfn === undefined ? cell(s.stat) : `${num(s.stat)} (${num(s.dfn)}, ${num(s.dfd)})`;
+  return (
+    <Table
+      columns={[
+        { label: "Source of variation" },
+        { label: "SS", numeric: true },
+        { label: "DF", numeric: true },
+        ...(has("ms") ? [{ label: "MS", numeric: true }] : []),
+        ...(has("stat") ? [{ label: ownDf ? `${statistic} (DFn, DFd)` : statistic, numeric: true }] : []),
+        ...(has("p") ? [{ label: "P value", numeric: true }] : []),
+      ]}
+      rows={sources.map((s) => [
+        s.source,
+        num(s.ss),
+        num(s.df),
+        ...(has("ms") ? [cell(s.ms)] : []),
+        ...(has("stat") ? [statCell(s)] : []),
+        ...(has("p") ? [s.p === undefined ? "" : <P p={s.p} />] : []),
+      ])}
+    />
+  );
+}
+
 /** The rows of the Descriptive statistics analysis, in order. */
 // prettier-ignore
 const DESCRIPTIVE_ROWS: [string, (g: GroupDescriptives) => React.ReactNode][] = [
@@ -178,7 +209,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
   const matrix = result.matrix;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-7 px-8 py-6 text-regular text-primary tabular-nums select-text">
+    <div className="flex max-w-4xl flex-col gap-7 px-4 py-6 text-regular text-primary tabular-nums select-text">
       {result.analyzed && <AnalyzedView analyzed={result.analyzed} />}
 
       {(result.summary || showP) && (
@@ -198,7 +229,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
               </span>
             )}
           </h3>
-          {result.summary && <p className="max-w-prose">{result.summary}</p>}
+          {result.summary && <p className="max-w-prose whitespace-pre-line">{result.summary}</p>}
         </section>
       )}
 
@@ -278,6 +309,8 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
           ])}
         />
       )}
+
+      {result.sources && <SourcesTable sources={result.sources} statistic={result.sourcesStatistic ?? "F"} />}
 
       {(result.equation || result.stats.length > 0) && (
         <Table
@@ -365,7 +398,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
 
       {result.outlierGroups?.[0]?.grubbs && (
         <Table
-          title="Outliers by column"
+          title={result.outlierGroups[0].set === undefined ? "Outliers by column" : "Outliers by cell"}
           columns={[
             { label: "" },
             { label: "Points", numeric: true },
@@ -385,7 +418,7 @@ export function AnalysisResultsView({ result }: { result: AnalysisResult }) {
 
       {result.outlierGroups && result.outlierGroups.length > 0 && !result.outlierGroups[0].grubbs && (
         <Table
-          title="Outliers by column"
+          title={result.outlierGroups[0].set === undefined ? "Outliers by column" : "Outliers by cell"}
           columns={[
             { label: "" },
             { label: "Points", numeric: true },

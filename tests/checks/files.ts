@@ -27,6 +27,14 @@ check("a heatmap's color legend hidden before 1.1.5 stays hidden", () => {
   deepStrictEqual([options.showLegend, "heatmapShowScale" in options], [false, false]);
 });
 
+check("a table's factors are read as named, a blank one or one not a name left out", () => {
+  const file = fileOf();
+  file.project.nodes.t1.data.Factors = { Groups: " Treatment ", rows: "  " };
+  deepStrictEqual(read(JSON.stringify(file)).project.nodes.t1.data!.factors, { groups: "Treatment" });
+  file.project.nodes.t1.data.Factors = ["Time"];
+  strictEqual(read(JSON.stringify(file)).project.nodes.t1.data!.factors, undefined);
+});
+
 check("a table that doesn't hold together is put straight", () => {
   const file = fileOf();
   Object.assign(file.project.nodes.t1.data, {
@@ -393,4 +401,13 @@ check("a file's choices and numbers stay within what Helix offers", () => {
   );
   deepStrictEqual(o.points?.["A#0"], { size: 20, fill: 1, outline: 6 });
   deepStrictEqual(project.nodes.a3.analysisParams, { q: 50, model: "line", method: "pearson" });
+});
+
+check("a recovery copy reads as its project, and says which file it is of", () => {
+  const recovery = { path: "/Users/me/Data.hlx", title: "Data" };
+  const text = serializeProjectFile(payload, recovery.path, recovery);
+  deepStrictEqual(JSON.parse(text).recovery, recovery);
+  const { project, issues, updated } = read(text);
+  deepStrictEqual([project, issues, updated], [read(serializeProjectFile(payload)).project, [], false]);
+  ok(!("recovery" in JSON.parse(serializeProjectFile(project, recovery.path))));
 });

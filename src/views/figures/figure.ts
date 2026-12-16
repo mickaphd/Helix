@@ -3,14 +3,17 @@
 import {
   clamp,
   DEFAULT_GRAPH_OPTIONS,
+  DRAWING_FONT_SIZE,
   PAGES,
   PANEL_WIDTH,
+  type Drawing,
   type Figure,
   type PageSize,
   type Panel,
   type PanelImage,
   type ProjectNode,
 } from "../../store/types";
+import { placed } from "../../lib/format";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -69,6 +72,9 @@ export function placedAt(
   return { ...what, x: Math.round(x), y: Math.round(y), width };
 }
 const MARGIN = 40;
+
+/** The lines what is moved lines up on, if any. */
+export type Guides = { x?: number; y?: number };
 
 /** How near (px of the page) an edge or center comes before it is drawn to another. */
 export const MAGNET = 5;
@@ -146,7 +152,7 @@ export function resized(
 /** Graphs `rects` (keyed by their place) as `from`, what surrounds them, became `to`: each
  *  moved and scaled with it. */
 export function fitted(rects: Record<number, Rect>, from: Rect, to: Rect): Record<number, Rect> {
-  const f = to.width / from.width;
+  const f = scaleOf(from, to);
   return Object.fromEntries(
     Object.entries(rects).map(([k, r]) => [
       k,
@@ -154,6 +160,58 @@ export function fitted(rects: Record<number, Rect>, from: Rect, to: Rect): Recor
     ]),
   );
 }
+
+/** How much bigger `to` is than `from` (lines all upright have no width: as big). */
+const scaleOf = (from: Rect, to: Rect) => to.width / from.width || 1;
+
+/** A drawing of the page as `from`, what surrounds it and others, became `to`: moved and
+ *  scaled with it, its words too (`fontSize`: theirs while they have none of their own). */
+export function carried(d: Drawing, from: Rect, to: Rect, fontSize: number): Drawing {
+  const f = scaleOf(from, to);
+  const x = (v: number) => placed(to.x + (v - from.x) * f);
+  const y = (v: number) => placed(to.y + (v - from.y) * f);
+  return {
+    ...d,
+    x0: x(d.x0),
+    y0: y(d.y0),
+    ...(d.x1 !== undefined && d.y1 !== undefined && { x1: x(d.x1), y1: y(d.y1) }),
+    ...(f !== 1 && d.text && { fontSize: clamp(Math.round((d.fontSize ?? fontSize) * f), DRAWING_FONT_SIZE) }),
+  };
+}
+
+/** Where a drawing stands on the page: around its ends or corners, or a text's words
+ *  (`size`: none before they are drawn). */
+export function drawingRect(d: Drawing, size = { width: 0, height: 0 }): Rect {
+  if (d.x1 === undefined || d.y1 === undefined)
+    return { x: d.x0 - size.width / 2, y: d.y0 - size.height / 2, width: size.width, height: size.height };
+  return {
+    x: Math.min(d.x0, d.x1),
+    y: Math.min(d.y0, d.y1),
+    width: Math.abs(d.x1 - d.x0),
+    height: Math.abs(d.y1 - d.y0),
+  };
+}
+
+/** Those of a list's `rows` a ⇧-click on `k` picks, as the Finder: from the last one picked
+ *  to it. That one stays last, so another ⇧-click starts from it again. */
+export function through(rows: number[], picked: number[], k: number): number[] {
+  const last = picked.at(-1);
+  const [a, b] = [last === undefined ? -1 : rows.indexOf(last), rows.indexOf(k)];
+  if (a < 0 || a === b) return [k];
+  return [...rows.slice(Math.min(a, b), Math.max(a, b) + 1).filter((r) => r !== last), last!];
+}
+
+/** A rect with `by` px more on each side. */
+export const grown = (r: Rect, by: number): Rect => ({
+  x: r.x - by,
+  y: r.y - by,
+  width: r.width + 2 * by,
+  height: r.height + 2 * by,
+});
+
+/** Whether a place is in a rect. */
+export const within = (at: { x: number; y: number }, r: Rect) =>
+  at.x >= r.x && at.x <= r.x + r.width && at.y >= r.y && at.y <= r.y + r.height;
 
 /** Whether two rects overlap. */
 export const meets = (a: Rect, b: Rect) =>

@@ -5,25 +5,52 @@ import * as React from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { cn } from "./controls";
 
-/** Top bar of a pane: a title, tags saying what it is (gray pills), and buttons on the
- *  right. Dragging it moves the window. Its left inset is `--toolbar-inset`: room for the
- *  traffic lights when the sidebar is hidden. */
-export function Toolbar({ title, tags = [], actions }: { title: string; tags?: string[]; actions?: React.ReactNode }) {
+/** Top bar of a pane: a title, tags saying what it is (gray pills), a `notice` beside them,
+ *  and buttons on the right. Short of room, the tags go and the title stays. Dragging it
+ *  moves the window. Its left inset is `--toolbar-inset`: room for the traffic lights when
+ *  the sidebar is hidden. */
+export function Toolbar({
+  title,
+  tags = [],
+  notice,
+  actions,
+}: {
+  title: string;
+  tags?: string[];
+  notice?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
   return (
     <div
       data-tauri-drag-region
       className="flex h-13 shrink-0 items-center gap-2 pr-3 pl-[var(--toolbar-inset,16px)] transition-[padding] duration-200"
     >
-      <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-2">
+      <div className="@container pointer-events-none flex min-w-0 flex-1 items-center gap-2">
         <h1 className="truncate text-strong">{title}</h1>
         {tags.map((tag) => (
-          <span key={tag} className="shrink-0 rounded-full bg-control px-2 py-0.5 text-small-strong text-secondary">
+          <span
+            key={tag}
+            className="shrink-0 @max-3xs:hidden rounded-full bg-control px-2 py-0.5 text-small-strong text-secondary"
+          >
             {tag}
           </span>
         ))}
+        <div className="pointer-events-auto flex shrink-0">{notice}</div>
       </div>
       {actions}
     </div>
+  );
+}
+
+/** What scrolls under a toolbar: a hairline parts them once it has scrolled, as macOS does. */
+export function Scrolled({ className, ...props }: React.ComponentProps<"div">) {
+  const [scrolled, setScrolled] = React.useState(false);
+  return (
+    <div
+      {...props}
+      onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+      className={cn("-mt-px overflow-auto border-t", scrolled ? "border-separator" : "border-transparent", className)}
+    />
   );
 }
 
@@ -55,6 +82,14 @@ export function SidePanel({
   children: React.ReactNode;
 }) {
   const [resizing, setResizing] = React.useState(false);
+  // Its width glides only as it folds or unfolds: in a window being resized, it would lag
+  // behind what it holds.
+  const [shown, setShown] = React.useState(open);
+  const [folding, setFolding] = React.useState(false);
+  if (open !== shown) {
+    setShown(open);
+    setFolding(!resizing);
+  }
   const start = React.useRef({ x: 0, width });
   const inner = React.useRef<HTMLDivElement>(null);
   // A double-click on the edge fits the panel to what it holds (the sidebar to its
@@ -87,14 +122,19 @@ export function SidePanel({
         "relative flex shrink-0 overflow-hidden",
         side === "right" && "justify-end",
         open && (side === "left" ? "border-r border-separator" : "border-l border-separator"),
-        !resizing && "transition-[width] duration-200",
+        folding && "transition-[width] duration-200",
       )}
+      onTransitionEnd={(e) => e.target === e.currentTarget && setFolding(false)}
     >
       <div ref={inner} style={{ width }} className="flex h-full shrink-0 flex-col">
         <div data-tauri-drag-region className="flex h-13 shrink-0 items-center justify-end px-3">
           {header}
         </div>
-        <div className={cn("min-h-0 flex-1", scrolls ? "overflow-y-auto" : "flex flex-col")}>{children}</div>
+        {scrolls ? (
+          <Scrolled className="min-h-0 flex-1">{children}</Scrolled>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        )}
         {footer && <div className="shrink-0 px-2 py-2">{footer}</div>}
       </div>
       <div
@@ -131,8 +171,8 @@ type SidebarItemProps = Omit<React.ComponentProps<"div">, "title" | "onToggle"> 
 };
 
 /** A sidebar row. With children, it gets a disclosure triangle. The selected row is
- *  gray, and blue while the sidebar has the keyboard (as in the Finder); its list is
- *  the `group` that holds the focus. */
+ *  gray from edge to edge, and blue while the sidebar has the keyboard; its list is the
+ *  `group` that holds the focus. */
 export function SidebarItem({
   icon,
   tags,
@@ -150,13 +190,17 @@ export function SidebarItem({
   return (
     <>
       <div
+        role="treeitem"
+        aria-selected={selected}
+        aria-expanded={hasChildren ? open : undefined}
         className={cn(
-          "flex h-7 items-center gap-1.5 rounded-md pr-2 pl-1 text-regular",
+          "flex h-6 items-center gap-1.5 pr-4 pl-[calc(5px+var(--indent,0px))] text-regular",
           selected && "bg-separator group-focus:bg-accent group-focus:text-white",
           className,
         )}
         {...props}
       >
+        {/* As much room on its right as on its left. */}
         <button
           type="button"
           tabIndex={-1}
@@ -167,13 +211,11 @@ export function SidebarItem({
           }}
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className={cn("text-secondary", selected && "group-focus:text-white", !hasChildren && "invisible")}
+          className={cn("-mr-px text-secondary", selected && "group-focus:text-white", !hasChildren && "invisible")}
         >
           <CaretRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
         </button>
-        <span className={cn("text-secondary", selected && "group-focus:text-white group-focus:[&>svg]:text-white")}>
-          {icon}
-        </span>
+        <span className={cn(selected && "group-focus:[&>svg]:text-white")}>{icon}</span>
         {renaming ? (
           <NameField name={title} onDone={onRename!} />
         ) : (
@@ -183,7 +225,7 @@ export function SidebarItem({
         )}
         {tags && <TagDots colors={tags} ringed={selected && "focus"} />}
       </div>
-      {hasChildren && open && <div className="pl-2">{children}</div>}
+      {hasChildren && open && <div className="[--indent:8px]">{children}</div>}
     </>
   );
 }
@@ -213,7 +255,7 @@ export function TagDots({ colors, ringed }: { colors: string[]; ringed?: "always
 }
 
 /** A name edited in place, as in the Finder: Return or a click away keeps it, Escape
- *  puts it back. The keys and clicks stay in the field. */
+ *  puts it back. The keys and clicks stay in the field (a right-click: a text field's menu). */
 function NameField({ name, onDone }: { name: string; onDone: (name: string) => void }) {
   return (
     <input
@@ -229,6 +271,7 @@ function NameField({ name, onDone }: { name: string; onDone: (name: string) => v
       }}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
       className="h-5 min-w-0 flex-1 rounded-sm bg-surface px-1 text-primary outline-none ring-2 ring-accent"
     />
   );

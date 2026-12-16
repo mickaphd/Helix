@@ -45,6 +45,6 @@ export const xyScatter: GraphModule = {
   points: (options) => options.xyStyle !== "line",
   lines: (options) => options.xyStyle !== "points",
   errorBand: () => true,
-  rightAxis: true,
+  rightAxis: () => true,
   build,
 };

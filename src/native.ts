@@ -10,6 +10,7 @@ import { CheckMenuItem, Menu, Submenu, type MenuOptions } from "@tauri-apps/api/
 import { emit, listen } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import type { RVector } from "./stats/webr";
+import { reason } from "./lib/format";
 
 /** False when the UI runs in a plain browser (`npm run web`, for development) or in the tests. */
 export const isNative = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -113,7 +114,7 @@ export async function serveR(evaluate: (code: string) => Promise<RVector>) {
   await getCurrentWebviewWindow().listen<[number, string]>("r-eval", ({ payload: [id, code] }) =>
     evaluate(code).then(
       (values) => invoke("r_result", { id, values }),
-      (err: unknown) => invoke("r_result", { id, error: err instanceof Error ? err.message : String(err) }),
+      (err: unknown) => invoke("r_result", { id, error: reason(err) }),
     ),
   );
   await invoke("r_ready");
@@ -127,6 +128,9 @@ export function setDocument(title: string, path: string | null, edited: boolean,
   if (!isNative) return;
   void invoke("set_document", { title, path, edited, blank });
 }
+
+/** Whether something is being typed in the window that its page hasn't kept yet. */
+export const setTyping = (typing: boolean) => void (isNative && invoke("set_typing", { typing }));
 
 /** Recent projects (newest first), also listed by macOS in the Dock icon's menu. */
 export function setRecentDocuments(paths: string[]) {
@@ -165,6 +169,11 @@ export function setSpinner(at: [number, number] | null) {
 /** Helix's website, GitHub page, releases or Buy Me a Coffee page, in the default browser. */
 export const openLink = (link: "website" | "github" | "releases" | "coffee") => void invoke("open_link", { link });
 
+/** How narrow this window can be made; one narrower widens, staying on its screen. */
+export function setMinWidth(width: number) {
+  if (isNative) void invoke("set_min_width", { width });
+}
+
 /** Calls `handler` now and whenever the window enters or leaves full screen. */
 export function onFullscreenChange(handler: (fullscreen: boolean) => void) {
   if (!isNative) return () => {};
@@ -193,8 +202,22 @@ export function setTheme(theme: Theme) {
 // Each project has its own window. The shell knows which window holds which
 // file, so it decides where a project opens (see projects.rs, `Projects`).
 
-/** A project file for a window to open; `untitled`: as a new document, like the sample. */
-type Opening = { path: string; untitled: boolean };
+/** What a window opens: the file to read (`from`; none: a blank project), the project's own
+ *  file (`path`; none: a new document, like the sample, under `title` or its file's), and
+ *  what to say of a recovery copy (see recovery.rs). */
+export type Opening = {
+  from: string | null;
+  path: string | null;
+  title: string | null;
+  notice: "recovered" | "file-changed" | "set-aside" | null;
+};
+
+/** Keeps `text`, the project with its unsaved changes, as this window's recovery copy. */
+export const writeCopy = (text: string) =>
+  isNative ? invoke("write_copy", new TextEncoder().encode(text)) : Promise.resolve();
+
+/** Shows in the Finder the copies Helix couldn't open. */
+export const showSetAside = () => void invoke("show_set_aside");
 
 /** Why projects didn't open: a file that is gone (moved or deleted since), or a window that
  *  couldn't be made. */
@@ -203,6 +226,9 @@ export type OpenFailure = { kind: "gone"; path: string } | { kind: "failed"; mes
 /** Opens projects: in their window if they're open, in this one if it's blank, else in new
  *  ones. Rejects with an `OpenFailure`; a file gone opens nothing. */
 export const openProjects = (paths: string[]) => invoke("open_projects", { paths });
+
+/** Whether another window holds the project file at `path`. */
+export const openElsewhere = (path: string) => invoke<boolean>("open_elsewhere", { path });
 
 /** True for the first window that asks in this launch: the one that checks for updates. */
 export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check") : Promise.resolve(false));

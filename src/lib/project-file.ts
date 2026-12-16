@@ -14,6 +14,8 @@ import {
   GRAPH_CHOICES,
   GRAPH_LIMITS,
   MAX_REF_LINES,
+  REF_BANDS,
+  REF_LINE_WIDTH,
   DRAWING_KINDS,
   MAX_DRAWINGS,
   REF_LABEL_PLACES,
@@ -39,9 +41,12 @@ import {
   DRAWING_FONT_SIZE,
   SAME_AS_FILL,
   type SeriesStyle,
+  type Factors,
   type TableData,
   type Transform,
   TAG_COLORS,
+  TEXT_STYLES,
+  type TextStyle,
   type TagColor,
   TRANSFORMS,
   Z_WITHIN,
@@ -88,13 +93,20 @@ export interface ProjectFilePayload {
   activeNodeId: string | null;
 }
 
+/** What a recovery copy says of its project (recovery.rs): its file, if it was saved once. */
+interface Recovery {
+  path: string | null;
+  title: string;
+}
+
 // ── Writing ──────────────────────────────────────────────────────────────
 
 /** The project as its file's text; written at `path`, the images of its figures are found
  *  from its folder first (`relative`). */
 export function serializeProjectFile(
   { nodes, rootOrder, childOrder, activeNodeId }: ProjectFilePayload,
-  path?: string,
+  path?: string | null,
+  recovery?: Recovery,
 ): string {
   const withImages = (n: ProjectNode): ProjectNode => {
     if (!path || !n.figure?.panels.some((p) => p.image)) return n;
@@ -109,7 +121,7 @@ export function serializeProjectFile(
     childOrder,
     activeNodeId,
   };
-  return format({ app: "helix", schemaVersion: 1, savedAt: new Date().toISOString(), project }, "") + "\n";
+  return format({ app: "helix", schemaVersion: 1, savedAt: new Date().toISOString(), recovery, project }, "") + "\n";
 }
 
 /** Indented JSON, with each list of plain values (a table row, the column names)
@@ -129,9 +141,11 @@ function format(value: unknown, indent: string): string {
 
 // ── Reading ──────────────────────────────────────────────────────────────
 
-/** What the user should know of a file opened: something in it that couldn't be read as is. */
-interface ProjectIssue {
+/** What the user should know of a file opened: something in it that couldn't be read as is,
+ *  or a recovery copy; one `setAside` can be shown in the Finder. */
+export interface ProjectIssue {
   message: string;
+  setAside?: boolean;
 }
 
 type Obj = Record<string, unknown>;
@@ -159,7 +173,7 @@ const NODE_KEYS = Object.keys({
 // prettier-ignore
 const DATA_KEYS = Object.keys({
   columns: 1, rows: 1, groups: 1, replicates: 1, summary: 1, excluded: 1,
-  widths: 1, freezeTitle: 1,
+  widths: 1, freezeTitle: 1, factors: 1,
 } satisfies Record<keyof TableData, 1>);
 
 // Graph options without a default, by the kind of value they hold.
@@ -170,6 +184,7 @@ type OptionalOption = {
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", binWidth: "number",
   y2Min: "number", y2Max: "number", y2Step: "number", y2Sets: "texts", noTitles: "texts",
+  titleStyle: "textStyle", xTitleStyle: "textStyle", yTitleStyle: "textStyle", y2TitleStyle: "textStyle",
   sigAnalysisId: "text", sigPairs: "texts", sigSize: "number", regAnalysisId: "text", xVariable: "text", yVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text",
   palette: "palette", series: "styles", points: "pointStyles",
@@ -278,12 +293,24 @@ function readRefLines(v: unknown): RefLine[] | undefined {
     .filter((l): l is Obj => isObj(l) && isFiniteNumber(l.value))
     .slice(0, MAX_REF_LINES)
     .map((raw) => {
-      const l = canonical(raw, ["value", "dash", "width", "color", "label", "labelPlace"]);
+      // prettier-ignore
+      const l = canonical(raw, [
+        "value", "from", "band", "error", "bandFill", "bandColor", "dash", "width", "color", "label", "labelPlace",
+      ]);
+      const from = isObj(l.from) ? canonical(l.from, ["table", "set"]) : {};
       return defined({
         ...l,
         value: l.value as number,
+        from:
+          typeof from.table === "string" && typeof from.set === "string"
+            ? { table: from.table, set: from.set }
+            : undefined,
+        band: oneOf(REF_BANDS, l.band),
+        error: isFiniteNumber(l.error) && l.error > 0 ? l.error : undefined,
+        bandFill: within(l.bandFill, GRAPH_LIMITS.bandFill),
+        bandColor: isHex(l.bandColor) ? l.bandColor : undefined,
         dash: oneOf(GRAPH_CHOICES.lineDash, l.dash) ?? "dash",
-        width: within(l.width, GRAPH_LIMITS.lineWidth) ?? 1,
+        width: within(l.width, REF_LINE_WIDTH) ?? 1,
         color: isHex(l.color) ? l.color : undefined,
         label: typeof l.label === "string" && l.label ? l.label : undefined,
         labelPlace: oneOf(REF_LABEL_PLACES, l.labelPlace),
@@ -305,7 +332,7 @@ function readDrawings(v: unknown): Drawing[] | undefined {
     .map((raw) => {
       // prettier-ignore
       const d = canonical(raw, [
-        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor", "behind",
+        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor", "textStyle", "behind",
       ]);
       const kind = oneOf(DRAWING_KINDS, d.kind);
       const text = typeof d.text === "string" && d.text ? d.text : undefined;
@@ -326,11 +353,18 @@ function readDrawings(v: unknown): Drawing[] | undefined {
         text,
         fontSize: within(d.fontSize, DRAWING_FONT_SIZE),
         textColor: isHex(d.textColor) ? d.textColor : undefined,
+        textStyle: readTextStyle(d.textStyle),
         behind: d.behind === true && kind !== "text" && kind !== "arrow" ? true : undefined,
       }) as Drawing;
     })
     .filter((d): d is Drawing => d !== undefined)
     .slice(0, MAX_DRAWINGS);
+  return out.length ? out : undefined;
+}
+
+/** A text's style: the ones Helix knows, in their order; none, undefined. */
+function readTextStyle(v: unknown): TextStyle[] | undefined {
+  const out = Array.isArray(v) ? TEXT_STYLES.filter((s) => v.some((t) => lower(t) === s)) : [];
   return out.length ? out : undefined;
 }
 
@@ -372,6 +406,7 @@ const READ_OPTION = {
     isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => isFiniteNumber(n))) : undefined,
   refLines: readRefLines,
   drawings: readDrawings,
+  textStyle: readTextStyle,
   color: (v: unknown) => (isHex(v) ? v : undefined),
   dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
 };
@@ -430,6 +465,7 @@ function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColo
     excluded: excluded.length ? excluded : undefined,
     widths: Object.keys(widths).length ? (widths as Record<string, number>) : undefined,
     freezeTitle: d.freezeTitle === true || undefined,
+    factors: factorsOf(d.factors),
   } as TableData);
   if (isGrouped(data) && columns.length > lead) {
     const groups = [...new Set(columns.slice(lead).map(seriesKeyOf))];
@@ -438,6 +474,15 @@ function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColo
       data = defined(regroupTable(data, groups.length, replicates, type === "xy" ? "xy" : "grouped"));
   }
   return { data, colors: { series: colors(seriesColors), cells: colors(pointColors) }, beyond };
+}
+
+/** A grouped table's factors: their names as typed, none when blank. */
+function factorsOf(v: unknown): Factors | undefined {
+  if (!isObj(v)) return undefined;
+  const f = canonical(v, ["groups", "rows"]);
+  const name = (x: unknown) => cellText(x)?.trim() || undefined;
+  const factors = defined({ groups: name(f.groups), rows: name(f.rows) });
+  return Object.keys(factors).length ? factors : undefined;
 }
 
 /** What a graph of each type drew before 1.1.5, when these had no setting yet. */

@@ -34,7 +34,7 @@ interface Property {
 // prettier-ignore
 const PROPERTIES: Property[] = [
   { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds", "sigWidth", "sigSize", "sigGap"] },
-  { id: "layout", label: "Layout", keys: ["kind", "shape", "xyStyle", "residualsAs", "groupLayout", "whiskers", "whiskerWidth", "showPoints", "bars", "survivalShowCensors", "survivalShowBand", "survivalAtRisk", "volcanoLabelCount", "pieShowPercent", "heatmapShowValues"], help: "How it is drawn (Draw as, Groups, Show…), from a graph of the same type." },
+  { id: "layout", label: "Layout", keys: ["kind", "shape", "xyStyle", "residualsAs", "axisHolds", "groupLayout", "whiskers", "whiskerWidth", "showPoints", "bars", "survivalShowCensors", "survivalShowBand", "survivalAtRisk", "volcanoLabelCount", "pieShowPercent", "heatmapShowValues"], help: "How it is drawn (Draw as, Groups, Show…), from a graph of the same type." },
   { id: "points", label: "Points", keys: ["pointSize", "pointShape", "pointFill", "pointOutline", "pointOutlineColor"] },
   { id: "shapes", label: "Fill and outline", keys: ["fill", "outline", "outlineColor", "barGap"] },
   { id: "lines", label: "Lines", keys: ["lineWidth", "lineDash", "lineColor"] },
@@ -44,11 +44,15 @@ const PROPERTIES: Property[] = [
   { id: "colors", label: "Colors", keys: ["palette"], series: ["color"] },
   { id: "marks", label: "Series marks", series: ["shape", "dash", "pattern"], help: "Each series' shape, dash and pattern, in order." },
   { id: "styled", label: "Points styled one by one", keys: ["points"], off: true, help: "Taken only between graphs of the same table." },
-  { id: "text", label: "Text size and spacing", keys: ["fontSize", "xTitleGap", "yTitleGap", "y2TitleGap"] },
+  { id: "text", label: "Text size, style and spacing", keys: ["fontSize", "xTitleGap", "yTitleGap", "y2TitleGap", "titleStyle", "xTitleStyle", "yTitleStyle", "y2TitleStyle"] },
   { id: "titles", label: "Titles", keys: ["title", "xLabel", "yLabel", "y2Label", "noTitles"], off: true },
   { id: "ranges", label: "Axis ranges", keys: ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep", "y2Min", "y2Max", "y2Step"], off: true },
   { id: "refLines", label: "Reference lines", keys: ["refLines"], off: true },
-  { id: "axes", label: "Axis scales and thickness", keys: ["xScale", "yScale", "y2Scale", "axisWidth"] },
+  {
+    id: "axes",
+    label: "Axis scales, numbers and thickness",
+    keys: ["xScale", "yScale", "y2Scale", "xNumbers", "yNumbers", "y2Numbers", "axisWidth"],
+  },
   { id: "sheet", label: "Size and background", keys: ["width", "height", "background"] },
 ];
 
@@ -71,7 +75,7 @@ export function matched(target: Matched, example: Matched, ids: string[]): Graph
   const picked = PROPERTIES.filter((p) => ids.includes(p.id));
   const axisOf = (k: string) => /^([xy])(Min|Max|Step|Scale)$/.exec(k)?.[1] as "x" | "y" | undefined;
   const takes = (k: keyof GraphOptions) => {
-    if (k.startsWith("y2")) return !!(GRAPHS[target.type].rightAxis && GRAPHS[example.type].rightAxis);
+    if (k.startsWith("y2")) return [target, example].every((g) => GRAPHS[g.type].rightAxis?.(g.options));
     const axis = axisOf(k);
     if (axis) return axisKind(target.type, target.options, axis) === axisKind(example.type, example.options, axis);
     if (LAYOUT.has(k)) return target.type === example.type;
