@@ -1,6 +1,6 @@
 // A graph's Format panel. Every graph has the same sections in the same order:
-// Statistics · Data · Style · Series · Selected points · Drawings · Text · Axes · Match ·
-// Export. A section with nothing for this graph (or no point selected) is left out, the
+// Statistics · Data · Style · Series · Selected points · Drawings · Title and font · Axes · Reference
+// lines · Match · Export. A section with nothing for this graph (or no point selected) is left out, the
 // others never move. Statistics, Data, Style and Axes, which vary with the graph, have their
 // own file (`*-section.tsx`), Drawings and Match too; the others are here. Which sections
 // are open is one app-wide preference, kept across graphs and launches; Statistics starts
@@ -20,10 +20,9 @@ import { Button } from "../../../ui/controls";
 import { Section, Stepper, useFold } from "../../../components/inspector";
 import { paletteColor, paletteOf, reversedPalette, savedPalette, withoutColors } from "../../../lib/palettes";
 import { GRAPH_LIMITS, type GraphOptions, type PointStyle, type SeriesStyle } from "../../../store/types";
-import { GRAPHS, newGraphOptions } from "..";
+import { GRAPHS, hasValueAxis, newGraphOptions } from "..";
 import type { ExportFormat, Resolution } from "../plot/graph-export";
 import { ExportRows } from "./export-rows";
-import { withTitle } from "../plot/layouts";
 import { Choice, OutlineRows, PercentRow, PaletteRow, SeriesRow, SizeRow, TextRow, Toggle } from "./panel-controls";
 import { statisticsControls } from "./statistics-section";
 import { dataControls } from "./data-section";
@@ -31,6 +30,7 @@ import { styleControls } from "./style-section";
 import { axesControls } from "./axes-section";
 import type { SectionContext } from "./panel-controls";
 import { NOT_SIGNIFICANT, NS, VOLCANO_SERIES } from "../types/volcano";
+import { ReferenceSection } from "./reference-section";
 import { MatchSection } from "./match-graph";
 import { DrawingsSection } from "./drawings-section";
 
@@ -49,6 +49,9 @@ interface Props extends SectionContext {
   graphId: string;
   /** Each axis's title as drawn, by its settings key: one given by default shows in Text. */
   drawnTitles: Partial<Record<"x" | "y" | "y2", string>>;
+  /** The reference line whose settings show, by its place. */
+  refLine: number | null;
+  setRefLine: (i: number | null) => void;
   setSeriesStyle: (key: string, style: SeriesStyle) => void;
   selection?: Selection;
   /** The graph's drawings, the one picked, and what the Drawings section does with them. */
@@ -95,7 +98,6 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
   "bandColor",
   "pieShowPercent",
   "heatmapShowValues",
-  "showLegend",
   "volcanoLabelCount",
 ];
 
@@ -113,7 +115,12 @@ const AXES_OPTIONS: (keyof GraphOptions)[] = [
   "yNumbers",
   "y2Numbers",
   "axisWidth",
-  "refLines",
+  "xTitleGap",
+  "yTitleGap",
+  "y2TitleGap",
+  "xTitleStyle",
+  "yTitleStyle",
+  "y2TitleStyle",
   "y2Sets",
   "y2Scale",
   "y2Min",
@@ -129,8 +136,9 @@ export const SECTIONS = [
   "Series",
   "Selected points",
   "Drawings",
-  "Text",
+  "Title and font",
   "Axes",
+  "Reference lines",
   "Match",
   "Export",
 ];
@@ -139,16 +147,6 @@ export function FormatPanel(props: Props) {
   const { graphType, options, set, seriesNames, setSeriesStyle, selection } = props;
   const module = GRAPHS[graphType];
   const { family, horizontal } = module;
-  const shownAxes = module.axes(options, props.atValues);
-  const hasAxes = !!(shownAxes.x || shownAxes.y);
-  // The keys of an axis as shown: horizontal bars keep their value axis's in y, their rows' in x.
-  const keyOf = (shown: "X" | "Y") => ((shown === "X") === !horizontal ? "x" : "y");
-  // The axes titled in Text, as shown, with their keys: X, Y, and a right Y axis once it holds a data set.
-  const titled: [string, "x" | "y" | "y2"][] = [
-    ["X", keyOf("X")],
-    ["Y", keyOf("Y")],
-    ...(module.rightAxis?.(options) && options.y2Sets?.length ? [["Right Y", "y2"] as [string, "y2"]] : []),
-  ];
   // A section folds or unfolds by its title; with ⌥, every section does the same.
   const fold = useFold(SECTIONS);
 
@@ -183,7 +181,7 @@ export function FormatPanel(props: Props) {
           title="Statistics"
           icon={<SigmaIcon />}
           {...fold("Statistics")}
-          action={reset(["sigDisplay", "sigEnds", "sigWidth", "sigSize", "sigGap"])}
+          action={reset(["sigDisplay", "sigEnds", "sigWidth", "sigSize", "sigGap", "sigShifts", "note"])}
         >
           {statistics}
         </Section>
@@ -202,7 +200,12 @@ export function FormatPanel(props: Props) {
       )}
 
       {(seriesNames.length > 0 || family === "heatmap") && (
-        <Section title="Series" icon={<PaletteIcon />} {...fold("Series")} action={reset(["series"])}>
+        <Section
+          title="Series"
+          icon={<PaletteIcon />}
+          {...fold("Series")}
+          action={reset(["series", "showLegend", "legend"])}
+        >
           {/* A new palette drops the colors picked by hand, not the rest of their style. */}
           <PaletteRow
             value={palette}
@@ -234,6 +237,10 @@ export function FormatPanel(props: Props) {
               />
             );
           })}
+          {/* Once it names several series (a heatmap's color legend, always). */}
+          {module.legend && (seriesNames.length > 1 || family === "heatmap") && (
+            <Toggle label="Show legend" checked={options.showLegend} onChange={(showLegend) => set({ showLegend })} />
+          )}
         </Section>
       )}
 
@@ -291,22 +298,10 @@ export function FormatPanel(props: Props) {
       <DrawingsSection {...props.drawings} {...fold("Drawings")} />
 
       <Section
-        title="Text"
+        title="Title and font"
         icon={<TextTIcon />}
-        {...fold("Text")}
-        action={reset([
-          "fontSize",
-          "xTitleGap",
-          "yTitleGap",
-          "y2TitleGap",
-          "titleStyle",
-          "xTitleStyle",
-          "yTitleStyle",
-          "y2TitleStyle",
-          "legend",
-          "note",
-          "sigShifts",
-        ])}
+        {...fold("Title and font")}
+        action={reset(["fontSize", "titleStyle"])}
       >
         <TextRow
           label="Title"
@@ -315,31 +310,6 @@ export function FormatPanel(props: Props) {
           style={options.titleStyle}
           onStyle={(titleStyle) => set({ titleStyle })}
         />
-        {hasAxes && (
-          <>
-            {titled.map(([shown, k]) => (
-              <TextRow
-                key={shown}
-                label={`${shown} axis title`}
-                value={options.noTitles?.includes(k) ? "" : options[`${k}Label`] || (props.drawnTitles[k] ?? "")}
-                onChange={(label) => set(withTitle(options, k, label))}
-                style={options[`${k}TitleStyle`]}
-                onStyle={(style) => set({ [`${k}TitleStyle`]: style })}
-              />
-            ))}
-            {titled.map(([shown, k]) => (
-              <Stepper
-                key={shown}
-                label={`${shown} title spacing (px)`}
-                help="The space between the axis and its title; dragging the title sets it too."
-                value={options[`${k}TitleGap`]}
-                {...GRAPH_LIMITS[`${k}TitleGap`]}
-                step={2}
-                onChange={(gap) => set({ [`${k}TitleGap`]: gap })}
-              />
-            ))}
-          </>
-        )}
         <Stepper
           label="Font size (px)"
           value={options.fontSize}
@@ -353,6 +323,21 @@ export function FormatPanel(props: Props) {
         <Section title="Axes" icon={<RulerIcon />} {...fold("Axes")} action={reset(AXES_OPTIONS)}>
           {axes}
         </Section>
+      )}
+
+      {hasValueAxis(family) && (
+        <ReferenceSection
+          lines={options.refLines ?? []}
+          axis={horizontal ? "X" : "Y"}
+          at={props.newLineAt}
+          nodes={props.nodes}
+          tableId={props.tableId}
+          palette={palette}
+          open={props.refLine}
+          setOpen={props.setRefLine}
+          onChange={(lines) => set({ refLines: lines.length ? lines : undefined })}
+          {...fold("Reference lines")}
+        />
       )}
 
       <MatchSection key={props.graphId} graphId={props.graphId} set={set} {...fold("Match")} />

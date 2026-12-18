@@ -32,7 +32,7 @@ export const WITH_ERROR_BARS = new Set<GraphType>([
 const WITH_CENTER_LINE = new Set<GraphType>(["individual", "grouped-scatter"]);
 
 // ── Style: how the marks look ───────────────────────────────────────────
-// One group per thing drawn (Bars, Box, Points…, Lines, Error bars, Legend), each only while
+// One group per thing drawn (Bars, Box, Points…, Lines, Error bars), each only while
 // it is drawn, after the choice of how the graph is drawn (Draw as, Groups). Inside a
 // group: whether it is shown, then its size or gap, fill, outline and outline color.
 
@@ -42,28 +42,14 @@ export function styleControls(context: SectionContext): React.ReactNode {
   const lines = linesGroup(context);
   const errors = errorsGroup(context);
   const fit = fitGroup(context);
-  const legend = legendGroup(context);
-  return own || lines || errors || fit || legend ? (
+  return own || lines || errors || fit ? (
     <>
       {own}
       {lines}
       {errors}
       {fit}
-      {legend}
     </>
   ) : null;
-}
-
-/** The legend, on a graph that draws one: once it shows several series (a heatmap's color
- *  legend, always). The same switch on every graph. */
-function legendGroup({ graphType, options, set, seriesNames }: SectionContext) {
-  const { legend, family } = GRAPHS[graphType];
-  if (!legend || (seriesNames.length < 2 && family !== "heatmap")) return null;
-  return (
-    <Group title="Legend">
-      <Toggle label="Show legend" checked={options.showLegend} onChange={(showLegend) => set({ showLegend })} />
-    </Group>
-  );
 }
 
 /** A regression's line or a fitted curve, while drawn: its thickness, dashes and color,

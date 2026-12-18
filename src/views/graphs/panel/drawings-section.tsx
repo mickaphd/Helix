@@ -11,8 +11,9 @@ import { ItemRow, Section } from "../../../components/inspector";
 import { separator } from "../../../menus";
 import { confirmDelete, popupMenu } from "../../../native";
 import type { Drawing } from "../../../store/types";
+import { ColorDot } from "./panel-controls";
 import { TOOLS } from "../drawings/drawing-bar";
-import { styleItems } from "../../../text-menu";
+import { wordsItems } from "../../../text-menu";
 import { INK } from "../plot/paint";
 
 /** Each drawing's name: its words, else its kind and its number among drawings of that kind. */
@@ -36,8 +37,8 @@ type DrawingActions = {
   remove: (ks: number[]) => void;
   /** Draws drawing `k` over the others (`front`), or under them. */
   restack: (k: number, front: boolean) => void;
-  /** Writes drawing `k`'s words in `style`. */
-  setStyle: (k: number, style: Drawing["textStyle"]) => void;
+  /** Changes how drawing `k`'s words are written: their style, where they are set. */
+  setWords: (k: number, patch: Pick<Drawing, "textStyle" | "align">) => void;
   /** Draws drawing `k` under the data or over it (a graph's: none on a figure). */
   setBehind?: (k: number, on: boolean) => void;
   /** Drawing `k`'s right-click menu, where it isn't `drawingMenu` (one of several picked on a figure). */
@@ -45,16 +46,20 @@ type DrawingActions = {
 };
 
 /** Drawing `k`'s right-click menu, in the section and on the plot: it is picked first. */
-export function drawingMenu({ drawings, choose, remove, restack, setStyle, setBehind }: DrawingActions, k: number) {
+export function drawingMenu({ drawings, choose, remove, restack, setWords, setBehind }: DrawingActions, k: number) {
   choose(k);
   const d = drawings[k];
   void popupMenu([
+    { item: "Cut" },
+    { item: "Copy" },
+    { item: "Paste" },
+    separator,
     { text: "Bring to Front", enabled: k < drawings.length - 1, action: () => restack(k, true) },
     { text: "Send to Back", enabled: k > 0, action: () => restack(k, false) },
     ...(setBehind && d.kind !== "text" && d.kind !== "arrow"
       ? [{ text: "Behind Data", checked: d.behind === true, action: () => setBehind(k, !d.behind) }]
       : []),
-    ...(d.text ? [separator, ...styleItems(d.textStyle, (style) => setStyle(k, style))] : []),
+    ...(d.text ? [separator, ...wordsItems(d, (patch) => setWords(k, patch))] : []),
     separator,
     { text: "Delete", action: () => remove([k]) },
     {
@@ -92,10 +97,7 @@ export function DrawingsSection({
               menu(k);
             }}
             after={
-              <span
-                className="size-3 shrink-0 rounded-full border border-edge"
-                style={{ background: (d.kind === "text" ? (d.textColor ?? d.color) : d.color) ?? INK }}
-              />
+              <ColorDot color={(d.kind === "text" ? (d.textColor ?? d.color) : d.color) ?? INK} className="size-4" />
             }
           />
         ))}

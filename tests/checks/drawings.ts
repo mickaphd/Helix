@@ -5,6 +5,7 @@ import { serializeProjectFile } from "../../src/lib/project-file";
 import { DRAWING_FONT_SIZE, GRAPH_LIMITS, type Drawing } from "../../src/store/types";
 import { withOpacity } from "../../src/lib/palettes";
 import {
+  copiesUpdate,
   drawingAt,
   drawingIndex,
   drawingOf,
@@ -18,6 +19,7 @@ import {
   resized,
   textResized,
 } from "../../src/views/graphs/drawings/drawings";
+import { clipOf, pastedFrom } from "../../src/views/graphs/drawings/drawing-clipboard";
 import { drawingNames } from "../../src/views/graphs/panel/drawings-section";
 import { newGraphOptions } from "../../src/views/graphs";
 import { pieOnSheet } from "../../src/views/graphs/plot/layouts";
@@ -175,7 +177,7 @@ check("a shape drawn by hand with a tool becomes a drawing of its kind, at the v
   // Nothing to place: no drawing.
   strictEqual(drawingOf("line", { type: "line", x0: 1, y0: 2 }), undefined);
   strictEqual(drawingOf("select", box), undefined);
-  deepStrictEqual(newText(5, 100), { kind: "text", x0: 5, y0: 100, text: "Text", width: 1.5, dash: "solid" });
+  deepStrictEqual(newText(5, 100), { kind: "text", x0: 5, y0: 100, width: 1.5, dash: "solid" });
 });
 
 check("a drawing is picked where it lies, dragged by as much as the pointer, resized by its handles", () => {
@@ -309,4 +311,66 @@ check("a pie takes drawings anywhere on its sheet, its hidden axes' 0 to 100, an
   strictEqual((over.layout.margin as { t: number }).t, 44);
   strictEqual((over.data[0] as { domain: { y: number[] } }).domain.y[1], 1);
   strictEqual(pieOnSheet(figureOf("mean-error", twoColumns, options), options, drawn), undefined);
+});
+
+check("drawings are copied in px and pasted aside of those there, on any axes, with all their style", () => {
+  // A plot area of 200 by 100 px: X from 0 to 20, Y log from 1 to 100, up.
+  const toPx = (x: number, y: number) => ({ x: x * 10, y: 100 - 50 * Math.log10(y) });
+  const fromPx = (p: { x: number; y: number }) => ({ x: p.x / 10, y: 10 ** ((100 - p.y) / 50) });
+  const graph = { size: { width: 200, height: 100 }, fontSize: 12, behind: true };
+  const px = (p: { x: number; y: number }) => p;
+  const same = (x: number, y: number) => ({ x, y });
+  const page = { size: { width: 800, height: 1000 }, fontSize: 13 };
+  const arrow = { kind: "arrow", x0: 2, y0: 10, x1: 6, y1: 10, width: 3, dash: "solid", color: "#D55E00" } as Drawing;
+  const words = { kind: "text", x0: 4, y0: 10, text: "a\nb", align: "left", width: 1.5, dash: "solid" } as Drawing;
+  const clip = clipOf([arrow, words], 12, toPx);
+
+  // Beside the original, then beside the first copy; a text of the graph's own size stays so.
+  const one = pastedFrom(clip, [arrow, words], graph, toPx, fromPx);
+  deepStrictEqual(one[0], { ...arrow, x0: 3, y0: 6.30957, x1: 7, y1: 6.30957 });
+  deepStrictEqual(one[1], { ...words, x0: 5, y0: 6.30957 });
+  strictEqual(pastedFrom(clip, [arrow, words, ...one], graph, toPx, fromPx)[0].x0, 4);
+  // Cut, they come back where they were.
+  deepStrictEqual(pastedFrom(clip, [], graph, toPx, fromPx), [arrow, words]);
+  // On a figure: as many px, the text at the size it had.
+  deepStrictEqual(pastedFrom(clip, [], page, same, px), [
+    { ...arrow, x0: 20, y0: 50, x1: 60, y1: 50 },
+    { ...words, x0: 40, y0: 50, fontSize: 12 },
+  ]);
+
+  // From a place the graph doesn't have: at its center. Near the far corner: the other way.
+  const far = { kind: "rect", x0: 600, y0: 700, x1: 640, y1: 720, width: 1.5, dash: "solid", behind: true } as Drawing;
+  const brought = pastedFrom(clipOf([far], 13, same), [], graph, same, px)[0];
+  deepStrictEqual([brought.x0, brought.y0, brought.x1, brought.y1, brought.behind], [80, 40, 120, 60, true]);
+  const corner = { ...far, x0: 170, y0: 85, x1: 198, y1: 98 };
+  strictEqual(pastedFrom(clipOf([corner], 13, same), [corner], graph, same, px)[0].x0, 160);
+  // Nothing lies under a figure's data; what isn't a drawing pastes nothing.
+  strictEqual(pastedFrom(clipOf([far], 13, same), [], page, same, px)[0].behind, undefined);
+  for (const other of ["", "12\t13", "{}", '[{"kind":"spiral","x0":1,"y0":2}]'])
+    deepStrictEqual(pastedFrom(other, [], page, same, px), []);
+
+  // ⌥ dragging: the copy drawn after the others, then taken away.
+  const flat = { x: false, y: false };
+  const drawn = drawingParts([arrow, words], flat, 12) as {
+    shapes: { name: string }[];
+    annotations: { name: string }[];
+  };
+  const names = (u: { shapes: unknown[]; annotations: unknown[] }) =>
+    [...u.shapes, ...u.annotations].map((part) => (part as { name: string }).name);
+  const during = copiesUpdate(drawn, [words], 2, flat, 12);
+  deepStrictEqual(names(during), ["drawing:0", "drawing:0", "drawing:1", "drawing:2"]);
+  deepStrictEqual(copiesUpdate(during as typeof drawn, [], 2, flat, 12), drawn);
+});
+
+check("a text is picked wherever its words stand, out of the plot area too, where no shape shows", () => {
+  const style = { width: 1.5, dash: "solid" } as const;
+  const drawings: Drawing[] = [
+    { kind: "text", x0: 50, y0: 0, text: "a", ...style },
+    { kind: "rect", x0: 0, y0: -20, x1: 100, y1: 20, ...style },
+  ];
+  const same = (x: number, y: number) => ({ x, y });
+  const box = (k: number) => (k === 0 ? ([40, -10, 60, 10] as [number, number, number, number]) : undefined);
+  strictEqual(drawingAt(drawings, { x: 50, y: -5 }, same, box, false), 0);
+  strictEqual(drawingAt(drawings, { x: 20, y: -5 }, same, box, false), undefined);
+  strictEqual(drawingAt(drawings, { x: 20, y: 5 }, same, box), 1);
 });

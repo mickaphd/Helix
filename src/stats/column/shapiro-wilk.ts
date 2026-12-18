@@ -3,6 +3,7 @@
 // said in plain words. A column R can't test (fewer than 3 values, more than 5000, or all
 // identical) gets no result, and the notes say so. Here a small P is bad news: it says
 // the data depart from the distribution.
+import { andList, pText } from "../../lib/format";
 import type { AnalysisOutcome, Column, NormalityRow } from "../types";
 import { dataGroups, describe, rVec } from "./base";
 import { evalNamedVector } from "../webr";
@@ -11,23 +12,20 @@ import { evalNamedVector } from "../webr";
  *  a departure is P < 0.05, as everywhere. */
 const passes = (p: number | null) => (p == null ? null : p >= 0.05);
 
-const quoted = (rows: NormalityRow[]) => rows.map((r) => `“${r.group}”`).join(", ");
-
 /** What the results mean for the choice of a test. */
 function conclusion(rows: NormalityRow[]): string {
   const tested = rows.filter((r) => r.p != null);
   if (!tested.length) return "No data set could be tested.";
   const failing = tested.filter((r) => !passes(r.p));
-  const all = tested.length === 1 ? "These data are" : "Every data set is";
   if (!failing.length)
-    return `${all} consistent with a normal (Gaussian) distribution: parametric tests (t tests, ANOVA) suit these data.`;
-  const lognormal = tested.every((r) => passes(r.logP));
-  return (
-    `${quoted(failing)} ${failing.length === 1 ? "departs" : "depart"} from a normal (Gaussian) distribution. ` +
-    (lognormal
-      ? `${all} consistent with a lognormal distribution: a lognormal t test suits these data, or a nonparametric test.`
-      : "Prefer a nonparametric test (Mann-Whitney, Wilcoxon, Kruskal-Wallis, Friedman).")
-  );
+    return "The data don't show a departure from a normal distribution: t tests and ANOVA can be used. With few values, the test can miss one.";
+  const departs =
+    failing.length > 1
+      ? `${andList(failing.map((r) => `${r.group} (${pText(r.p)})`))} don't follow a normal distribution.`
+      : `${failing[0].group} doesn't follow a normal distribution (${pText(failing[0].p)}).`;
+  return tested.every((r) => passes(r.logP))
+    ? `${departs} The data don't show a departure from a lognormal distribution: a lognormal t test can be used, or a nonparametric test.`
+    : `${departs} A nonparametric test suits these data better (Mann-Whitney, Wilcoxon, Kruskal-Wallis or Friedman).`;
 }
 
 export async function runNormality(columns: Column[]): Promise<AnalysisOutcome> {
@@ -59,7 +57,7 @@ export async function runNormality(columns: Column[]): Promise<AnalysisOutcome> 
       "departure from it. Lognormality is the same test on the logarithms, for data sets whose values are all " +
       "above 0. With few values the test seldom detects a departure, so passing it is not proof." +
       (untested.length
-        ? ` Not tested (the test needs 3 to 5000 values that aren't all identical): ${quoted(untested)}.`
+        ? ` Not tested (the test needs 3 to 5000 values that aren't all identical): ${untested.map((r) => `“${r.group}”`).join(", ")}.`
         : ""),
   };
 }

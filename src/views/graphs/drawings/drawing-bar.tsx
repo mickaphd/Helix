@@ -1,7 +1,7 @@
 // The tools to draw by hand, in the window's toolbar: the pointer, then each kind
 // (`DRAWING_KINDS`). Plotly draws; this only says with what. And, coming down
 // under them, the style of the drawing picked, each setting a native menu (as every color,
-// dash and size of Helix), its text typed in place.
+// dash and size of Helix); its words are typed on the drawing itself (words-field.tsx).
 import * as React from "react";
 import {
   ArrowUpRightIcon,
@@ -9,16 +9,27 @@ import {
   CursorIcon,
   LineSegmentIcon,
   SquareIcon,
+  TextAlignCenterIcon,
+  TextAlignLeftIcon,
+  TextAlignRightIcon,
   TextTIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { IconButton, TextLines } from "../../../ui/controls";
-import { DRAWING_FONT_SIZE, GRAPH_LIMITS, TEXT_STYLES, type Drawing, type GraphPalette } from "../../../store/types";
+import { IconButton } from "../../../ui/controls";
+import {
+  DRAWING_FONT_SIZE,
+  GRAPH_LIMITS,
+  TEXT_STYLES,
+  type Drawing,
+  type GraphPalette,
+  type TextAlign,
+} from "../../../store/types";
 import type { DrawTool } from "./drawings";
 import { chooseDash, chooseDrawingColor, chooseValue, DASH_ARRAYS } from "../panel/style-menus";
 import { INK } from "../plot/paint";
-import { STYLE_ICONS } from "../panel/panel-controls";
-import { fieldMenu, STYLE_NAMES, styleItems, toggledStyle } from "../../../text-menu";
+import { ColorDot, STYLE_ICONS } from "../panel/panel-controls";
+import { alignItems, canAlign, STYLE_NAMES, toggledStyle } from "../../../text-menu";
+import { popupMenu } from "../../../native";
 
 // The pointer, then a tool per kind of drawing: its name and icon name the drawings in the
 // Format panel too (Drawings).
@@ -51,6 +62,12 @@ const FONT_SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60
   (v) => v <= DRAWING_FONT_SIZE.max,
 );
 
+const ALIGN_ICONS: Record<TextAlign, React.ReactNode> = {
+  left: <TextAlignLeftIcon />,
+  center: <TextAlignCenterIcon />,
+  right: <TextAlignRightIcon />,
+};
+
 /** A button of the style bar: its name, and what it holds (a color, a size…). */
 function Setting({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -76,29 +93,20 @@ const Value = ({ widest, children }: { widest: string; children: React.ReactNode
 
 /** A color's mark, as the Format panel's (a thin edge, so white shows too); none: `none`. */
 const Swatch = ({ color, none }: { color?: string; none: string }) =>
-  color ? (
-    <svg viewBox="0 0 36 36" className="size-4 shrink-0">
-      <circle cx="18" cy="18" r="14" className="fill-edge" />
-      <circle cx="18" cy="18" r="12" fill={color} />
-    </svg>
-  ) : (
-    <span>{none}</span>
-  );
+  color ? <ColorDot color={color} className="size-4" /> : <span>{none}</span>;
 
 /** The style of a drawing picked on the graph: its line (color, thickness, dashes), its
- *  fill and opacity (a rectangle, an ellipse), its words (along a line, inside a shape, or
- *  the text itself: shown as they are typed), their size and style (bold, italic,
- *  underlined), and Delete. `typing`:
- *  its words are wanted (a text just placed, a double-click), its field takes the keys, once
- *  (`onTyping`).
+ *  fill and opacity (a rectangle, an ellipse), its words' size, style (bold, italic,
+ *  underlined) and alignment, and Delete; a line's or a shape's T types them on it
+ *  (`onWrite`; `writing`: they are being typed).
  *  On one line, it is as tall as a folded section of the right panel: their lines meet. */
 export function DrawingStyle({
   ref,
   drawing: d,
   palette,
   fontSize,
-  typing,
-  onTyping,
+  writing,
+  onWrite,
   onChange,
   onDelete,
 }: {
@@ -107,27 +115,23 @@ export function DrawingStyle({
   palette: GraphPalette;
   /** The graph's own: a text's, until it is given its own. */
   fontSize: number;
-  typing: boolean;
-  onTyping: () => void;
+  writing: boolean;
+  onWrite: () => void;
   onChange: (patch: Partial<Drawing>) => void;
   onDelete: () => void;
 }) {
   const fills = d.kind === "rect" || d.kind === "ellipse";
   const isText = d.kind === "text";
-  const field = React.useRef<HTMLTextAreaElement>(null);
-  React.useEffect(() => {
-    if (!typing) return;
-    field.current?.select();
-    onTyping();
-  }, [typing]);
+  const words = isText || writing || Boolean(d.text);
   return (
     <div
       ref={ref}
       role="toolbar"
       aria-label="Drawing style"
+      onMouseDown={(e) => e.preventDefault()} // words being typed keep the keyboard
       className="pointer-events-auto flex flex-wrap items-center gap-0.5 rounded-bl-lg border-b border-l border-separator py-0.5 pr-3 pl-1"
     >
-      {/* In a narrow window, its words go under its line and fill. */}
+      {/* In a narrow window, its words' settings go under its line and fill. */}
       <div className="flex items-center gap-0.5">
         <Setting
           label={isText ? "Color" : "Line color"}
@@ -194,40 +198,12 @@ export function DrawingStyle({
         )}
       </div>
       <div className="flex items-center gap-0.5">
-        <div className="mx-1 flex w-36">
-          <TextLines
-            className="py-[3px]!"
-            ref={field}
-            aria-label="Text"
-            placeholder="Text"
-            value={d.text ?? ""}
-            onChange={(e) => onChange({ text: e.currentTarget.value || undefined })}
-            // Return starts a new line, Escape (or a click elsewhere) leaves the words; ⌫ with
-            // none left deletes the drawing itself (not a held ⌫ still erasing them).
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.currentTarget.blur();
-              } else if ((e.key === "Backspace" || e.key === "Delete") && !e.currentTarget.value && !e.repeat)
-                onDelete();
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              fieldMenu(
-                e.currentTarget,
-                styleItems(d.textStyle, (textStyle) => onChange({ textStyle })),
-              );
-            }}
-            // Empty lines left at its end go; a text left without words is no text: it goes.
-            onBlur={() => {
-              const text = d.text?.trimEnd() || undefined;
-              if (isText && !text) onDelete();
-              else if (text !== d.text) onChange({ text });
-            }}
-          />
-        </div>
-        {d.text && (
+        {!isText && (
+          <IconButton aria-label="Text" aria-pressed={writing} onClick={onWrite}>
+            <TextTIcon />
+          </IconButton>
+        )}
+        {words && (
           <Setting
             label="Text size"
             onClick={() =>
@@ -242,7 +218,7 @@ export function DrawingStyle({
             <Value widest={`${DRAWING_FONT_SIZE.max} px`}>{d.fontSize ?? fontSize} px</Value>
           </Setting>
         )}
-        {d.text &&
+        {words &&
           TEXT_STYLES.map((s) => (
             <IconButton
               key={s}
@@ -253,6 +229,15 @@ export function DrawingStyle({
               {STYLE_ICONS[s]}
             </IconButton>
           ))}
+        {words && (
+          <IconButton
+            aria-label="Alignment"
+            disabled={!canAlign(d)}
+            onClick={() => void popupMenu(alignItems(d, (align) => onChange({ align })))}
+          >
+            {ALIGN_ICONS[d.align ?? "center"]}
+          </IconButton>
+        )}
         <IconButton aria-label="Delete" onClick={onDelete}>
           <TrashIcon />
         </IconButton>

@@ -19,6 +19,7 @@
   --analysis: #a550d9;
   --graph: #e8912a;
   --figure: #1d7ae6;
+  --folder: 8%; /* how much of its color a sidebar folder's tint takes */
 }
 
 /* The window's appearance: the system's, or View ▸ Appearance (which sets the window's). */
@@ -38,6 +39,7 @@
     --analysis: #bf5af2;
     --graph: #ff9f0a;
     --figure: #409cff;
+    --folder: 16%;
     color-scheme: dark;
   }
 }
@@ -68,6 +70,9 @@
   --text-small-strong: 11px;
   --text-small-strong--line-height: 14px;
   --text-small-strong--font-weight: 500;
+  --text-title: 12px; /* the side panels' titles: sections, folders */
+  --text-title--line-height: 16px;
+  --text-title--font-weight: 500;
   --text-regular: 13px;
   --text-regular--line-height: 18px;
   --text-strong: 13px;
@@ -79,6 +84,11 @@
 }
 
 @layer base {
+  /* A number is typed (or stepped by ↑↓): no arrows over its last digits. */
+  input[type="number"]::-webkit-inner-spin-button {
+    appearance: none;
+  }
+
   html,
   body,
   #root {
@@ -98,7 +108,8 @@
   }
 
   input,
-  textarea {
+  textarea,
+  [contenteditable] {
     -webkit-user-select: text;
     user-select: text;
     cursor: text;

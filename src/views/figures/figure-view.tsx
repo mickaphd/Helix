@@ -34,6 +34,7 @@ import { ZoomPill } from "../graphs/plot/zoom-pill";
 import { loadPlotly, type PlotElement } from "../graphs/plot/plotly";
 import { listenDrawn } from "../graphs/plot/plot-events";
 import { drawingsLayout, drawMode } from "../graphs/drawings/drawings";
+import { useDrawingClipboard } from "../graphs/drawings/drawing-clipboard";
 import { useDrawings } from "../graphs/drawings/use-drawings";
 import { copyImage, saveImage, type ExportFormat, type Resolution } from "../graphs/plot/graph-export";
 import { pageDraw, type Tile } from "./figure-export";
@@ -219,6 +220,9 @@ export function FigureView({ node }: { node: ProjectNode }) {
             separator,
           ]
         : []),
+      ...(ks.some((k) => k < 0)
+        ? [{ item: "Cut" as const }, { item: "Copy" as const }, { item: "Paste" as const }, separator]
+        : []),
       { text: "Bring to Front", enabled: canRestack(ks, true), action: () => restack(ks, true) },
       { text: "Send to Back", enabled: canRestack(ks, false), action: () => restack(ks, false) },
       separator,
@@ -258,6 +262,18 @@ export function FigureView({ node }: { node: ProjectNode }) {
   };
   const pick = (k: number, add = false) =>
     pickAll(!add ? [k] : chosen.includes(k) ? chosen.filter((c) => c !== k) : [...chosen, k]);
+  // The drawings picked, copied, cut and pasted: never the graphs or the images with them.
+  useDrawingClipboard({
+    el: layer,
+    drawings,
+    picked: chosen.flatMap((k) => (k < 0 ? [~k] : [])).sort((a, b) => a - b),
+    fontSize,
+    add: (pasted) => {
+      set({ drawings: [...drawings, ...pasted] });
+      pickAll(pasted.map((_, i) => ~(drawings.length + i)));
+    },
+    remove: (ks) => remove(ks.map((k) => ~k)),
+  });
   // What the Drawings section does with them, as on the page.
   const section = {
     ...draw.section,
@@ -277,15 +293,17 @@ export function FigureView({ node }: { node: ProjectNode }) {
   };
 
   // A drag of `ks` (or of a corner of what surrounds them): they follow the pointer together,
-  // and are kept on release; `clicked`: what a press that never went `DRAG` px does.
+  // and are kept on release (drawings alone, with ⌥: copies of them); `clicked`: what a press that never went `DRAG` px does.
   const drag = (e: React.MouseEvent, ks: number[], corner?: (typeof CORNERS)[number], clicked?: () => void) => {
     const start = { x: e.clientX, y: e.clientY };
     const from = Object.fromEntries(ks.map((k) => [k, rects[k]]));
     const box = around(ks.map((k) => rects[k]));
     // Drawings line up on the texts too.
     const toTexts = ks.every((k) => k < 0);
+    const copying = e.altKey && !corner && toTexts;
+    const copies = (to: Rect) => ks.map((k) => carried(drawings[~k], box, to, fontSize));
     const others = keys
-      .filter((k) => !ks.includes(k) && (k >= 0 || (toTexts && drawings[~k].kind === "text")))
+      .filter((k) => (copying || !ks.includes(k)) && (k >= 0 || (toTexts && drawings[~k].kind === "text")))
       .map((k) => rects[k]);
     // How much bigger or smaller each may be, for what surrounds them.
     const scales = ks.map((k) => {
@@ -313,19 +331,28 @@ export function FigureView({ node }: { node: ProjectNode }) {
           next = { ...box, x: at.x, y: at.y };
           guides = at.guides;
         }
+        if (copying && !to) draw.previewCopies(copies(box));
         to = next;
         setMoving({ rects: fitted(from, box, next), guides });
         cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() => draw.preview(carry(ks, box, next)));
+        frame = requestAnimationFrame(() =>
+          draw.preview(
+            copying ? Object.fromEntries(copies(next).map((d, i) => [drawings.length + i, d])) : carry(ks, box, next),
+          ),
+        );
       },
       (cancelled) => {
         cancelAnimationFrame(frame);
         setMoving(null);
-        if (to && !cancelled) place(ks, box, to);
+        if (copying && to) {
+          if (cancelled) return void draw.previewCopies([]);
+          set({ drawings: [...drawings, ...copies(to)] });
+          select(ks.map((_, i) => ~(drawings.length + i)));
+        } else if (to && !cancelled) place(ks, box, to);
         else if (to) draw.preview(carry(ks, box, box));
         else if (!cancelled) clicked?.();
       },
-      corner && resizeCursor(corner.x, corner.y),
+      copying ? "copy" : corner && resizeCursor(corner.x, corner.y),
     );
   };
 
@@ -388,8 +415,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // pointer in hand, a press on a drawing is its own (moved, resized, picked, its words asked
   // for); with the text tool, it places a text.
   const pressFirst = (e: React.MouseEvent) => {
-    // A corner of what surrounds those picked may lie over a drawing.
-    if (e.button !== 0 || (e.target as Element).hasAttribute("data-corner")) return;
+    // A corner of what surrounds those picked may lie over a drawing; words being typed are their field's.
+    if (e.button !== 0 || (e.target as Element).matches("[data-corner], textarea")) return;
     const at = onPage(e);
     const adds = e.metaKey || e.shiftKey;
     const over = under(e);
@@ -420,6 +447,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
     void popupMenu([
       { text: "Add Graph…", enabled: graphs.length > 0, action: () => addGraph(at) },
       { text: "Add Image…", action: () => addImage(at) },
+      separator,
+      { item: "Paste" },
     ]);
   };
 
@@ -520,7 +549,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
           onContextMenu={(e) => e.preventDefault()}
           // The page takes the keyboard before a press does anything: what was being typed is kept
           // first (a text left without words goes), so a drag starts from the page as it is.
-          onPointerDownCapture={(e) => e.currentTarget.focus()}
+          onPointerDownCapture={(e) => e.target instanceof HTMLTextAreaElement || e.currentTarget.focus()}
           onMouseDown={() => select([])}
           className="absolute inset-0 overflow-auto bg-desk outline-none"
           style={{ clipPath: draw.deskClip }}
@@ -612,6 +641,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
                     <rect {...band} fill="currentColor" fillOpacity={0.08} stroke="currentColor" strokeWidth={px} />
                   )}
                 </svg>
+                {draw.field}
               </div>
               {/* Unzoomed, over the empty page. */}
               {!figure.panels.length && (

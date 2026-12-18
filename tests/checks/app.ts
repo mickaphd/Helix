@@ -12,6 +12,17 @@ import { num, titleCase } from "../../src/lib/format";
 import { loadRecents } from "../../src/store/recents";
 import { parseQuery, searchProject } from "../../src/lib/search";
 import { check, analysis, graph, read, fileOf } from "./shared";
+import {
+  droppedAround,
+  droppedBeside,
+  entriesOf,
+  putIn,
+  refolded,
+  takeOut,
+  type FolderEdit,
+} from "../../src/lib/folders";
+import { styledRuns } from "../../src/lib/note-runs";
+import { newFigure } from "../../src/views/figures/figure";
 import { readRefLine } from "../../src/views/graphs/plot/ref-source";
 import { sd } from "../../src/lib/summary";
 import { pointKeysIn } from "../../src/views/tables/grid-menu";
@@ -515,4 +526,123 @@ check("a graph turned over keeps its rows' styles as they are retitled, moved or
   // The titled one deleted.
   edit(rows(null, null), { rows: (r: number) => (r === 1 ? null : r > 1 ? r - 1 : r) });
   deepStrictEqual(series(), { "2": blue });
+});
+
+// ── Folders of the sidebar ───────────────────────────────────────────────
+
+check("tables go in folders, out of them and around them, with Undo", () => {
+  let s = makeInitialState();
+  const add = (id: string) =>
+    (s = reducer(s, {
+      type: "create",
+      node: { id, type: "table", name: "Table", parentId: null, tableType: "column" },
+    }));
+  const first = s.rootOrder[0];
+  ["b", "c", "d"].forEach(add);
+  s = reducer(s, {
+    type: "create",
+    node: { id: "fig", type: "figure", name: "Figure", parentId: null, figure: newFigure() },
+  });
+  const tables = () => s.rootOrder.map((id) => s.nodes[id]).filter((n) => n.type === "table");
+  const edit = (e: FolderEdit, label = "Move") => (s = reducer(s, { type: "setFolders", edit: e, label }));
+  // The list as shown: a folder's tables between brackets.
+  const shown = () =>
+    entriesOf(tables())
+      .map((e) => (e.folder ? `${e.folder.name}[${e.tables.map((t) => t.id)}]` : e.tables[0].id))
+      .join(" ")
+      .replace(first, "a");
+  const one = { id: "f1", name: "One" };
+  const two = { id: "f2", name: "Two", color: "red" as const };
+  edit(putIn(tables(), "b", one), "New Folder");
+  strictEqual(shown(), "a One[b] c d");
+  edit(putIn(tables(), first, one));
+  strictEqual(shown(), "One[b,a] c d");
+  edit(putIn(tables(), "d", two));
+  edit(droppedBeside(tables(), "c", "b", "after"));
+  strictEqual(shown(), "One[b,c,a] Two[d]");
+  strictEqual(s.rootOrder.at(-1), "fig"); // the figures after, as they were
+  edit(droppedAround(tables(), "f2", "f1", "before"));
+  strictEqual(shown(), "Two[d] One[b,c,a]");
+  edit(droppedAround(tables(), "c", "f1", "before"));
+  strictEqual(shown(), "Two[d] c One[b,a]");
+  edit(takeOut(tables(), "b"));
+  strictEqual(shown(), "Two[d] c One[a] b");
+  const same = s;
+  edit(droppedAround(tables(), "f2", "c", "before")); // where it is: nothing to undo
+  strictEqual(s, same);
+  // Alone in its folder, dropped before it: the folder goes, the table stays.
+  edit(droppedAround(tables(), "d", "f2", "before"));
+  strictEqual(shown(), "d c One[a] b");
+
+  // Renamed or colored, all its tables say so; removed, they stay.
+  edit(putIn(tables(), "b", one));
+  edit(refolded(tables(), "f1", { ...one, name: "Uno" }), "Rename");
+  deepStrictEqual([s.nodes[first].folder?.name, s.nodes.b.folder?.name], ["Uno", "Uno"]);
+  // A new table is made in the folder of the one shown, after its others; a copy beside its own.
+  s = reducer(s, { type: "setActive", id: first });
+  add("e");
+  strictEqual(shown(), "d c Uno[a,b,e]");
+  s = reducer(s, { type: "duplicate", id: "b", copies: { b: "b2" } });
+  strictEqual(shown(), "d c Uno[a,b,b2,e]");
+  edit(refolded(tables(), "f1", null), "Remove Folder");
+  strictEqual(shown(), "d c a b b2 e");
+  strictEqual(s.past.at(-1)!.label, "Remove Folder");
+  // Its tables parted in the order (by an older Helix), they stay where they show.
+  const parted = [{ id: "x", folder: one }, { id: "y" }, { id: "z", folder: one }];
+  deepStrictEqual(refolded(parted, "f1", null), { folders: { x: null, z: null }, order: ["x", "z", "y"] });
+  s = reducer(s, { type: "undo" });
+  strictEqual(shown(), "d c Uno[a,b,b2,e]");
+});
+
+check("a folder is saved on its tables, read safely, and never on anything else", () => {
+  const file = fileOf();
+  const nodes = file.project.nodes as Record<string, Record<string, unknown>>;
+  const table = Object.values(nodes).find((n) => n.type === "table")!.id as string;
+  const opened = (folder: unknown) => {
+    nodes[table].folder = folder;
+    return read(JSON.stringify(file)).project.nodes[table].folder;
+  };
+  deepStrictEqual(opened({ id: "f1", name: " Mice ", color: "Blue" }), { id: "f1", name: "Mice", color: "blue" });
+  deepStrictEqual(opened({ id: "f1", name: "Mice", color: "pink" }), { id: "f1", name: "Mice" });
+  for (const wrong of ["Mice", {}, { id: "f1" }, { id: "f1", name: " " }, { name: "Mice" }, { id: 3, name: "Mice" }])
+    strictEqual(opened(wrong), undefined);
+  nodes.g1.folder = { id: "f1", name: "Mice" };
+  strictEqual(read(JSON.stringify(file)).project.nodes.g1.folder, undefined);
+});
+
+// ── Notes with words in a style ──────────────────────────────────────────
+
+check("a note's words keep their style while it is of that very text, plain in an older Helix", () => {
+  const runs = styledRuns([
+    { text: "Index", style: ["bold"] },
+    { text: "" },
+    { text: " = ", style: [] },
+    { text: "a / b" },
+  ]);
+  deepStrictEqual(runs, [{ text: "Index", style: ["bold"] }, { text: " = a / b" }]);
+  strictEqual(styledRuns([{ text: "plain" }, { text: " words" }]), undefined);
+  // Kept with the text, a style alone being a change; gone with it.
+  let s = makeInitialState();
+  const id = s.rootOrder[0];
+  s = reducer(s, { type: "setNotes", id, notes: "Index = a / b", at: 0 });
+  s = reducer(s, { type: "setNotes", id, notes: "Index = a / b", runs, at: 5000 });
+  deepStrictEqual([s.nodes[id].noteRuns, s.past.length], [runs, 2]);
+  strictEqual(reducer(s, { type: "setNotes", id, notes: "Index = a / b", runs, at: 9000 }), s);
+  strictEqual(reducer(s, { type: "undo" }).nodes[id].noteRuns, undefined);
+  ok(!("noteRuns" in reducer(s, { type: "setNotes", id, notes: "", at: 9000 }).nodes[id]));
+  // Read safely; its text edited by an older Helix, which leaves the runs as they were: plain.
+  const file = fileOf();
+  const opened = (notes: unknown, noteRuns: unknown) => {
+    Object.assign(file.project.nodes.t1, { notes, noteRuns });
+    return read(JSON.stringify(file)).project.nodes.t1;
+  };
+  deepStrictEqual(opened("Index = a / b", runs).noteRuns, runs);
+  deepStrictEqual(opened("ab", [{ text: "a", style: ["Bold", "big"] }, { text: "b" }]).noteRuns, [
+    { text: "a", style: ["bold"] },
+    { text: "b" },
+  ]);
+  for (const wrong of [runs, "bold", [7, null], [{ text: "ab" }]]) {
+    const { notes, noteRuns } = opened("ab", wrong);
+    deepStrictEqual([notes, noteRuns], ["ab", undefined]);
+  }
 });

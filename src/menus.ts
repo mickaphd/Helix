@@ -24,7 +24,7 @@ const ABOUT = {
   version,
   shortVersion: "", // empty: no "(1.0.0)" after the version
   credits: "Scientific data analysis, simplified.",
-  copyright: "© 2026 mickaphd\nFree and open source. No warranty.",
+  copyright: "Copyright © 2026 mickaphd\nFree and open source. No warranty.",
 };
 
 /** Says a project file is gone (moved or deleted since). */

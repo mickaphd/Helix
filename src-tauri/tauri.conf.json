@@ -58,7 +58,7 @@
     "active": true,
     "targets": ["app", "dmg"],
     "category": "Education",
-    "copyright": "© 2026 mickaphd",
+    "copyright": "Copyright © 2026 mickaphd",
     "icon": ["icons/icon.png", "icons/icon.icns"],
     "resources": { "../samples/Helix Sample.hlx": "Helix Sample.hlx" },
     "fileAssociations": [{ "ext": ["hlx"], "name": "Helix Project", "role": "Editor" }],

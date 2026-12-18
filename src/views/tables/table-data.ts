@@ -448,11 +448,12 @@ export function regroupLoses(
   return data.columns.some((name, c) => !kept.has(name) && data.rows.some((row) => row[c]));
 }
 
-/** Sets column `c`'s width, or (undefined) lets it fit its content again. */
-export function setColumnWidth(data: TableData, c: number, width: number | undefined): TableData {
-  const { [data.columns[c]]: _, ...widths } = data.widths ?? {};
-  if (width !== undefined) widths[data.columns[c]] = Math.round(width);
-  return { ...data, widths: Object.keys(widths).length ? widths : undefined };
+/** Sets the width of columns `cs`, each the one `widthOf` gives it. */
+export function setColumnWidths(data: TableData, cs: number[], widthOf: (c: number) => number): TableData {
+  return {
+    ...data,
+    widths: { ...data.widths, ...Object.fromEntries(cs.map((c) => [data.columns[c], Math.round(widthOf(c))])) },
+  };
 }
 
 /**

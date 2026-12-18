@@ -3,13 +3,13 @@
 // it draws of them (center, error bars, replicates, a survival curve's band, a volcano's columns). Null when it has
 // nothing for this graph, and the section is left out.
 import * as React from "react";
-import { Checkbox, Input } from "../../../ui/controls";
+import { Input } from "../../../ui/controls";
 import { Hint, Row } from "../../../components/inspector";
 import { toggled } from "../../analyses/wizards";
 import type { GraphOptions } from "../../../store/types";
 import { volcanoAxes, volcanoPair } from "../types/volcano";
 import { MAX_BINS } from "../../../lib/histogram";
-import { Choice, ColumnSelectRow, ERROR_ITEMS, NumRow, Toggle, type SetOptions } from "./panel-controls";
+import { CheckLine, Choice, ColumnSelectRow, ERROR_ITEMS, NumRow, Toggle, type SetOptions } from "./panel-controls";
 import { WITH_ERROR_BARS } from "./style-section";
 import { GRAPHS } from "..";
 import type { SectionContext } from "./panel-controls";
@@ -61,21 +61,20 @@ function SetsRow({
   const ticked = chosen?.filter((n) => sets.includes(n)) ?? sets;
   return (
     <Row label="Data sets">
-      <div className="flex flex-col gap-1.5">
+      <div>
         {sets.map((name) => {
           const on = ticked.includes(name);
           return (
-            <label key={name} className="flex items-center gap-2">
-              <Checkbox
-                checked={on}
-                disabled={on && ticked.length === 1}
-                onChange={(checked) => {
-                  const next = toggled(sets, ticked, name, checked);
-                  onChange(next.length === sets.length ? undefined : next);
-                }}
-              />
-              <span className="flex-1 truncate text-small">{name}</span>
-            </label>
+            <CheckLine
+              key={name}
+              label={name}
+              checked={on}
+              disabled={on && ticked.length === 1}
+              onChange={(checked) => {
+                const next = toggled(sets, ticked, name, checked);
+                onChange(next.length === sets.length ? undefined : next);
+              }}
+            />
           );
         })}
       </div>

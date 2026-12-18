@@ -67,10 +67,12 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
   if (!p.gaussian) {
     return (
       `${decl};${R_DIFF};w<-suppressWarnings(${p.paired ? "wilcox.test(dif(g0,g1)" : "wilcox.test(g0,g1"},${alt},conf.int=TRUE));` +
+      // Too few values for a 95% CI: R gives a narrower one, left out.
+      `ci<-if(attr(w$conf.int,"conf.level")<0.95)c(NA,NA) else w$conf.int;` +
       (p.paired
-        ? `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),mdn=median(g0)-median(g1))`
+        ? `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),ci_lo=ci[1],ci_hi=ci[2],ci=!is.na(ci[1]),mdn=median(g0)-median(g1))`
         : `ra<-rank(c(g0,g1));sa<-sum(ra[seq_along(g0)]);` +
-          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
+          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),ci_lo=ci[1],ci_hi=ci[2],ci=!is.na(ci[1]),mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
     );
   }
   if (p.paired && p.ratio) {
@@ -166,6 +168,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         pRow("P value", v.p),
         { label: "Median difference", value: v.mdn },
         { label: "Hodges-Lehmann difference", value: v.hl },
+        ...ciRows(v.ci ? p.tails : "two-sided", v.ci_lo, v.ci_hi, "Hodges-Lehmann "),
       ];
       if (!p.paired) {
         rows.splice(

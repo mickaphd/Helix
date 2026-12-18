@@ -2,7 +2,7 @@
 // stars or letters, its fitted line or curve), or the New Analysis… button. Null when it
 // has nothing for this graph, and the section is left out.
 import * as React from "react";
-import { Button, Checkbox, Select, cn } from "../../../ui/controls";
+import { Button, Select, cn } from "../../../ui/controls";
 import { Hint, Row, Stepper } from "../../../components/inspector";
 import type {
   AnalysisPickerValue,
@@ -23,7 +23,7 @@ import {
   type SigComparison,
 } from "../overlays/significance-overlay";
 import { cutoffAsP, cutoffOfP } from "../types/volcano";
-import { Choice, NumRow, ThicknessRow, Toggle, type SetOptions } from "./panel-controls";
+import { CheckLine, Choice, Group, NumRow, ThicknessRow, Toggle, type SetOptions } from "./panel-controls";
 import type { SectionContext } from "./panel-controls";
 
 // The analyses whose results name pairs of columns with a P value.
@@ -174,9 +174,7 @@ function NoAnalysis({
   return (
     <>
       <Hint>{children}</Hint>
-      <Button className="self-start" onClick={() => onNewAnalysis(test)}>
-        New {test ? analysisLabel(test) : "Analysis"}…
-      </Button>
+      <Button onClick={() => onNewAnalysis(test)}>New {test ? analysisLabel(test) : "Analysis"}…</Button>
     </>
   );
 }
@@ -203,7 +201,7 @@ function AnalysisRow({
   );
 }
 
-/** Pick an analysis, then which of its pairwise comparisons get a bracket. */
+/** Pick an analysis, how its comparisons are shown and which, then how they look. */
 function SignificanceControls({
   analyses,
   comparisons,
@@ -240,38 +238,6 @@ function SignificanceControls({
               { value: "letters", label: "Letters" },
             ]}
           />
-          {options.sigDisplay !== "letters" && (
-            <Toggle
-              label="Bracket ends"
-              help="The short ticks at each end of a bracket, down to the groups it compares."
-              checked={options.sigEnds}
-              onChange={(sigEnds) => set({ sigEnds })}
-            />
-          )}
-          {options.sigDisplay !== "letters" && (
-            <ThicknessRow
-              label="Bracket thickness"
-              value={options.sigWidth}
-              limits={GRAPH_LIMITS.sigWidth}
-              onChange={(sigWidth) => set({ sigWidth })}
-            />
-          )}
-          <Stepper
-            label="Label size (px)"
-            help="The size of the stars, P values or letters."
-            value={options.sigSize ?? labelSize(options.fontSize, options.sigDisplay === "stars")}
-            {...GRAPH_LIMITS.sigSize}
-            step={1}
-            onChange={(sigSize) => set({ sigSize })}
-          />
-          <Stepper
-            label="Label gap (px)"
-            help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
-            value={options.sigGap}
-            {...GRAPH_LIMITS.sigGap}
-            step={1}
-            onChange={(sigGap) => set({ sigGap })}
-          />
           {comparisons === null ? (
             <Hint>Running the analysis…</Hint>
           ) : options.sigDisplay === "letters" ? (
@@ -285,22 +251,24 @@ function SignificanceControls({
               label="Comparisons"
               help="The comparisons drawn on the graph; their P values stay those of the whole analysis."
             >
-              <div className="flex flex-col gap-1.5">
+              <div>
                 {comparisons.map((c) => (
-                  <label key={c.key} className="flex items-center gap-2">
-                    <Checkbox checked={selected.includes(c.key)} onChange={(checked) => togglePair(c.key, checked)} />
-                    <span className="flex-1 truncate text-small">
-                      {c.group2 ? `${c.group1} vs. ${c.group2}` : c.group1}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-small tabular-nums",
-                        isSignificant(c.p) ? "text-support-green" : "text-secondary",
-                      )}
-                    >
-                      {pStars(c.p)}
-                    </span>
-                  </label>
+                  <CheckLine
+                    key={c.key}
+                    label={c.group2 ? `${c.group1} vs. ${c.group2}` : c.group1}
+                    checked={selected.includes(c.key)}
+                    onChange={(checked) => togglePair(c.key, checked)}
+                    after={
+                      <span
+                        className={cn(
+                          "text-small tabular-nums",
+                          isSignificant(c.p) ? "text-support-green" : "text-secondary",
+                        )}
+                      >
+                        {pStars(c.p)}
+                      </span>
+                    }
+                  />
                 ))}
               </div>
             </Row>
@@ -310,6 +278,40 @@ function SignificanceControls({
               comparisons.
             </Hint>
           )}
+          <Group title={options.sigDisplay === "letters" ? "Letters" : "Brackets"}>
+            {options.sigDisplay !== "letters" && (
+              <Toggle
+                label="Ends"
+                help="The short ticks at each end of a bracket, down to the groups it compares."
+                checked={options.sigEnds}
+                onChange={(sigEnds) => set({ sigEnds })}
+              />
+            )}
+            {options.sigDisplay !== "letters" && (
+              <ThicknessRow
+                label="Thickness"
+                value={options.sigWidth}
+                limits={GRAPH_LIMITS.sigWidth}
+                onChange={(sigWidth) => set({ sigWidth })}
+              />
+            )}
+            <Stepper
+              label="Label size (px)"
+              help="The size of the stars, P values or letters."
+              value={options.sigSize ?? labelSize(options.fontSize, options.sigDisplay === "stars")}
+              {...GRAPH_LIMITS.sigSize}
+              step={1}
+              onChange={(sigSize) => set({ sigSize })}
+            />
+            <Stepper
+              label="Label gap (px)"
+              help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
+              value={options.sigGap}
+              {...GRAPH_LIMITS.sigGap}
+              step={1}
+              onChange={(sigGap) => set({ sigGap })}
+            />
+          </Group>
         </>
       ) : null}
     </>

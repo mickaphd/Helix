@@ -71,7 +71,7 @@ export function NodeIcon({ type, glyph }: { type: NodeType; glyph?: GraphGlyph }
 /** A heading of the sidebar's list, as the Finder's (Favorites, Locations), or the results'
  *  count: the first right under the search field. */
 export const SectionTitle = ({ children }: { children: string }) => (
-  <div className="px-4 pt-3 pb-1 text-small-strong text-secondary select-none first:pt-0">{children}</div>
+  <div className="px-3 pt-3 pb-1 text-title text-secondary select-none first:pt-0">{children}</div>
 );
 
 /** The search field, then the results while it holds text, else `children` (the items).
@@ -319,9 +319,9 @@ function Results({
       {tables.flatMap((table) => {
         const children = table.children.filter((c) => byItem.has(c.id));
         if (!byItem.has(table.id) && !children.length) return [];
-        return [...item(table, 24), ...children.flatMap((c) => item(c, 32))];
+        return [...item(table, 32), ...children.flatMap((c) => item(c, 40))];
       })}
-      {figures.flatMap((figure) => (byItem.has(figure.id) ? item(figure, 24) : []))}
+      {figures.flatMap((figure) => (byItem.has(figure.id) ? item(figure, 32) : []))}
     </div>
   );
 }

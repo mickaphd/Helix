@@ -516,6 +516,14 @@ export const MAX_REF_LINES = 10;
 /** How a text is written besides its font and size, all of it: bold, italic, underlined. */
 export const TEXT_STYLES = ["bold", "italic", "underline"] as const;
 export type TextStyle = (typeof TEXT_STYLES)[number];
+/** Words of a note in one style (none: plain). */
+export interface NoteRun {
+  text: string;
+  style?: TextStyle[];
+}
+/** Where a drawing's words are set, centered unless it says. */
+export const TEXT_ALIGNS = ["left", "center", "right"] as const;
+export type TextAlign = (typeof TEXT_ALIGNS)[number];
 
 /** What can be drawn on a graph by hand: Plotly's own shapes (line, rectangle, ellipse) and
  *  its annotations (an arrow, a text). Adding one: an entry here, its case in
@@ -547,6 +555,9 @@ export interface Drawing {
   textColor?: string;
   /** How its words are written (none: plain). */
   textStyle?: TextStyle[];
+  /** Where its words are set (none: centered): a text's lines in its box, a shape's words at
+   *  its side, a line's at its end. */
+  align?: Exclude<TextAlign, "center">;
   /** A line, rectangle or ellipse drawn under the graph's data (a graph's alone). */
   behind?: boolean;
 }
@@ -635,6 +646,14 @@ export const TAG_COLORS = {
 } as const;
 export type TagColor = keyof typeof TAG_COLORS;
 
+/** A folder of the sidebar, as each of its tables says it (lib/folders.ts): its id, its name
+ *  and its color (none: gray). */
+export interface TableFolder {
+  id: string;
+  name: string;
+  color?: TagColor;
+}
+
 /** A figure's pages, upright, in px at 96 per inch (as a graph's size). */
 export const PAGES = {
   a4: { label: "A4", width: 794, height: 1123 },
@@ -690,8 +709,12 @@ export interface ProjectNode {
   transform?: Transform;
   /** The user's note on the item (none: empty), in the right panel's Notes. */
   notes?: string;
+  /** The note in runs of one style, together its text (none: plain): lib/note-runs.ts. */
+  noteRuns?: NoteRun[];
   /** Its tags, as the Finder's: colors in `TAG_COLORS`' order, shown in the sidebar. */
   tags?: TagColor[];
+  /** Table nodes only: the sidebar's folder it is in (none: none). */
+  folder?: TableFolder;
   /** Analysis nodes only: which statistical test this node runs. */
   analysisType?: AnalysisType;
   /** Analysis nodes only: wizard-chosen params for the test, when it has any. */

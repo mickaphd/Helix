@@ -6,7 +6,7 @@
 // analyses draw on it (overlays/), what is drawn by hand (drawings/).
 import * as React from "react";
 import { cn } from "../../ui/controls";
-import { WithInspector } from "../../components/inspector";
+import { useReveal, WithInspector } from "../../components/inspector";
 import {
   GRAPH_LIMITS,
   SAME_AS_FILL,
@@ -34,8 +34,11 @@ import {
   type DrawnAxis,
   type PlotElement,
 } from "./plot/plotly";
+import { settingsAt } from "./plot/settings-of";
+import { readRefLine } from "./plot/ref-source";
 import { usePlotEvents } from "./plot/plot-events";
 import { drawingIndex, drawMode, NEW_SHAPE } from "./drawings/drawings";
+import { useDrawingClipboard } from "./drawings/drawing-clipboard";
 import { useDrawings } from "./drawings/use-drawings";
 import { dragTitleGap, useAxisResize, useSheetZoom, type Size } from "./plot/sheet";
 import { TitleField, type TitleTyping } from "./plot/title-field";
@@ -50,6 +53,9 @@ import { vectorTraces } from "./plot/traces";
 import { genesNamed } from "./types/volcano";
 import { placed, titleCase } from "../../lib/format";
 import { drawFigure, useGraphFigure } from "./use-graph-figure";
+
+/** Each axis's group in the Axes section, by its title as drawn. */
+const AXIS_GROUPS = { x: "X axis", y: "Y axis", y2: "Right Y axis" };
 
 type Margins = { l: number; r: number; t: number; b: number };
 
@@ -137,6 +143,20 @@ export function GraphView({ node }: { node: ProjectNode }) {
     behind: true,
   });
 
+  useDrawingClipboard({
+    el: plotEl,
+    drawings: options.drawings ?? [],
+    picked: draw.chosen === null ? [] : [draw.chosen],
+    fontSize: options.fontSize,
+    behind: true,
+    add: (pasted) => {
+      const drawings = [...(options.drawings ?? []), ...pasted];
+      set({ drawings });
+      draw.choose(drawings.length - 1);
+    },
+    remove: draw.section.remove,
+  });
+
   // The figure's traces as last drawn, without the selection ring.
   const [drawn, setDrawn] = React.useState<unknown[]>([]);
   // Each point made bigger or smaller from the size it is drawn at.
@@ -178,6 +198,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
     });
   };
 
+  // The settings of what is double-clicked, opened in the Format panel (a reference line's
+  // own, one at a time).
+  const reveal = useReveal();
+  const [refLine, setRefLine] = React.useState<number | null>(null);
+  const showAxis = (group: string) => reveal("Axes", group);
+
   // What the user does on the plot: points picked by click or drag, texts moved and shapes
   // drawn by hand, a click on nothing, Escape, a right-click (plot-events.ts says how
   // Plotly reports them).
@@ -206,6 +232,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     press: (e) => {
       if (draw.tool !== "select") return false;
       if (draw.press(e)) return true;
+      if (e.detail === 2) return false; // its settings (`opened`)
       const bracket = plotEl && bracketAt(plotEl, e.clientX, e.clientY, !!horizontal);
       if (bracket) {
         const shifts = options.sigShifts ?? {};
@@ -223,8 +250,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
           of: title.of,
           x: (r.left + r.width / 2 - c.left) / zoom,
           y: (r.top + r.height / 2 - c.top) / zoom,
-          width: Math.max(Math.max(r.width, r.height) / zoom + 40, 240), // room to type more
           text: title.el.textContent ?? "",
+          size: getComputedStyle(title.el.querySelector("text") ?? title.el).fontSize,
         });
       };
       if (title.of === "plot") typeIn();
@@ -233,6 +260,19 @@ export function GraphView({ node }: { node: ProjectNode }) {
         dragTitleGap(plotEl, e, title.of, options[gap], GRAPH_LIMITS[gap], zoom, (g) => set({ [gap]: g }), typeIn);
       }
       return true;
+    },
+    opened: (e) => {
+      if (!plotEl || draw.tool !== "select") return;
+      const drawnAxes = GRAPHS[type].axes(options, atValues);
+      const place = settingsAt(plotEl, e, options, {
+        horizontal: !!horizontal,
+        hasAxes: !!(drawnAxes.x || drawnAxes.y),
+        picked: selected.size > 0,
+        lines: (options.refLines ?? []).map((l) => readRefLine(l, nodes)),
+      });
+      if (!place) return;
+      if (place.refLine !== undefined) setRefLine(place.refLine);
+      reveal(place.section, place.group);
     },
     erase: draw.erase,
     nudge: draw.nudge,
@@ -251,12 +291,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
       draw.choose(null);
       clearSelection();
     },
-    // A right-click: a drawing's menu, a title's style, else the points'.
+    // A right-click: a drawing's menu, a title's style, else the points', or Paste (a drawing).
     menu: (key, e) => {
       const d = draw.at(e);
       if (d !== undefined) return drawingMenu(draw.section, d);
       const title = titleUnder(e.target);
-      if (!title) return openSelectionMenu(key);
+      if (!title) return key || selected.size ? openSelectionMenu(key) : void popupMenu([{ item: "Paste" }]);
       const k = titleStyleKey(title.of);
       void popupMenu(styleItems(options[k], (style) => set({ [k]: style })));
     },
@@ -351,6 +391,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
           graphId={node.id}
           drawnTitles={drawnTitles}
           newLineAt={newLineAt}
+          refLine={refLine}
+          setRefLine={setRefLine}
           nodes={nodes}
           tableId={node.parentId}
           allSeries={allSeries}
@@ -437,9 +479,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
                   {titleTyping && (
                     <TitleField
                       typing={titleTyping}
-                      fontSize={options.fontSize + (titleTyping.of === "plot" ? 3 : 0)}
                       style={options[titleStyleKey(titleTyping.of)]}
                       onStyle={(style) => set({ [titleStyleKey(titleTyping.of)]: style })}
+                      onSettings={() =>
+                        titleTyping.of === "plot" ? reveal("Title and font") : showAxis(AXIS_GROUPS[titleTyping.of])
+                      }
                       done={(text) => {
                         setTitleTyping(null);
                         if (text === null || text === titleTyping.text) return;
@@ -448,6 +492,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       }}
                     />
                   )}
+                  {/* A drawing's words, typed in place. */}
+                  {!drag && draw.field}
                   {/* The drawing picked: its outline and handles, over the plot area and the axes' grab zones. */}
                   {!drag && draw.overlay && (
                     <svg
@@ -474,17 +520,19 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     <>
                       <div
                         onPointerDown={(e) => onResize(e, "x")}
+                        onDoubleClick={() => showAxis("X axis")}
                         role="slider"
                         aria-label="Resize width"
-                        title="Drag the X axis to resize"
+                        title="Drag to resize, double-click for its settings"
                         className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10"
                         style={{ left: m.l, right: m.r, bottom: m.b - 7, height: 14 }}
                       />
                       <div
                         onPointerDown={(e) => onResize(e, "y")}
+                        onDoubleClick={() => showAxis("Y axis")}
                         role="slider"
                         aria-label="Resize height"
-                        title="Drag the Y axis to resize"
+                        title="Drag to resize, double-click for its settings"
                         className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10"
                         style={{ left: m.l - 7, width: 14, top: m.t, bottom: m.b }}
                       />

@@ -75,8 +75,8 @@ it doesn't.
 | Paired t test | `t.test(paired = TRUE)` | Rows holding both values only. Cohen's d is the mean difference over the SD of the differences; Hedges' g corrects it. |
 | Ratio paired t test | `t.test` on log(A / B) | Values must be above 0. Reports the geometric mean ratio. |
 | Lognormal t test, lognormal Welch's t test | `t.test` on log(A) and log(B) | Unpaired groups sampled from lognormal distributions. Values must be above 0. Reports each geometric mean and their ratio, with its 95% CI. |
-| Mann-Whitney test | `wilcox.test` | Exact P without ties and under 50 values per group; with ties, the normal approximation with continuity correction. Reports the Hodges-Lehmann difference. |
-| Wilcoxon matched-pairs test | `wilcox.test` on the differences | The differences as typed (see Decimals as typed). Pairs with no difference are left out, as R does. |
+| Mann-Whitney test | `wilcox.test` | Exact P without ties and under 50 values per group; with ties, the normal approximation with continuity correction. Reports the Hodges-Lehmann difference and its 95% CI (none when the groups are too small to reach 95%). |
+| Wilcoxon matched-pairs test | `wilcox.test` on the differences | The differences as typed (see Decimals as typed). Pairs with no difference are left out, as R does. Reports the Hodges-Lehmann difference and its 95% CI, as above. |
 | One-sample t test, Wilcoxon signed-rank test | `t.test(mu =)`, `wilcox.test` on the differences to the value | One test per column; the Wilcoxon test on the differences as typed. The t test's Cohen's d is the distance to the hypothetical value over the SD; Hedges' g corrects it. |
 | Lognormal one-sample t test | `t.test` of log(values), `mu =` log(value) | The geometric mean against a value above 0, with its 95% CI (exponentiated). |
 | One-way ANOVA | `aov` | Assumes equal SDs. R² is eta squared; Cohen's f is √(eta² / (1 − eta²)). |
@@ -155,7 +155,7 @@ replicate, or each X's mean or median with its SD, SEM or 95% CI.
 | Chi-square test (2 × 2), with or without Yates' correction | `chisq.test` | The same measures as Fisher's. |
 | — every 2 × 2 | written in R | The difference of the two risks (first row's share of the first column minus the second's) with Newcombe's 95% CI (his method 10: Wilson's intervals of each risk combined), and the number needed to treat, one over it (its CI the inverse of the difference's, which runs through infinity when that one includes 0). Read as a diagnostic test (rows: positive, negative; columns: condition present, absent), its sensitivity, specificity and positive and negative predictive values, each with Wilson's score 95% CI. Checked against Newcombe's published examples. |
 | Chi-square test (larger tables) | `chisq.test` | Warns when an expected count is under 5. Cramér's V is √(chi-square / (N × (the smaller of rows and columns − 1))). |
-| Chi-square test for trend (2 columns, 3 rows or more) | `prop.trend.test` | Cochran-Armitage's: whether the first column's share rises or falls down the rows, scored 1, 2, 3… in their order (df 1). Checked against Agresti's published example and the formula written out. |
+| Chi-square test for trend (2 columns, 3 rows or more) | `prop.trend.test` | Cochran-Armitage's: whether the first column's share rises or falls down the rows, scored 1, 2, 3… in their order (df 1); its direction is the sign of that slope. Checked against Agresti's published example and the formula written out. |
 
 Counts must be whole numbers; rows lacking a count are left out.
 
@@ -168,7 +168,7 @@ Computed with R's survival package.
 | --- | --- | --- |
 | Kaplan-Meier, median survival | `survfit` | 95% CIs on the log-log scale. The curve on a graph, and the number at risk under it (the subjects whose time is that tick or later), are computed in TypeScript and checked against `survfit` (`summary(…, times)`). |
 | Log-rank (Mantel-Cox) test | `survdiff` | |
-| Log-rank test for trend | from `survdiff`'s observed − expected | Groups in table order, equally spaced. |
+| Log-rank test for trend | from `survdiff`'s observed − expected | Groups in table order, equally spaced. Survival gets shorter when the later groups have more events than expected. |
 | Gehan-Breslow-Wilcoxon test | written in R | Each event time weighted by the number at risk. |
 | Hazard ratio (two groups) | from `survdiff` | Mantel-Haenszel and log-rank estimates, each with its 95% CI. |
 | Pairwise comparisons (3 groups or more) | the same test on each pair | Holm, Benjamini-Hochberg or none. |

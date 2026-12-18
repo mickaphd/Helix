@@ -6,6 +6,7 @@
 import * as React from "react";
 import type { PlotElement, PlotMove } from "./plotly";
 import type { PlotShape } from "../drawings/drawings";
+import { typedIn } from "../../../lib/typing";
 import { movedText } from "./texts";
 import { keysOf } from "./selection";
 
@@ -22,6 +23,8 @@ interface PlotHandlers {
   /** A press on the plot with the pointer in hand: true when a drawing takes it (it is then
    *  moved, resized or picked, and no point is picked). */
   press: (e: React.MouseEvent) => boolean;
+  /** A double-click that no drawing took. */
+  opened: (e: React.MouseEvent) => void;
   /** ⌫ or Delete, outside a field being typed in. */
   erase: () => void;
   /** An arrow key, outside a field being typed in: by how many px; true when it moved something. */
@@ -60,7 +63,7 @@ export function usePlotEvents(handlers: PlotHandlers) {
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (typedIn(e.target)) return;
       // An arrow the sidebar took (it moves its selection) is its own.
       const arrow = !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && ARROWS[e.key];
       if (arrow) {
@@ -108,8 +111,13 @@ export function usePlotEvents(handlers: PlotHandlers) {
     onPointerDownCapture: () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
     onMouseDownCapture: (e: React.MouseEvent) => {
       if (e.button === 2 || e.ctrlKey) return e.stopPropagation();
-      if (latest.current.press(e)) {
+      taken.current = latest.current.press(e);
+      // The second press of a double-click: what it is on opens its settings.
+      if (!taken.current && e.detail === 2) {
+        latest.current.opened(e);
         taken.current = true;
+      }
+      if (taken.current) {
         e.preventDefault();
         return e.stopPropagation();
       }

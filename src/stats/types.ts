@@ -554,6 +554,8 @@ export interface AnalysisResult {
   outlierGroups?: OutlierGroupRow[];
   /** Optional per-group survival summary ("survival"). */
   survivalGroups?: SurvivalGroupRow[];
+  /** Where a test for trend points, the groups in order: a share, or survival. */
+  trend?: "rises" | "falls";
   /** What the comparisons table's second column holds, when not a difference of means. */
   comparisonsEffect?: string;
   /** Optional hazard ratios of a Cox regression, each group's to the reference's. */

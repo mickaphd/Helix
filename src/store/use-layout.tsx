@@ -73,14 +73,21 @@ const readOpen = (): ReadonlySet<string> =>
     ],
   );
 
+const FOLDED_KEY = "helix.foldedFolders";
+const MAX_FOLDED = 500;
+const readFolded = (): ReadonlySet<string> => new Set(readStored(FOLDED_KEY, texts) ?? []);
+
 /** The layout, with the panels' widths as shown (see `fitWidths`). */
 type LayoutValue = Layout & {
   /** The Inspector's sections open (this Mac's), and the sidebar's tables folded (this
-   *  window's): each one by its triangle, all at once by ⌥ or the View menu. */
+   *  window's): each one by its triangle, several by ⌥, all by the View menu. */
   openSections: ReadonlySet<string>;
   setOpenSections: (open: ReadonlySet<string>) => void;
   foldedTables: ReadonlySet<string>;
   setFoldedTables: (folded: ReadonlySet<string>) => void;
+  /** The sidebar's folders folded, by id, kept on this Mac. */
+  foldedFolders: ReadonlySet<string>;
+  foldFolders: (ids: string[], folded: boolean) => void;
   setLayout: (patch: Partial<Layout>) => void;
   /** Whether the view shown has a right panel (every item), and settings in it (not an
    *  analysis), as it says while shown (`WithInspector`). */
@@ -122,6 +129,14 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
   const [settingsHere, setSettingsHere] = React.useState(false);
   const [openSections, setOpen] = React.useState(readOpen);
   const [foldedTables, setFoldedTables] = React.useState<ReadonlySet<string>>(new Set());
+  const [foldedFolders, setFoldedFolders] = React.useState(readFolded);
+  const foldFolders = React.useCallback((ids: string[], folded: boolean) => {
+    // Other windows fold theirs too: added to what is kept now.
+    const others = [...readFolded()].filter((id) => !ids.includes(id));
+    const kept = (folded ? [...others, ...ids] : others).slice(-MAX_FOLDED);
+    writeStored(FOLDED_KEY, kept);
+    setFoldedFolders(new Set(kept));
+  }, []);
   const setOpenSections = React.useCallback((open: ReadonlySet<string>) => {
     setOpen(open);
     writeStored(OPEN_KEY, [...open]);
@@ -154,6 +169,8 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
       setOpenSections,
       foldedTables,
       setFoldedTables,
+      foldedFolders,
+      foldFolders,
     }),
     [
       layout,
@@ -166,6 +183,8 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
       openSections,
       setOpenSections,
       foldedTables,
+      foldedFolders,
+      foldFolders,
     ],
   );
   return <LayoutContext.Provider value={value}>{children}</LayoutContext.Provider>;

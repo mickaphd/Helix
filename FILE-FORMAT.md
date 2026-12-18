@@ -50,8 +50,17 @@ it: your data are never locked into Helix.
 Every item has `id`, `type` (`"table"`, `"analysis"`, `"graph"` or `"figure"`), `name`, and
 `parentId`: `null` for a table or a figure, the table's id for an analysis or a graph. Any item may
 have `notes` (Helix 1.1.0 and later): the user's note on it, as plain text; none when empty;
+`noteRuns` (Helix 1.1.7 and later), when some of its words are in a style: the same text in
+runs, `[{ "text": "Index", "style": ["bold"] }, { "text": " = …" }]`, each `style` a list of
+`"bold"`, `"italic"`, `"underline"`; left out when their text isn't that of `notes`;
 and `tags` (Helix 1.1.0 and later): the Finder's tag colors it bears, among `"red"`,
 `"orange"`, `"yellow"`, `"green"`, `"blue"`, `"purple"` and `"gray"`, in that order.
+
+A table may have a `folder` (Helix 1.1.7 and later): the sidebar's folder it is in, as
+`{ "id": "folder_x1y2", "name": "Mice", "color": "red" }`, `color` one of the tags' (none:
+gray). Tables whose folder has the same `id` are in the same one, shown where the first of
+them is, with its name and color; a folder without a table doesn't exist. It changes nothing
+else: an older Helix shows the tables without folders, and keeps them when it saves.
 
 ### Data table
 
@@ -298,7 +307,9 @@ A graph's colors and style are its own:
   `opacity` (0 to 1); its `text` (along a line, inside a shape, or the text drawn; a "\n" breaks its line),
   `fontSize` (8 to 72, before Helix 1.1.4 28; none: the graph's) and `textColor` (none: its
   line's); `textStyle` (Helix 1.1.6): how its words are written, a list of `"bold"`,
-  `"italic"`, `"underline"` (none: plain; others left out); `behind` (Helix 1.1.4, `true`
+  `"italic"`, `"underline"` (none: plain; others left out); `align` (Helix 1.1.7, `"left"` or
+  `"right"`; none: centered): where its words are set, a text's lines in its box, a shape's words
+  at its side, a line's at its end; `behind` (Helix 1.1.4, `true`
   or absent): a line, rectangle or ellipse drawn
   under the graph's data. A drawing of an unknown kind, or without a place, is left out
   alone.

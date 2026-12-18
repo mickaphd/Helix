@@ -14,7 +14,7 @@ import {
 import { SidePanel, Toolbar } from "../ui/layout";
 import { clampWidth, INSPECTOR_WIDTH, useLayout } from "../store/use-layout";
 import { clamp, type ProjectNode } from "../store/types";
-import { useProjectActions } from "../store/use-project-store";
+import { Notes } from "./notes";
 import { Warnings } from "./warnings";
 
 type View = "notes" | "settings";
@@ -109,21 +109,6 @@ function PanelButtons({ shown, hasNote, hasSettings }: { shown: View | null; has
   );
 }
 
-/** The item's note: plain text, saved in the project as it is typed (one Undo step for a
- *  burst of typing; ⌘Z in the field is the field's own). */
-function Notes({ node }: { node: ProjectNode }) {
-  const { setNotes } = useProjectActions();
-  return (
-    <textarea
-      aria-label="Notes"
-      value={node.notes ?? ""}
-      onChange={(e) => setNotes(node.id, e.target.value)}
-      placeholder="Write a note…"
-      className="block h-full w-full resize-none bg-transparent px-3 py-2 text-regular outline-none placeholder:text-secondary"
-    />
-  );
-}
-
 /** How the sections of a panel (`all`, in their order) fold: each by its title, every one
  *  with ⌥; open or not as this Mac last had them, for every graph, figure and table. */
 export function useFold(all: readonly string[]) {
@@ -142,8 +127,37 @@ export function useFold(all: readonly string[]) {
   });
 }
 
-/** A titled inspector group with a hairline divider. Clicking the title
- *  collapses or expands it (`all`: with ⌥, its siblings too). */
+/** Shows the settings of `section` (`group`: of one thing in it), whatever is folded or hidden:
+ *  scrolled to, and lit for a moment. */
+export function useReveal() {
+  const { openSections, setOpenSections, setLayout } = useLayout();
+  return (section: string, group?: string) => {
+    setOpenSections(new Set([...openSections, section]));
+    setLayout({ inspector: true, panel: "settings" });
+    // Once it shows (the panel opened, the section unfolded): looked for at each frame, a second at most.
+    const started = performance.now();
+    const show = () => {
+      const whole = document.querySelector<HTMLElement>(`[data-section="${section}"]`);
+      const inside = group ? whole?.querySelector<HTMLElement>(`[data-group="${group}"]`) : whole;
+      if (!inside && performance.now() - started < 1000) return void requestAnimationFrame(show);
+      const part = inside || whole;
+      part?.scrollIntoView({ block: "start" });
+      // Lit across the whole panel (a group beyond its section's 12 px margins), held, then faded
+      // as a whole: only its color changes, never its shape.
+      const lit = (c: string) => ({
+        background: c,
+        borderRadius: 0,
+        boxShadow: part === whole ? "none" : `-12px 0 ${c}, 12px 0 ${c}`,
+      });
+      const on = lit("color-mix(in srgb, var(--accent) 14%, transparent)");
+      part?.animate([on, { ...on, offset: 0.5 }, lit("transparent")], 1800);
+    };
+    requestAnimationFrame(show);
+  };
+}
+
+/** A titled inspector group with a hairline divider. Clicking its title, anywhere on its
+ *  line, collapses or expands it (`all`: with ⌥, its siblings too). */
 export function Section({
   title,
   icon,
@@ -160,21 +174,39 @@ export function Section({
   onToggle: (all: boolean) => void;
   children: React.ReactNode;
 }) {
+  // Held at the top, 1 px out of sight: that is how it is known to be.
+  const [stuck, setStuck] = React.useState(false);
+  const head = React.useCallback((el: HTMLDivElement) => {
+    const observer = new IntersectionObserver(
+      ([e]) => setStuck(e.intersectionRatio < 1 && e.boundingClientRect.top < e.intersectionRect.top),
+      { threshold: 1 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div className="border-b border-separator px-3 py-1 last:border-b-0">
-      <div className="flex h-6 items-center justify-between">
+    <div data-section={title.replace(/ \(.*\)$/, "")} className="border-b border-separator last:border-b-0">
+      {/* In sight while what it holds scrolls under it. */}
+      <div
+        ref={head}
+        className={cn(
+          "sticky -top-px z-10 flex h-8 items-center",
+          stuck && "bg-surface shadow-[0_1px_0_var(--color-separator)]",
+        )}
+      >
         <button
           type="button"
           onClick={(e) => onToggle(e.altKey)}
-          className="flex items-center gap-1.5 text-small-strong uppercase tracking-wide text-primary"
+          className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-title text-primary"
         >
           <CaretRightIcon className={cn("size-3.5 text-secondary transition-transform", !collapsed && "rotate-90")} />
           {icon && <span className="text-secondary [&_svg]:size-4">{icon}</span>}
           {title}
         </button>
-        {action}
+        {/* Its words on the settings' edge. */}
+        {action && <div className="mr-1.5 flex">{action}</div>}
       </div>
-      {!collapsed && <div className="flex flex-col gap-1.5 pt-1 pb-2">{children}</div>}
+      {!collapsed && <div className="flex flex-col gap-1.5 px-3 pb-3">{children}</div>}
     </div>
   );
 }

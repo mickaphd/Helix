@@ -23,6 +23,21 @@ export const drawingIndex = (name: string | undefined) => {
   return i === undefined ? undefined : Number(i);
 };
 
+/** From `a` toward `b`, the side of an ellipse to the side of the rectangle inside it, as drawn. */
+export function inset(a: number, b: number, log: boolean): number {
+  const share = (1 - Math.SQRT1_2) / 2;
+  return log ? a ** (1 - share) * b ** share : a + (b - a) * share;
+}
+
+/** Where Plotly sets a shape's words: centered, or at its left or right; a line's at the end
+ *  on that side, whichever way it was drawn (a vertical one's: where its words start). */
+function labelPlace(d: Drawing) {
+  if (!d.align) return {};
+  if (d.kind === "rect" || d.kind === "ellipse") return { textposition: `middle ${d.align}` };
+  const atStart = (d.align === "left") === d.x0 <= d.x1!;
+  return { textposition: atStart ? "start" : "end", xanchor: d.align };
+}
+
 /** Plotly's shapes and annotations for `drawings` (the first one `first` in the graph's
  *  list), at their values: a shape takes them as they are, an annotation the log10 of them
  *  on a log axis (as Plotly places texts). An arrow is Plotly's own, an annotation's, its
@@ -45,12 +60,15 @@ export function drawingParts(
   const line = (d: Drawing) => ({ color: d.color ?? INK, width: d.width, dash: d.dash });
   // Words on several lines (Return in the field) break where they were typed.
   const words = (d: Drawing) => (d.text ?? "").replaceAll("\n", "<br>");
-  const label = (d: Drawing) => (d.text ? { label: { text: words(d), font: font(d) } } : {});
+  const label = (d: Drawing) => (d.text ? { label: { text: words(d), font: font(d), ...labelPlace(d) } } : {});
   const shapes: unknown[] = [];
   const annotations: unknown[] = [];
   drawings.forEach((d, i) => {
     const name = drawingName(first + i);
     const at = { xref: "x", yref: "y", name, layer: d.behind ? "below" : "above" };
+    // Words at the side of an ellipse are set in the rectangle inside it, never on its outline:
+    // an invisible one.
+    const inEllipse = d.kind === "ellipse" && d.align && d.text;
     const corners = { x0: d.x0, y0: d.y0, x1: d.x1, y1: d.y1 };
     switch (d.kind) {
       case "line":
@@ -93,8 +111,19 @@ export function drawingParts(
           ...corners,
           line: line(d),
           fillcolor: d.fill ? withOpacity(d.fill, d.opacity ?? 1) : "rgba(0,0,0,0)",
-          ...label(d),
+          ...(inEllipse ? {} : label(d)),
         });
+        if (inEllipse)
+          shapes.push({
+            type: "rect",
+            ...at,
+            x0: inset(d.x0, d.x1!, log.x),
+            y0: inset(d.y0, d.y1!, log.y),
+            x1: inset(d.x1!, d.x0, log.x),
+            y1: inset(d.y1!, d.y0, log.y),
+            line: { width: 0 },
+            ...label(d),
+          });
         break;
       case "text":
         annotations.push({
@@ -106,6 +135,7 @@ export function drawingParts(
           showarrow: false,
           text: words(d),
           font: font(d),
+          ...(d.align && { align: d.align }),
         });
         break;
     }
@@ -154,18 +184,43 @@ export function previewUpdate(
   const { shapes, annotations } = drawingParts([d], log, fontSize, k);
   const name = drawingName(k);
   const update: Record<string, unknown> = {};
-  const places = (list: "shapes" | "annotations", part: unknown, keys: string[]) => {
-    const i = layout[list]?.findIndex((p) => p.name === name) ?? -1;
-    const at = part as Record<string, unknown> | undefined;
-    if (at && i >= 0) for (const key of keys) if (key in at) update[`${list}[${i}].${key}`] = at[key];
+  // What is drawn of it: each shape, then each annotation, in the order `drawingParts` gives.
+  const places = (list: "shapes" | "annotations", parts: unknown[], keys: string[]) => {
+    const drawn = (layout[list] ?? []).flatMap((p, i) => (p.name === name ? [i] : []));
+    parts.forEach((part, n) => {
+      const at = part as Record<string, unknown>;
+      if (drawn[n] !== undefined)
+        for (const key of keys) if (key in at) update[`${list}[${drawn[n]}].${key}`] = at[key];
+    });
+    return drawn;
   };
-  places("shapes", shapes[0], ["x0", "y0", "x1", "y1"]);
-  places("annotations", annotations[0], ["x", "y", "ax", "ay"]);
+  const [line] = places("shapes", shapes, ["x0", "y0", "x1", "y1"]);
+  places("annotations", annotations, ["x", "y", "ax", "ay"]);
+  // A line turned round by its end: its words stay at the side they are set to.
+  if (d.align && d.text && line !== undefined && (d.kind === "line" || d.kind === "arrow"))
+    for (const [key, at] of Object.entries(labelPlace(d))) update[`shapes[${line}].label.${key}`] = at;
   if (d.kind === "text") {
     const i = layout.annotations?.findIndex((a) => a.name === name) ?? -1;
     if (i >= 0) update[`annotations[${i}].font.size`] = d.fontSize ?? fontSize;
   }
   return update;
+}
+
+/** What draws `copies` over a plot already drawn (its `layout`) while ⌥ drags them, the first
+ *  as drawing `first`; none: takes away those drawn from there on. */
+export function copiesUpdate(
+  layout: { shapes?: { name?: string }[]; annotations?: { name?: string }[] },
+  copies: Drawing[],
+  first: number,
+  log: LogAxes,
+  fontSize: number,
+) {
+  const added = drawingParts(copies, log, fontSize, first);
+  const kept = (list: { name?: string }[] = []) => list.filter((p) => (drawingIndex(p.name) ?? -1) < first);
+  return {
+    shapes: [...kept(layout.shapes), ...added.shapes],
+    annotations: [...kept(layout.annotations), ...added.annotations],
+  };
 }
 
 /** A plot of drawings alone, over a figure's page: its axes hidden, in px of the page
@@ -204,12 +259,13 @@ const NEAR = 6;
 /** The drawing a press at `at` picks, the last drawn first: inside a rectangle or an
  *  ellipse (near its outline when it is behind the data, whose points inside stay
  *  pickable), near a line or an arrow, inside a text's box (`textBox`: its corners in px,
- *  as Plotly drew it). */
+ *  as Plotly drew it); out of the plot area (`inside`), where no shape shows, a text alone. */
 export function drawingAt(
   drawings: Drawing[],
   at: Px,
   toPx: ToPx,
   textBox: (k: number) => [number, number, number, number] | undefined,
+  inside = true,
 ): number | undefined {
   for (let i = drawings.length - 1; i >= 0; i--) {
     const d = drawings[i];
@@ -218,6 +274,7 @@ export function drawingAt(
       if (box && at.x >= box[0] && at.x <= box[2] && at.y >= box[1] && at.y <= box[3]) return i;
       continue;
     }
+    if (!inside) continue;
     const a = toPx(d.x0, d.y0);
     const b = toPx(d.x1!, d.y1!);
     if (d.kind === "line" || d.kind === "arrow") {
@@ -227,12 +284,12 @@ export function drawingAt(
       continue;
     }
     const [cx, cy] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-    const inside = (by: number) => {
+    const holds = (by: number) => {
       const [rx, ry] = [Math.abs(b.x - a.x) / 2 + by, Math.abs(b.y - a.y) / 2 + by];
       if (d.kind === "rect") return Math.abs(at.x - cx) <= rx && Math.abs(at.y - cy) <= ry;
       return rx > 0 && ry > 0 && ((at.x - cx) / rx) ** 2 + ((at.y - cy) / ry) ** 2 <= 1;
     };
-    if (inside(NEAR) && !(d.behind && inside(-NEAR))) return i;
+    if (holds(NEAR) && !(d.behind && holds(-NEAR))) return i;
   }
   return undefined;
 }
@@ -329,11 +386,10 @@ export function drawingOf(tool: DrawTool, shape: PlotShape): Drawing | undefined
   return { kind: tool, x0: placed(x0!), y0: placed(y0!), x1: placed(x1!), y1: placed(y1!), ...NEW_DRAWING };
 }
 
-/** A text placed at (x, y), in the axes' values, its words then typed in its style bar. */
+/** A text placed at (x, y), in the axes' values, its words then typed there. */
 export const newText = (x: number, y: number): Drawing => ({
   kind: "text",
   x0: placed(x),
   y0: placed(y),
-  text: "Text",
   ...NEW_DRAWING,
 });

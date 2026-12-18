@@ -34,7 +34,7 @@ import {
   renameGroup,
   renameSubColumn,
   rowLimit,
-  setColumnWidth,
+  setColumnWidths,
   toTSV,
   toggleExcluded,
   transposed,
@@ -560,7 +560,16 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     };
   };
 
-  /** Drag a header's right edge to resize its column; double-click it to fit the content. */
+  /** The columns resized with column `c`: those selected whole when it is one of them, as in
+   *  Excel, else it alone. Whole: from the first row to past the data (the table may have
+   *  grown since they were selected). */
+  const resizedWith = (c: number) => {
+    const whole = range.r0 === 0 && range.r1 >= Math.min(data.rows.length, lastRow) && c >= range.c0 && c <= range.c1;
+    return whole ? data.columns.flatMap((_, i) => (i >= range.c0 && i <= range.c1 ? [i] : [])) : [c];
+  };
+
+  /** Drag a header's right edge to resize its column (those selected with it take its width
+   *  on release); double-click it to fit each to its content. */
   const resizeHandle = (c: number) =>
     c < data.columns.length && (
       <div
@@ -577,13 +586,20 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
             },
             () => {
               setResizing(null);
-              if (width !== startW) update(setColumnWidth(data, c, width), "Column Width");
+              if (width !== startW)
+                update(
+                  setColumnWidths(data, resizedWith(c), () => width),
+                  "Column Width",
+                );
             },
           );
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          update(setColumnWidth(data, c, fitWidth(data.rows, c, headers[c])), "Column Width");
+          update(
+            setColumnWidths(data, resizedWith(c), (i) => fitWidth(data.rows, i, headers[i])),
+            "Column Width",
+          );
         }}
       />
     );

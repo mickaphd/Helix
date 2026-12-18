@@ -1,22 +1,46 @@
-// What a result means, in plain words: a sentence or two under its heading, every number
-// R's (read from the result). A significant result says what differs and by how much; one
-// that isn't never says the groups are the same, only that the data don't show they differ,
-// with how large the difference could be when the test gives it (its 95% CI).
+// What a result means, in plain words: the answer first, with its direction, then how large
+// it is, its 95% CI and P together; a line per question or data set. Every number is R's
+// (read from the result). A result that isn't significant never says the groups are the
+// same, only that the data don't show they differ, and how far apart they could truly be
+// when the test gives it (its 95% CI). "Significant" is said beside the heading, not here.
 import type { Dataset } from "../../lib/dataset";
-import { andList, isSignificant, num, pText } from "../../lib/format";
+import { andList, isSignificant, num as plainNum, pText } from "../../lib/format";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, ComparisonRow } from "../types";
 import { factorNames, factorWords, rowName } from "../grouped/base";
 
 type Params = Record<string, unknown> | undefined;
+type Num = number | null | undefined;
 
-const q = (name: string) => `“${name}”`;
-/** “A”, “B” and “C”. */
-const list = (names: string[]) => andList(names.map(q));
-const percent = (share: number | null | undefined) => (share == null ? "—" : `${num(share * 100)}%`);
-const ci = (lo: number | null | undefined, hi: number | null | undefined) => `95% CI ${num(lo)} to ${num(hi)}`;
-const higher = (d: number | null | undefined) => ((d ?? 0) > 0 ? "higher" : "lower");
+/** A number in a sentence: its minus a true one. */
+const num = (value: Num) => plainNum(value).replace(/^-/, "−");
+const size = (value: Num) => num(Math.abs(value ?? NaN));
+/** A share as a percentage; one under 100% never rounds to it. */
+const percent = (share: Num) =>
+  share == null ? "—" : share < 1 && num(share * 100) === "100" ? "more than 99.99%" : `${num(share * 100)}%`;
+const ci = (lo: Num, hi: Num) => (lo == null || hi == null ? "" : `95% CI ${num(lo)} to ${num(hi)}`);
+/** The 95% CI of a difference said by its size ("lower, by 5"): turned over with it. */
+const sizeCi = (d: Num, lo: Num, hi: Num) => ((d ?? 0) < 0 && lo != null && hi != null ? ci(-hi, -lo) : ci(lo, hi));
+/** "(the slope, 95% CI 1 to 3; P = 0.01)": what is measured and its CI, then P; what is missing left out. */
+const inParens = (what: string, range: string, p: string) =>
+  `(${[[what, range].filter(Boolean).join(", "), p].filter(Boolean).join("; ")})`;
+const higher = (d: Num) => ((d ?? 0) > 0 ? "higher" : "lower");
+/** Above 1, as a ratio: more frequent. */
+const more = (ratio: number) => (ratio > 1 ? "more" : "less");
+
+/** How far a difference could truly be, from its 95% CI, its signs said in words. */
+function couldBe(lo: number, hi: number): string {
+  if (!Number.isFinite(lo)) return hi > 0 ? `up to ${num(hi)} higher` : `at least ${size(hi)} lower`;
+  if (!Number.isFinite(hi)) return lo < 0 ? `up to ${size(lo)} lower` : `at least ${num(lo)} higher`;
+  if (lo >= 0) return `anywhere from ${num(lo)} to ${num(hi)} higher`;
+  if (hi <= 0) return `anywhere from ${size(hi)} to ${size(lo)} lower`;
+  return `anywhere from ${size(lo)} lower to ${num(hi)} higher`;
+}
+const ciName = (lo: number, hi: number) => (Number.isFinite(lo) && Number.isFinite(hi) ? "95% CI" : "one-sided 95% CI");
+
 /** What r means, said once after the correlations. */
-const SCALE = " (r runs from −1 to 1; 0 means no link.)";
+const SCALE = "r runs from −1 to 1; 0 means no link.";
+/** How many comparisons, rows… are named one by one; beyond, they are counted. */
+const NAMED = 4;
 
 export function conclusionOf(
   type: AnalysisType,
@@ -29,81 +53,73 @@ export function conclusionOf(
   const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
   const statStarting = (start: string) => result.stats.find((s) => s.label.startsWith(start));
   // A P value as written, one-tailed when the test was.
-  const P = (value: number | null | undefined) =>
-    p?.tails && p.tails !== "two-sided" ? `one-tailed ${pText(value)}` : pText(value);
-  const sig = (value: number | null | undefined) => isSignificant(value);
+  const tailed = p?.tails === "less" || p?.tails === "greater";
+  const P = (value: Num) => (tailed ? `one-tailed ${pText(value)}` : pText(value));
+  const sig = (value: Num) => isSignificant(value);
   const [A, B] = result.groups.map((g) => g.name);
   const mean = (i: number) => num(result.groups[i]?.mean);
-  const comparisons = (result.comparisons ?? []).filter((c) => c.group2);
-  const differing = comparisons.filter((c) => sig(c.p));
-  const pairsText = () => {
-    if (!comparisons.length) return "";
-    if (p?.posthoc === "dunnett" && typeof p.control === "string") {
-      const others = differing.map((c) => (c.group1 === p.control ? c.group2 : c.group1));
-      if (others.length > 4)
-        return ` ${others.length} of ${comparisons.length} comparisons with ${q(p.control)} differ significantly.`;
-      return others.length
-        ? ` Compared with ${q(p.control)}, ${list(others)} ${others.length > 1 ? "differ" : "differs"} significantly.`
-        : ` In the comparisons, no group differs significantly from ${q(p.control)}.`;
-    }
-    const named =
-      differing.length <= 4 ? `: ${differing.map((c) => `${q(c.group1)} vs. ${q(c.group2)}`).join(", ")}` : "";
-    return ` ${differing.length} of ${comparisons.length} pairs differ significantly in the comparisons${differing.length ? named : ""}.`;
-  };
 
   switch (type) {
     case "compare-two-groups": {
       const pv = stat("P value");
       if (!A || !B) return undefined;
-      if (p?.gaussian === false) {
-        const hl = stat("Hodges-Lehmann difference");
-        if (p.paired)
-          return sig(pv)
-            ? `Over the ${analyzed?.sets[0]?.n} pairs, ${q(A)} tends to be ${higher(hl)} than ${q(B)}, by about ${num(Math.abs(hl ?? NaN))} (Hodges-Lehmann estimate): a significant difference (${P(pv)}).`
-            : `The data don't show a difference between ${q(A)} and ${q(B)} over the ${analyzed?.sets[0]?.n} pairs (${P(pv)}). That doesn't prove there is none.`;
+      const ranks = p?.gaussian === false;
+      const over = p?.paired ? ` over the ${analyzed?.sets[0]?.n} pairs` : "";
+      // What the data don't show: a one-tailed test looked one way only.
+      const unseen = (average: string) =>
+        `The data don't show that ${
+          tailed
+            ? `${A} ${ranks ? "tends to be" : "is"} ${p?.tails === "greater" ? "higher" : "lower"} than ${B}`
+            : `${A} and ${B} differ`
+        }${average}${over} (${P(pv)}).`;
+
+      if (!ranks && (p?.paired ? p.ratio : p?.lognormal)) {
+        const r = stat(p?.paired ? "Geometric mean ratio" : "Ratio of geometric means");
+        const [lo, hi] = [stat("95% CI lower"), stat("95% CI upper")];
+        const means = p?.paired
+          ? ""
+          : ` Their geometric means are ${num(stat(`Geometric mean (${A})`))} and ${num(stat(`Geometric mean (${B})`))}.`;
         return sig(pv)
-          ? `${q(A)}'s values tend to be ${higher(hl)} than ${q(B)}'s, by about ${num(Math.abs(hl ?? NaN))} (Hodges-Lehmann estimate): a significant difference (${P(pv)}).`
-          : `The data don't show that ${q(A)}'s and ${q(B)}'s values differ (${P(pv)}). That doesn't prove they come from the same distribution.`;
+          ? `${A} is ${higher((r ?? 1) - 1)} than ${B}${over}: ${num(r)} times as high ${inParens("", ci(lo, hi), P(pv))}.${means}`
+          : `${unseen("")}${means} ${A} could truly be anywhere from ${num(lo)} to ${num(hi)} times ${B} (95% CI; 1 means equal).`;
       }
-      const [lo, hi] = [stat("95% CI lower"), stat("95% CI upper")];
-      if (p?.paired && p.ratio) {
-        const r = stat("Geometric mean ratio");
-        return sig(pv)
-          ? `On average, ${q(A)} is ${num(r)} times ${q(B)} (the geometric mean of the ratios, ${ci(lo, hi)}): a significant change (${P(pv)}).`
-          : `The data don't show that ${q(A)} differs from ${q(B)} in ratio (${P(pv)}). The ratio could be anywhere from ${num(lo)} to ${num(hi)} (95% CI).`;
-      }
-      if (p?.paired) {
-        const d = stat("Mean of differences");
-        const n = analyzed?.sets[0]?.n;
-        return sig(pv)
-          ? `Over the ${n} pairs, ${q(A)} is ${higher(d)} than ${q(B)}: ${q(A)} − ${q(B)} averages ${num(d)} (${ci(lo, hi)}), a significant difference (${P(pv)}).`
-          : `The data don't show a difference between ${q(A)} and ${q(B)} over the ${n} pairs (${P(pv)}). That doesn't prove there is none: ${q(A)} − ${q(B)} could average anywhere from ${num(lo)} to ${num(hi)} (95% CI).`;
-      }
-      if (p?.lognormal) {
-        const r = stat("Ratio of geometric means");
-        const [gA, gB] = [stat(`Geometric mean (${A})`), stat(`Geometric mean (${B})`)];
-        return sig(pv)
-          ? `${q(A)}'s geometric mean (${num(gA)}) is ${num(r)} times ${q(B)}'s (${num(gB)}) (${ci(lo, hi)}): a significant difference (${P(pv)}).`
-          : `The data don't show a difference between the geometric means of ${q(A)} (${num(gA)}) and ${q(B)} (${num(gB)}) (${P(pv)}). Their ratio could be anywhere from ${num(lo)} to ${num(hi)} (95% CI).`;
-      }
-      const d = stat("Mean difference");
-      return sig(pv)
-        ? `${q(A)}'s mean (${mean(0)}) is ${higher(d)} than ${q(B)}'s (${mean(1)}): ${q(A)} − ${q(B)} is ${num(d)} (${ci(lo, hi)}), a significant difference (${P(pv)}).`
-        : `The data don't show a difference between the means of ${q(A)} (${mean(0)}) and ${q(B)} (${mean(1)}) (${P(pv)}). That doesn't prove they are equal: ${q(A)} − ${q(B)} could be anywhere from ${num(lo)} to ${num(hi)} (95% CI).`;
+
+      const d = stat(ranks ? "Hodges-Lehmann difference" : p?.paired ? "Mean of differences" : "Mean difference");
+      const [lo, hi] = ["lower", "upper"].map((end) => stat(`${ranks ? "Hodges-Lehmann " : ""}95% CI ${end}`));
+      const average = ranks ? "" : " on average";
+      const means = ranks || p?.paired ? "" : ` Their means are ${mean(0)} and ${mean(1)}.`;
+      if (sig(pv))
+        return (
+          (ranks
+            ? d
+              ? `${A} tends to be ${higher(d)} than ${B}${over}, by about ${size(d)} `
+              : `${A} and ${B} tend to differ${over} `
+            : `${A} is ${higher(d)} than ${B}, by ${size(d)} on average${over} `) +
+          `${inParens(ranks && d ? "Hodges-Lehmann estimate" : "", sizeCi(d, lo, hi), P(pv))}.${means}`
+        );
+      if (lo == null || hi == null) return `${unseen(average)}${means} That doesn't prove there is no difference.`;
+      const range = `could truly be ${couldBe(lo, hi)}${p?.paired ? average : ""} (${ciName(lo, hi)}).`;
+      return means
+        ? `${unseen(average)}${means.slice(0, -1)}, but ${A} ${range}`
+        : `${unseen(p?.paired ? "" : average)} ${A} ${range}`;
     }
 
     case "one-sample-t": {
-      const value = p?.hypotheticalValue ?? 0;
+      const value = Number(p?.hypotheticalValue ?? 0);
       const what = p?.gaussian === false ? "median" : p?.lognormal ? "geometric mean" : "mean";
       return result.groups
         .map((g) => {
           const pv = stat(`${g.name} — P value`);
-          const at = num(p?.gaussian === false ? g.median : p?.lognormal ? stat(`${g.name} — Geometric mean`) : g.mean);
+          const at = p?.gaussian === false ? g.median : p?.lognormal ? stat(`${g.name} — Geometric mean`) : g.mean;
+          const prefix = `${g.name} — ${p?.lognormal ? "Geometric mean " : ""}95% CI`;
+          const how = inParens("", ci(stat(`${prefix} lower`), stat(`${prefix} upper`)), P(pv));
+          const apart = (at ?? value) === value ? "differs from" : `is ${higher((at ?? 0) - value)} than`;
+          const asked = tailed ? `is ${p?.tails === "greater" ? "higher" : "lower"} than` : "differs from";
           return sig(pv)
-            ? `${q(g.name)}'s ${what} (${at}) differs significantly from ${value} (${P(pv)}).`
-            : `The data don't show that ${q(g.name)}'s ${what} (${at}) differs from ${value} (${P(pv)}).`;
+            ? `${g.name}: its ${what}, ${num(at)}, ${apart} ${num(value)} ${how}.`
+            : `${g.name}: the data don't show that its ${what}, ${num(at)}, ${asked} ${num(value)} ${how}.`;
         })
-        .join(" ");
+        .join("\n");
     }
 
     case "anova":
@@ -112,133 +128,146 @@ export function conclusionOf(
     case "friedman": {
       const pv = stat("P value");
       const ranks = type === "kruskal-wallis" || type === "friedman";
-      const matched = type === "rm-anova" || type === "friedman";
-      const r2 = stat("R squared (eta squared)");
-      const share =
-        type === "anova" && r2 != null
-          ? ` The differences between the groups account for ${percent(r2)} of all the variation in the values (R²).`
-          : "";
+      const matched = type === "rm-anova" || type === "friedman" ? "matched " : "";
       const center = p?.lognormal ? "geometric mean" : "mean";
-      return sig(pv)
-        ? (ranks
-            ? `At least one ${matched ? "matched " : ""}group tends to have higher or lower values than the others (${P(pv)}).`
-            : `At least one ${matched ? "matched " : ""}group's ${center} differs from the others (${P(pv)}).`) +
-            share +
-            pairsText()
-        : `The data don't show a difference among the ${result.groups.length} ${matched ? "matched " : ""}groups (${P(pv)}). That doesn't prove they are alike.` +
-            (differing.length ? pairsText() : "");
+      const pairs = pairLines(result, p, ranks ? "ranks" : p?.lognormal ? "ratios" : "means");
+      if (!sig(pv))
+        return [
+          `The data don't show that the ${ranks ? "" : `${center}s of the `}${result.groups.length} ${matched}groups differ (${P(pv)}). That doesn't prove they are ${ranks ? "alike" : "equal"}.`,
+          ...(pairs?.some ? ["The comparisons still find a difference:", ...pairs.lines] : []),
+        ].join("\n");
+      const r2 = type === "anova" ? stat("R squared (eta squared)") : undefined;
+      const share =
+        r2 == null
+          ? ""
+          : ` Which group a value is in accounts for ${percent(r2)} of the variation (R²${p?.lognormal ? ", of the logarithms" : ""}).`;
+      const unnamed = pairs && !pairs.some ? ", but the comparisons don't show which ones differ" : "";
+      return [
+        (ranks
+          ? `The ${matched}groups don't all tend to have the same values (${P(pv)})`
+          : `The ${matched}groups don't all have the same ${center} (${P(pv)})`) +
+          `${unnamed}.${share}` +
+          (pairs ? "" : " To know which ones differ, add a post-hoc test."),
+        ...(pairs?.some ? pairs.lines : []),
+      ].join("\n");
     }
 
     case "two-way-anova":
       return twoWay(result, table, p, P);
 
     case "multiple-t-tests": {
-      const rows = stat("Rows compared");
-      const k = stat("Significant rows (P < 0.05)");
-      return k
-        ? `${q(A ?? "")} and ${q(B ?? "")} differ significantly in ${k} of ${rows} rows (each row's P value corrected for testing every row).`
-        : `The data don't show a difference between ${q(A ?? "")} and ${q(B ?? "")} in any of the ${rows} rows (each row's P value corrected for testing every row).`;
+      const rows = stat("Rows compared") ?? 0;
+      const differ = (result.comparisons ?? []).filter((c) => sig(c.p));
+      const named = differ.map((c) =>
+        p?.gaussian === false || !c.diff ? c.group1 : `${c.group1} (${A} ${higher(c.diff)})`,
+      );
+      const each =
+        rows < 2
+          ? ""
+          : p?.correction === "none"
+            ? ` Each row is tested on its own, without correction: with ${rows} rows, some can differ by chance.`
+            : ` Each P value is corrected for testing ${rows} rows.`;
+      return differ.length
+        ? `${A} and ${B} differ in ${differ.length} of ${rows} rows${differ.length <= NAMED ? `: ${andList(named)}` : ""}.${each}`
+        : `The data don't show a difference between ${A} and ${B} in any of the ${rows} rows.${each}`;
     }
 
     case "correlation":
     case "correlation-matrix": {
-      if (result.matrix) {
-        const { p: ps, variables } = result.matrix;
-        let [k, m] = [0, 0];
-        variables.forEach((_, i) =>
-          variables.forEach((__, j) => {
-            if (j <= i || ps[i][j] == null) return;
-            m++;
-            if (sig(ps[i][j])) k++;
-          }),
+      const coefficient = p?.method === "spearman" ? "Spearman r" : "r";
+      const one = (x: string, y: string, r: Num, pv: Num, lo?: Num, hi?: Num) => {
+        const at = `${coefficient} = ${num(r)}`;
+        if (sig(pv))
+          return `${y} tends to ${(r ?? 0) > 0 ? "rise" : "fall"} as ${x} rises ${inParens(at, ci(lo, hi), P(pv))}.`;
+        return (
+          `The data don't show that ${x} and ${y} are correlated ${inParens(at, "", P(pv))}. ` +
+          (lo != null && hi != null
+            ? `Their true correlation could be anywhere from ${num(lo)} to ${num(hi)} (95% CI).`
+            : "That doesn't prove there is no link.")
         );
-        return `${k} of ${m} pairs of variables ${k === 1 ? "is" : "are"} significantly correlated (each P on its own, not corrected for testing every pair).`;
-      }
-      const spearman = p?.method === "spearman";
-      const one = (
-        x: string,
-        y: string,
-        r: number | null | undefined,
-        pv: number | null | undefined,
-        lo?: number | null,
-        hi?: number | null,
-      ) => {
-        const at = `${spearman ? "Spearman " : ""}r = ${num(r)}${lo != null && hi != null ? `, ${ci(lo, hi)}` : ""}, ${P(pv)}`;
-        return sig(pv)
-          ? `${q(x)} and ${q(y)} are ${(r ?? 0) > 0 ? "positively correlated: they tend to rise together" : "negatively correlated: one tends to fall as the other rises"} (${at}).`
-          : `The data don't show a correlation between ${q(x)} and ${q(y)} (${at}).`;
       };
+      if (result.matrix) {
+        const { r, p: ps, variables } = result.matrix;
+        const pairs = variables.flatMap((x, i) =>
+          variables.flatMap((y, j) => (j > i && ps[i][j] != null ? [{ x, y, r: r[i][j], p: ps[i][j] }] : [])),
+        );
+        if (!pairs.length) return undefined;
+        if (pairs.length === 1) return `${one(pairs[0].x, pairs[0].y, pairs[0].r, pairs[0].p)}\n${SCALE}`;
+        const yes = pairs.filter((c) => sig(c.p)).sort((a, b) => Math.abs(b.r ?? 0) - Math.abs(a.r ?? 0));
+        const [top] = yes;
+        const alone =
+          " Each pair is tested on its own, without correction: with many pairs, some can come out by chance.";
+        return top
+          ? `${yes.length} of ${pairs.length} pairs of variables ${yes.length > 1 ? "are correlated, most strongly" : "is correlated:"} ${top.x} and ${top.y} ${inParens(`${coefficient} = ${num(top.r)}`, "", P(top.p))}.${alone}`
+          : `The data don't show a correlation in any of the ${pairs.length} pairs of variables. That doesn't prove there is none.`;
+      }
       if (result.correlations) {
         const x = table.sets[0]?.name ?? "X";
-        return (
-          result.correlations
-            .filter((c) => c.r != null)
-            .map((c) => one(x, c.variable, c.r, c.p, c.low, c.high))
-            .join(" ") + SCALE
-        );
+        const lines = result.correlations
+          .filter((c) => c.r != null)
+          .map((c) => one(x, c.variable, c.r, c.p, c.low, c.high));
+        return [...lines, SCALE].join("\n");
       }
       return A && B
-        ? one(
-            A,
-            B,
-            stat(spearman ? "Spearman r" : "Pearson r"),
-            stat("P value"),
-            stat("95% CI lower"),
-            stat("95% CI upper"),
-          ) + SCALE
+        ? `${one(A, B, stat(p?.method === "spearman" ? "Spearman r" : "Pearson r"), stat("P value"), stat("95% CI lower"), stat("95% CI upper"))}\n${SCALE}`
         : undefined;
     }
 
     case "linear-regression": {
+      const one = (X: string, Y: string, slope: Num, lo: Num, hi: Num, pv: Num, r2: Num) => {
+        if (sig(pv))
+          return (
+            `${Y} ${(slope ?? 0) > 0 ? "rises" : "falls"} with ${X}, by ${size(slope)} for each unit of ${X} ${inParens((slope ?? 0) > 0 ? "the slope" : "", sizeCi(slope, lo, hi), P(pv))}.` +
+            (r2 == null || p?.forceOrigin ? "" : ` ${X} accounts for ${percent(r2)} of ${Y}'s variation (R²).`)
+          );
+        const range =
+          lo == null || hi == null
+            ? ""
+            : lo < 0 && hi > 0
+              ? ` For each unit of ${X}, ${Y} could truly do anything from fall by ${size(lo)} to rise by ${num(hi)} (95% CI of the slope).`
+              : ` The slope could truly be anywhere from ${num(lo)} to ${num(hi)} (95% CI).`;
+        return `The data don't show that ${Y} changes with ${X} (${P(pv)}).${range}`;
+      };
       if (result.fit) {
         const rows = result.fit.rows;
-        const slopes = rows.find((r) => r.label === "Slope")?.values ?? [];
-        const ps = rows.find((r) => r.label.startsWith("P value"))?.values ?? [];
-        const sets = result.fit.sets;
-        const yes = sets.filter((_, i) => sig(ps[i]));
-        const no = sets.filter((_, i) => !sig(ps[i]));
-        return (
-          (yes.length
-            ? `The slope differs significantly from 0 for ${yes.map((n) => `${q(n)} (slope ${num(slopes[sets.indexOf(n)])}, ${P(ps[sets.indexOf(n)])})`).join(", ")}.`
-            : "") +
-          (no.length
-            ? `${yes.length ? " " : ""}The data don't show that ${list(no)} change${no.length > 1 ? "" : "s"} with ${q(table.sets[0]?.name ?? "X")} (${no.map((n) => P(ps[sets.indexOf(n)])).join(", ")}).`
-            : "")
-        );
+        const at = (start: string) => rows.findIndex((r) => r.label.startsWith(start));
+        return result.fit.sets
+          .map((set, i) => {
+            const [lo, hi] = rows[at("Slope") + 1]?.ranges?.[i] ?? [];
+            const value = (start: string) => rows[at(start)]?.values?.[i];
+            return one(table.sets[0]?.name ?? "X", set, value("Slope"), lo, hi, value("P value"), value("R squared"));
+          })
+          .join("\n");
       }
-      const [X, Y] = [A, B];
-      if (!X || !Y) return undefined;
-      const [slope, lo, hi, pv] = [
-        stat("Slope"),
-        stat("Slope 95% CI lower"),
-        stat("Slope 95% CI upper"),
-        stat("P value (slope ≠ 0)"),
-      ];
-      const r2 = p?.forceOrigin ? undefined : stat("R squared");
-      return sig(pv)
-        ? `${q(Y)} ${(slope ?? 0) > 0 ? "rises" : "falls"} by ${num(Math.abs(slope ?? NaN))} for each unit of ${q(X)} (the slope; ${ci(lo, hi)}): significantly different from a flat line (${P(pv)}).` +
-            (r2 != null ? ` ${q(X)} accounts for ${percent(r2)} of ${q(Y)}'s variation (R²).` : "")
-        : `The data don't show that ${q(Y)} changes with ${q(X)} (${P(pv)}). The slope could be anywhere from ${num(lo)} to ${num(hi)} (95% CI).`;
+      if (!A || !B) return undefined;
+      const [lo, hi] = [stat("Slope 95% CI lower"), stat("Slope 95% CI upper")];
+      return one(A, B, stat("Slope"), lo, hi, stat("P value (slope ≠ 0)"), stat("R squared"));
     }
 
     case "nonlinear-regression": {
       const fit = result.fit;
       if (!fit) return undefined;
       const pv = stat("P value");
-      const midpoint = fit.rows.find((r) => /^(Log)?(EC50|IC50)$/.test(r.label))?.label.replace(/^Log/, "");
       if (pv !== undefined) {
         const [a, b] = fit.sets;
+        const how = `(${P(pv)}, extra sum-of-squares F test)`;
         if (p?.compare === "all")
           return sig(pv)
-            ? `${q(a)} and ${q(b)} follow different curves: one curve can't describe both (extra sum-of-squares F test, ${P(pv)}).`
-            : `The data don't show that ${q(a)} and ${q(b)} follow different curves (extra sum-of-squares F test, ${P(pv)}): one curve may describe both.`;
+            ? `${a} and ${b} follow different curves: one curve for both fits clearly worse ${how}.`
+            : `The data don't show that ${a} and ${b} follow different curves ${how}: one curve may describe both.`;
+        const midpoint = fit.rows.find((r) => /^(EC50|IC50)$/.test(r.label));
+        const [x, y] = midpoint?.values ?? [];
+        const their =
+          midpoint && x != null && y != null ? `: their ${midpoint.label}s are ${num(x)} and ${num(y)}` : "";
         return sig(pv)
-          ? `${q(a)} and ${q(b)} reach half of their effect at different concentrations: their ${midpoint ?? "midpoint"}s differ (extra sum-of-squares F test, ${P(pv)}).`
-          : `The data don't show that ${q(a)} and ${q(b)} reach half of their effect at different concentrations (their ${midpoint ?? "midpoint"}s; extra sum-of-squares F test, ${P(pv)}).`;
+          ? their
+            ? `${a} reaches half of its effect at a ${higher(x! - y!)} concentration than ${b}${their} ${how}.`
+            : `${a} and ${b} reach half of their effect at different concentrations ${how}.`
+          : `The data don't show that ${a} and ${b} reach half of their effect at different concentrations${their} ${how}.`;
       }
       return fit.sets
         .map((set, i) => curveSentence(set, i, p?.model as string, result, table.sets[0]?.name ?? "X"))
-        .join(" ");
+        .join("\n");
     }
 
     case "logistic-regression": {
@@ -250,103 +279,197 @@ export function conclusionOf(
         stat("X at 50% probability"),
       ];
       const [X, Y] = [A ?? "X", B ?? "Y"];
-      return sig(pv)
-        ? `Each time ${q(X)} rises by 1, the odds of ${q(Y)} being 1 are multiplied by ${num(or)} (${ci(lo, hi)}), so a 1 becomes ${(or ?? 1) > 1 ? "more" : "less"} likely: a significant effect (${P(pv)}). ${q(Y)} is as likely to be 1 as 0 when ${q(X)} is ${num(x50)}.`
-        : `The data don't show that ${q(X)} changes how likely ${q(Y)} is to be 1 (${P(pv)}). Each unit of ${q(X)} could multiply its odds by anywhere from ${num(lo)} to ${num(hi)} (95% CI).`;
+      if (sig(pv))
+        return (
+          `${Y} becomes ${more(or ?? 1)} likely as ${X} rises: each unit multiplies its odds by ${num(or)} ${inParens("", ci(lo, hi), P(pv))}.` +
+          (x50 == null ? "" : ` It is as likely as not when ${X} is ${num(x50)}.`)
+        );
+      return (
+        `The data don't show that ${X} changes how likely ${Y} is (${P(pv)}).` +
+        (lo == null || hi == null
+          ? ""
+          : ` Each unit of ${X} could truly multiply its odds by anywhere from ${num(lo)} to ${num(hi)} (95% CI; 1 means no change).`)
+      );
     }
 
     case "area-under-curve":
-      return (result.areas ?? []).map((a) => `The area under ${q(a.variable)}'s curve is ${num(a.area)}.`).join(" ");
+      return (result.areas ?? []).map((a) => `The area under ${a.variable}'s curve is ${num(a.area)}.`).join("\n");
 
     case "multiple-regression": {
       const pv = stat("P value (model)");
       const Y = A ?? "Y";
+      if (!sig(pv)) return `The data don't show that the predictors, together, explain ${Y} (${P(pv)}).`;
       const terms = (result.coefficients ?? []).filter((c) => c.term !== "Intercept");
-      const yes = terms.filter((c) => sig(c.p)).map((c) => c.term);
-      const no = terms.filter((c) => !sig(c.p)).map((c) => c.term);
-      return sig(pv)
-        ? `Together, the predictors account for ${percent(stat("R squared"))} of ${q(Y)}'s variation (R²): a significant model (${P(pv)}).` +
-            (yes.length
-              ? ` Taking the other predictors into account, ${list(yes)} ${yes.length > 1 ? "have" : "has"} a significant effect of ${yes.length > 1 ? "their" : "its"} own`
-              : " Taking the others into account, no predictor has a significant effect of its own") +
-            (yes.length && no.length ? `; the data don't show one for ${list(no)}.` : ".")
-        : `The data don't show that the predictors explain ${q(Y)} (${P(pv)}).`;
+      const yes = terms.filter((c) => sig(c.p));
+      const no = terms.filter((c) => !sig(c.p));
+      // "rises with A (by 2 per unit; P = 0.01) and with B (…)".
+      const moves = (verb: string, up: boolean) => {
+        const list = yes.filter((c) => (c.estimate ?? 0) > 0 === up);
+        return list.length
+          ? [`${verb} ${andList(list.map((c) => `with ${c.term} (by ${size(c.estimate)} per unit; ${P(c.p)})`))}`]
+          : [];
+      };
+      const held = terms.length > 1 ? "With the others held constant, " : "";
+      return [
+        `Together, the predictors account for ${percent(stat("R squared"))} of ${Y}'s variation (R²; ${P(pv)}).`,
+        ...(yes.length ? [`${held}${Y} ${[...moves("rises", true), ...moves("falls", false)].join("; it ")}.`] : []),
+        ...(no.length
+          ? [
+              yes.length
+                ? `The data don't show an effect of ${no.length > 1 ? "their" : "its"} own for ${andList(no.map((c) => `${c.term} (${P(c.p)})`))}.`
+                : `${held || "But "}the data don't show an effect of its own for any predictor.`,
+            ]
+          : []),
+      ].join("\n");
     }
 
     case "chi-square": {
-      const fisher = result.stats.find((s) => s.p)?.value;
-      if (statStarting("Relative risk (")) {
-        const rows = table.titles
+      const first = analyzed?.sets[0]?.name ?? "";
+      const pv = result.stats.find((s) => s.p)?.value;
+      const risk = statStarting("Relative risk (");
+      if (risk) {
+        const [a, b] = table.titles
           .map((t, r) => ({ t, r }))
           .filter(({ r }) => table.columns.some((c) => c.byRow[r] != null))
           .map(({ t, r }) => t || `Row ${r + 1}`);
-        const outcome = analyzed?.sets[0]?.name ?? "";
-        const rr = statStarting("Relative risk (")?.value;
         const [lo, hi] = [stat("Relative risk 95% CI lower"), stat("Relative risk 95% CI upper")];
-        return sig(fisher)
-          ? `The share of ${q(outcome)} differs between ${q(rows[0])} and ${q(rows[1])} (${P(fisher)}): ${q(rows[0])}'s share is ${num(rr)} times ${q(rows[1])}'s (the relative risk; ${ci(lo, hi)}).`
-          : `The data don't show that the share of ${q(outcome)} differs between ${q(rows[0])} and ${q(rows[1])} (${P(fisher)}). The relative risk could be anywhere from ${num(lo)} to ${num(hi)} (95% CI).`;
+        const rr = risk.value;
+        if (sig(pv)) {
+          const said = `${first} is ${(statStarting("Difference of risks (")?.value ?? 0) > 0 ? "more" : "less"} frequent in ${a} than in ${b}`;
+          // None in one of the rows: no ratio to give.
+          return rr
+            ? `${said}: ${num(rr)} times as frequent ${inParens("the relative risk", ci(lo, hi), P(pv))}.`
+            : `${said} (${P(pv)}).`;
+        }
+        return (
+          `The data don't show that ${first} is more or less frequent in ${a} than in ${b} (${P(pv)}). ` +
+          (rr && lo != null && hi != null
+            ? `It could truly be anywhere from ${num(lo)} to ${num(hi)} times as frequent (95% CI; 1 means equal).`
+            : "That doesn't prove it is as frequent in both.")
+        );
       }
-      const pv = stat("P value");
-      const trend = stat("Chi-square for trend") !== undefined;
-      const first = analyzed?.sets[0]?.name ?? "";
-      if (trend)
+      if (stat("Chi-square for trend") !== undefined)
         return sig(pv)
-          ? `The share of ${q(first)} rises or falls steadily down the rows, in their order (${P(pv)}).`
-          : `The data don't show that the share of ${q(first)} rises or falls down the rows (${P(pv)}).`;
+          ? `${first} tends to become ${result.trend === "falls" ? "less" : "more"} frequent from the first row to the last (${P(pv)}).`
+          : `The data don't show that ${first} becomes more or less frequent from the first row to the last (${P(pv)}).`;
       return sig(pv)
-        ? `How the counts split across the columns differs from row to row (${P(pv)}; Cramér's V = ${num(stat("Cramér's V"))}, from 0, no link, to 1).`
-        : `The data don't show that the counts split across the columns differently from row to row (${P(pv)}).`;
+        ? `The rows don't all split across the columns in the same way (${P(pv)}). The link's strength is ${num(stat("Cramér's V"))}, from 0 (none) to 1 (Cramér's V).`
+        : `The data don't show that the rows split across the columns differently (${P(pv)}).`;
     }
 
     case "survival": {
       const pv = stat("P value");
       const groups = result.survivalGroups ?? [];
+      const names = groups.map((g) => g.group);
       const medians = groups.length
-        ? ` Median survival: ${groups.map((g) => `${q(g.group)} ${g.median == null ? "not reached" : num(g.median)}`).join(", ")}.`
+        ? ` Median survival: ${groups.map((g) => `${g.group} ${g.median == null ? "not reached" : num(g.median)}`).join(", ")}.`
         : "";
-      const trend = result.subtitle?.includes("trend");
-      if (trend)
-        return (
+      const pairs = pairLines(result, p, "ranks");
+      const found = pairs?.some ? pairs.lines : [];
+      const still = found.length && !sig(pv) ? ["The comparisons still find a difference:"] : [];
+      if (result.subtitle?.includes("trend")) {
+        const how = `in the table's order (test for trend, ${P(pv)})`;
+        return [
           (sig(pv)
-            ? `Survival changes with the groups' order, as in the table (test for trend, ${P(pv)}).`
-            : `The data don't show a trend in survival across the groups, in their order (test for trend, ${P(pv)}).`) +
-          medians
+            ? `Survival tends to get ${result.trend === "falls" ? "shorter" : "longer"} from ${names[0]} to ${names.at(-1)}, ${how}.`
+            : `The data don't show that survival gets longer or shorter from ${names[0]} to ${names.at(-1)}, ${how}.`) +
+            medians,
+          ...still,
+          ...found,
+        ].join("\n");
+      }
+      if (groups.length > 2)
+        return [
+          (sig(pv)
+            ? `Survival isn't the same in all ${groups.length} groups (${P(pv)})${pairs && !pairs.some ? ", but the comparisons don't show which ones differ" : ""}.`
+            : `The data don't show that survival differs among the ${groups.length} groups (${P(pv)}). That doesn't prove it is the same.`) +
+            medians,
+          ...still,
+          ...found,
+        ].join("\n");
+      const [a, b] = names;
+      const at = result.stats.findIndex((s) => s.label.startsWith("Hazard ratio (log-rank)"));
+      const [hr, lo, hi] = [0, 1, 2].map((k) => (at < 0 ? undefined : result.stats[at + k]?.value));
+      if (sig(pv))
+        return (
+          `Survival differs between ${a} and ${b} (${P(pv)}).${medians}` +
+          (hr
+            ? `\nThe event is ${more(hr)} frequent in ${a}: at any time, ${num(hr)} times as frequent as in ${b} ${inParens("log-rank hazard ratio", ci(lo, hi), "")}.`
+            : "")
         );
-      const hr = statStarting("Hazard ratio (log-rank)");
-      const hrText =
-        hr && groups.length === 2
-          ? ` At any time, the event happens ${num(hr.value)} times as often in ${q(groups[0].group)} as in ${q(groups[1].group)} (log-rank hazard ratio, ${ci(result.stats[result.stats.indexOf(hr) + 1]?.value, result.stats[result.stats.indexOf(hr) + 2]?.value)}).`
-          : "";
       return (
-        (sig(pv)
-          ? `The survival curves differ (${P(pv)}).${hrText}`
-          : `The data don't show a difference between the survival curves (${P(pv)}). That doesn't prove they are alike.`) +
-        medians +
-        (comparisons.length ? pairsText() : "")
+        `The data don't show that survival differs between ${a} and ${b} (${P(pv)}).${medians} ` +
+        (hr && lo != null && hi != null
+          ? `At any time, the event could truly be anywhere from ${num(lo)} to ${num(hi)} times as frequent in ${a} as in ${b} (log-rank hazard ratio, 95% CI; 1 means equal).`
+          : "That doesn't prove it is the same.")
       );
     }
 
-    case "cox": {
-      const ratios = result.hazardRatios ?? [];
-      return ratios
+    case "cox":
+      return (result.hazardRatios ?? [])
         .map((h) => {
           const [g, ref] = h.comparison.split(" vs. ");
-          return sig(h.p)
-            ? `At any time, the event happens ${num(h.ratio)} times as often in ${q(g)} as in ${q(ref)} (hazard ratio, ${ci(h.low, h.high)}, ${P(h.p)}).`
-            : `The data don't show that ${q(g)}'s hazard differs from ${q(ref)}'s (${P(h.p)}).`;
+          if (sig(h.p) && h.ratio != null)
+            return `The event is ${more(h.ratio)} frequent in ${g} than in ${ref}: at any time, ${num(h.ratio)} times as frequent ${inParens("hazard ratio", ci(h.low, h.high), P(h.p))}.`;
+          return (
+            `The data don't show that the event is more or less frequent in ${g} than in ${ref} (${P(h.p)}).` +
+            (h.low == null || h.high == null
+              ? ""
+              : ` At any time, it could truly be anywhere from ${num(h.low)} to ${num(h.high)} times as frequent (hazard ratio, 95% CI; 1 means equal).`)
+          );
         })
-        .join(" ");
-    }
+        .join("\n");
 
     case "outliers": {
       const found = (result.outlierGroups ?? []).filter((g) => g.outliers > 0);
       const total = found.reduce((a, g) => a + g.outliers, 0);
-      return found.length
-        ? `${total} outlier${total > 1 ? "s" : ""} found: ${found.map((g) => `${g.outliers} in ${q(g.group)}`).join(", ")}.`
-        : "No outlier found.";
+      const values = stat("Total observations");
+      if (!total) return `No outlier found among the ${values} values.`;
+      const where =
+        found.length > 1 ? `: ${found.map((g) => `${g.outliers} in ${g.group}`).join(", ")}` : `, in ${found[0].group}`;
+      return `${total} of ${values} values ${total > 1 ? "are outliers" : "is an outlier"}${where}.`;
     }
   }
+}
+
+/** The post-hoc comparisons in lines, those that differ first: each named with its direction
+ *  and size (means, or their ratios; ranks and survival say neither), up to four; none when
+ *  the test made no comparison. `some`: whether any differs. */
+function pairLines(
+  result: AnalysisResult,
+  p: Params,
+  of: "means" | "ratios" | "ranks",
+): { some: boolean; lines: string[] } | undefined {
+  const pairs = (result.comparisons ?? []).filter((c) => c.group2);
+  if (!pairs.length) return undefined;
+  const differ = pairs.filter((c) => isSignificant(c.p));
+  const same = pairs.filter((c) => !isSignificant(c.p));
+  const control = p?.posthoc === "dunnett" && typeof p.control === "string" ? p.control : undefined;
+  if (differ.length > NAMED)
+    return {
+      some: true,
+      lines: [
+        control
+          ? `${differ.length} of ${pairs.length} groups differ from ${control}: see the comparisons below.`
+          : `${differ.length} of ${pairs.length} pairs differ: see the comparisons below.`,
+      ],
+    };
+  const said = ({ group1: a, group2: b, diff, low, high, p }: ComparisonRow) => {
+    if (of === "ranks" || diff == null) return `${a} and ${b} differ (${pText(p)})`;
+    return of === "ratios"
+      ? `${a} is ${higher(diff - 1)} than ${b}: ${num(diff)} times as high ${inParens("", ci(low, high), pText(p))}.`
+      : `${a} is ${higher(diff)} than ${b}, by ${size(diff)} ${inParens("", sizeCi(diff, low, high), pText(p))}.`;
+  };
+  const others = same.map((c) => (c.group1 === control ? c.group2 : c.group1));
+  const rest = !same.length
+    ? []
+    : control && others.length <= NAMED
+      ? [
+          `The data don't show that ${others.length > 1 ? `${others.slice(0, -1).join(", ")} or ${others.at(-1)}` : others[0]} differs from ${control}.`,
+        ]
+      : [`The data don't show a difference in the other ${same.length > 1 ? `${same.length} pairs` : "pair"}.`];
+  const lines = of === "ranks" ? [`${differ.map(said).join(", ")}.`] : differ.map(said);
+  return { some: differ.length > 0, lines: [...lines, ...rest] };
 }
 
 /** What a fitted curve says of one data set, in plain words: what its parameters mean (the
@@ -367,7 +490,7 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
     const c = result.coefficients?.find((k) => k.term === term || k.term === `${set} — ${term}`);
     return [num(c?.estimate), c ? ci(c.low, c.high) : ""];
   };
-  const [Y, X] = [q(set), q(xName)];
+  const [Y, X] = [set, xName];
   const logX = model.endsWith("logx");
   let what: string;
   switch (model) {
@@ -376,39 +499,39 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
       const [top, low] = model === "hyperbola" ? ["Bmax", "Kd"] : ["Vmax", "Km"];
       const [max, maxCi] = param(top);
       const [half, halfCi] = param(low);
-      what = `${Y} rises toward a maximum of ${max} (the ${top}; ${maxCi}), and reaches half of it when ${X} is ${half} (the ${low}; ${halfCi}).`;
+      what = `${Y} rises toward a maximum of ${max} ${inParens(`the ${top}`, maxCi, "")}, and reaches half of it when ${X} is ${half} ${inParens(`the ${low}`, halfCi, "")}.`;
       break;
     }
     case "exponential-growth": {
       const [time, range] = best("Doubling time");
-      what = `${Y} doubles every ${time} units of ${X} (its doubling time; ${range}).`;
+      what = `${Y} doubles every ${time} units of ${X} ${inParens("its doubling time", range, "")}.`;
       break;
     }
     case "logistic-growth":
     case "gompertz-growth": {
       const [max, maxCi] = param("YM");
-      what = `${Y} grows from ${param("Y0")[0]} toward a maximum of ${max} (YM; ${maxCi}), in an S shape${model === "gompertz-growth" ? " whose steepest point comes early, at about 37% of the maximum" : ""}.`;
+      what = `${Y} grows from ${param("Y0")[0]} toward a maximum of ${max} ${inParens("YM", maxCi, "")}, in an S shape${model === "gompertz-growth" ? " whose steepest point comes early, at about 37% of the maximum" : ""}.`;
       break;
     }
     case "two-phase-decay": {
       const [fast, fastCi] = best("Half-life (fast)");
       const [slow, slowCi] = best("Half-life (slow)");
-      what = `${Y} falls toward a plateau of ${param("Plateau")[0]} in two phases: a fast one, ${param("PercentFast")[0]}% of the fall, with a half-life of ${fast} units of ${X} (${fastCi}), and a slow one with a half-life of ${slow} (${slowCi}).`;
+      what = `${Y} falls toward a plateau of ${param("Plateau")[0]} in two phases: a fast one, ${param("PercentFast")[0]}% of the fall, with a half-life of ${fast} units of ${X}${fastCi && ` (${fastCi})`}, and a slow one with a half-life of ${slow}${slowCi && ` (${slowCi})`}.`;
       break;
     }
     case "one-phase-decay": {
       const [time, range] = best("Half-life");
-      what = `${Y} falls toward a plateau of ${param("Plateau")[0]}, halving its distance to it every ${time} units of ${X} (its half-life; ${range}).`;
+      what = `${Y} falls toward a plateau of ${param("Plateau")[0]}, halving its distance to it every ${time} units of ${X} ${inParens("its half-life", range, "")}.`;
       break;
     }
     case "line": {
       const [slope, range] = param("Slope");
-      what = `${Y} changes by ${slope} for each unit of ${X} (${range}).`;
+      what = `${Y} changes by ${slope} for each unit of ${X}${range && ` (${range})`}.`;
       break;
     }
     case "semilog-line": {
       const [slope, range] = param("Slope");
-      what = `${Y} changes in proportion to the logarithm of ${X}: by ${slope} for each unit of ln(${X}) (${range}).`;
+      what = `${Y} changes in proportion to the logarithm of ${X}: by ${slope} for each unit of ln(${X})${range && ` (${range})`}.`;
       break;
     }
     case "quadratic":
@@ -424,9 +547,9 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
       const [otherAt, otherRange] = other ? best(other) : ["", ""];
       what =
         `${Y} runs between two plateaus, ${param("Bottom")[0]} and ${param("Top")[0]}, and is halfway between them ` +
-        `${logX ? "at a concentration of" : `when ${X} is`} ${at} (the ${mid}; ${range}).` +
+        `${logX ? "at a concentration of" : `when ${X} is`} ${at} ${inParens(`the ${mid}`, range, "")}.` +
         (other
-          ? ` It has ${other.startsWith("IC") ? "fallen" : "come"} ${other.slice(2)}% of the way at ${otherAt} (the ${other}; ${otherRange}).`
+          ? ` It has ${other.startsWith("IC") ? "fallen" : "come"} ${other.slice(2)}% of the way at ${otherAt} ${inParens(`the ${other}`, otherRange, "")}.`
           : "");
     }
   }

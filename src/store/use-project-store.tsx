@@ -15,6 +15,8 @@ import {
   type GraphType,
   type GraphOptions,
   type PointStyle,
+  type NoteRun,
+  type TableFolder,
   type TagColor,
   type Transform,
   type Figure,
@@ -28,6 +30,7 @@ import { typedRefLine } from "../views/graphs/plot/ref-source";
 import { ANALYSES } from "../stats";
 import type { ProjectIssue } from "../lib/project-file";
 import { followControl, followRefLines, followRows, followTable, type TableMove } from "./references";
+import { entriesOf, type FolderEdit } from "../lib/folders";
 import { newFigure } from "../views/figures/figure";
 
 export type { ProjectNode } from "./types";
@@ -96,8 +99,10 @@ type Action =
   | { type: "updateGraph"; id: string; options: GraphOptions; at: number }
   | { type: "updateFigure"; id: string; figure: Figure; at: number }
   | { type: "stylePoints"; tableId: string; keys: string[]; style: PointStyle | null; by?: number }
-  | { type: "setNotes"; id: string; notes: string; at: number }
+  | { type: "setNotes"; id: string; notes: string; runs?: NoteRun[]; at: number }
   | { type: "setTags"; id: string; tags: TagColor[] }
+  /** Tables put in folders, out of them, or moved with them; `label` names it for Undo. */
+  | { type: "setFolders"; edit: FolderEdit; label: string }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "openSelector"; selector: Selector }
@@ -137,7 +142,10 @@ function uniqueName(base: string, taken: string[]): string {
   return name;
 }
 
-function genId(type: NodeType): string {
+/** A new folder, its name to be typed. */
+export const newFolder = (): TableFolder => ({ id: genId("folder"), name: "New Folder" });
+
+function genId(type: NodeType | "folder"): string {
   return `${type}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
@@ -182,10 +190,15 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       );
       const from = action.node.transform?.from;
       const name = pid === null && !from ? nextName(action.node.name, taken) : uniqueName(action.node.name, taken);
-      const node = { ...action.node, name };
+      // A table is made in the folder of the one it is computed from, right after it, or of
+      // the one shown (or whose analysis or graph is), after the folder's others.
+      const shown = state.nodes[state.activeNodeId ?? ""];
+      const folder =
+        action.node.type === "table" ? state.nodes[from ?? shown?.parentId ?? shown?.id ?? ""]?.folder : undefined;
+      const node = { ...action.node, name, ...(folder && { folder }) };
       const nodes = { ...state.nodes, [node.id]: node };
-      // A table computed from another comes right after it.
-      const after = from ? state.rootOrder.indexOf(from) + 1 : state.rootOrder.length;
+      const before = from ?? (folder && state.rootOrder.findLast((id) => state.nodes[id]?.folder?.id === folder.id));
+      const after = before ? state.rootOrder.indexOf(before) + 1 : state.rootOrder.length;
       const rootOrder =
         pid === null ? [...state.rootOrder.slice(0, after), node.id, ...state.rootOrder.slice(after)] : state.rootOrder;
       const childOrder =
@@ -361,9 +374,11 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
     }
     case "setNotes": {
       const node = state.nodes[action.id];
-      if (!node || (node.notes ?? "") === action.notes) return state;
-      const { notes: _, ...rest } = node;
-      const next = action.notes ? { ...rest, notes: action.notes } : rest;
+      if (!node) return state;
+      const { notes, noteRuns, ...rest } = node;
+      const { runs } = action;
+      if ((notes ?? "") === action.notes && JSON.stringify(noteRuns) === JSON.stringify(runs)) return state;
+      const next = action.notes ? { ...rest, notes: action.notes, ...(runs && { noteRuns: runs }) } : rest;
       return { ...state, nodes: { ...state.nodes, [action.id]: next }, isDirty: true };
     }
     case "setTags": {
@@ -375,6 +390,20 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         nodes: { ...state.nodes, [action.id]: action.tags.length ? { ...rest, tags: action.tags } : rest },
         isDirty: true,
       };
+    }
+    case "setFolders": {
+      const { folders, order } = action.edit;
+      const nodes = { ...state.nodes };
+      for (const [id, folder] of Object.entries(folders)) {
+        const { folder: _, ...rest } = nodes[id];
+        nodes[id] = folder ? { ...rest, folder } : rest;
+      }
+      // The tables in their new order, then the figures in theirs.
+      const rootOrder = order ? [...order, ...state.rootOrder.filter((id) => !order.includes(id))] : state.rootOrder;
+      const same =
+        arraysEqual(rootOrder, state.rootOrder) &&
+        Object.keys(folders).every((id) => JSON.stringify(nodes[id].folder) === JSON.stringify(state.nodes[id].folder));
+      return same ? state : { ...state, nodes, rootOrder, isDirty: true };
     }
     case "openSelector":
       return { ...state, selector: action.selector };
@@ -451,6 +480,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "stylePoints",
   "setNotes",
   "setTags",
+  "setFolders",
   "reorderRoot",
   "reorderChildren",
 ]);
@@ -479,6 +509,8 @@ function changeName(action: Action): string {
       return "Notes";
     case "setTags":
       return "Tags";
+    case "setFolders":
+      return action.label;
     default:
       return "Move";
   }
@@ -538,13 +570,16 @@ interface ProjectActions {
   updateFigure: (id: string, figure: Figure) => void;
   /** Styles the points of `keys` (or grows them `by` pixels) in every graph of table `tableId`. */
   stylePoints: (tableId: string, keys: string[], style: PointStyle | null, by?: number) => void;
-  /** An item's note (empty: none). */
-  setNotes: (id: string, notes: string) => void;
+  /** An item's note (empty: none), in runs when some of its words have a style. */
+  setNotes: (id: string, notes: string, runs?: NoteRun[]) => void;
   /** An item's tags (none: no tag). */
   setTags: (id: string, tags: TagColor[]) => void;
+  /** Keeps an edit of the sidebar's folders, named `label` for Undo. */
+  setFolders: (edit: FolderEdit, label: string) => void;
   openSelector: (selector: Selector) => void;
   closeSelector: () => void;
-  reorderTables: (order: string[]) => void;
+  /** The tables and figures in this order. */
+  reorderRoot: (order: string[]) => void;
   reorderChildren: (parentId: string, order: string[]) => void;
   undo: () => void;
   redo: () => void;
@@ -578,11 +613,12 @@ interface ProjectContextValue extends ProjectActions {
 }
 
 /** An item as the sidebar shows it. */
-export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "tags"> & {
+export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "tags" | "folder"> & {
   /** A graph's: what it draws. */
   glyph?: GraphGlyph;
 };
-/** What the sidebar shows: the tables in order, each with its analyses and graphs, then the figures. */
+/** What the sidebar shows: the tables in order (a folder's together), each with its analyses and
+ *  graphs, then the figures. */
 interface Outline {
   tables: (OutlineNode & { children: OutlineNode[] })[];
   figures: OutlineNode[];
@@ -598,6 +634,7 @@ const outlineNode = (node: ProjectNode): OutlineNode => ({
   name: node.name,
   parentId: node.parentId,
   tags: node.tags,
+  folder: node.folder,
   glyph: nodeGlyph(node),
 });
 
@@ -694,11 +731,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       updateGraph: (id, options) => dispatch({ type: "updateGraph", id, options, at: Date.now() }),
       updateFigure: (id, figure) => dispatch({ type: "updateFigure", id, figure, at: Date.now() }),
       stylePoints: (tableId, keys, style, by) => dispatch({ type: "stylePoints", tableId, keys, style, by }),
-      setNotes: (id, notes) => dispatch({ type: "setNotes", id, notes, at: Date.now() }),
+      setNotes: (id, notes, runs) => dispatch({ type: "setNotes", id, notes, runs, at: Date.now() }),
       setTags: (id, tags) => dispatch({ type: "setTags", id, tags }),
+      setFolders: (edit, label) => dispatch({ type: "setFolders", edit, label }),
       openSelector: (selector) => dispatch({ type: "openSelector", selector }),
       closeSelector: () => dispatch({ type: "closeSelector" }),
-      reorderTables: (order) => dispatch({ type: "reorderRoot", order }),
+      reorderRoot: (order) => dispatch({ type: "reorderRoot", order }),
       reorderChildren: (parentId, order) => dispatch({ type: "reorderChildren", parentId, order }),
       undo: () => dispatch({ type: "undo" }),
       redo: () => dispatch({ type: "redo" }),
@@ -731,8 +769,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // the outline stays the same object and the sidebar doesn't redraw.
   const roots = state.rootOrder.flatMap((id) => (state.nodes[id] ? [state.nodes[id]] : []));
   const outlineText = JSON.stringify({
-    tables: roots
-      .filter((n) => n.type === "table")
+    tables: entriesOf(roots.filter((n) => n.type === "table"))
+      .flatMap((e) => e.tables)
       .map((n) => ({ ...outlineNode(n), children: childrenOf(state, n.id).map(outlineNode) })),
     figures: roots.filter((n) => n.type === "figure").map(outlineNode),
   });

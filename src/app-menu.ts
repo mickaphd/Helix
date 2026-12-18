@@ -16,6 +16,7 @@ import { analysisOptions } from "./views/analyses";
 import { graphOptions } from "./views/graphs";
 import { useStartAnalysis } from "./views/analyses/use-analysis-launcher";
 import { SECTIONS } from "./views/graphs/panel/format-panel";
+import { typedIn } from "./lib/typing";
 import { specialCharacters } from "./text-menu";
 
 const THEME_KEY = "helix.theme";
@@ -34,7 +35,7 @@ const TEXT_COMMANDS: EditCommand[] = ["delete", "select-all"];
 /** Where the keyboard is: a text field, the data grid, or elsewhere. */
 function focusKind(): "text" | "grid" | null {
   const el = document.activeElement;
-  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return null;
+  if (!typedIn(el)) return null;
   return el.hasAttribute("data-grid-idle") ? "grid" : "text";
 }
 
@@ -306,7 +307,7 @@ export function useAppMenu(doc: DocumentActions) {
           panelItem("notes", "Notes", "CmdOrCtrl+Alt+N", inspectorHere),
           panelItem("settings", "Inspector", "CmdOrCtrl+Alt+I", settingsHere),
           sep,
-          // Every table, or every section of a graph's Format panel, at once (⌥ on a triangle too).
+          // Every table, or every section of a graph's Format panel, at once.
           { text: "Expand All Tables", enabled: tableCount > 0, action: () => setFoldedTables(new Set()) },
           {
             text: "Collapse All Tables",

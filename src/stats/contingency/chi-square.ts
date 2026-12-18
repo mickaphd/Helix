@@ -84,7 +84,9 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       `ppv=p1,ppvLo=pp[1],ppvHi=pp[2],npv=m[2,2]/n2,npvLo=np[1],npvHi=np[2])`
     : `${m};` +
       (test === "trend"
-        ? `tt<-prop.trend.test(m[,1],rowSums(m));c(chisq=as.numeric(tt$statistic),df=1,p=tt$p.value,n=sum(m))`
+        ? `tt<-prop.trend.test(m[,1],rowSums(m));k<-seq_len(nrow(m));` +
+          // Its direction: the sign of the slope of the share on the rows 1, 2, 3…
+          `c(chisq=as.numeric(tt$statistic),df=1,p=tt$p.value,n=sum(m),up=sum(m[,1]*(k-sum(k*rowSums(m))/sum(m))))`
         : `ct<-suppressWarnings(chisq.test(m));c(chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),` +
           `p=ct$p.value,n=sum(m),cramer=sqrt(as.numeric(ct$statistic)/(sum(m)*(min(dim(m))-1))))`);
 
@@ -137,5 +139,6 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
         `and the columns as the condition (present first).`
       : "");
 
-  return { testType: "chi-square", subtitle: SUBTITLES[test], stats, groups: [], notes };
+  const trend = v.up ? { trend: v.up > 0 ? ("rises" as const) : ("falls" as const) } : {};
+  return { testType: "chi-square", subtitle: SUBTITLES[test], stats, groups: [], notes, ...trend };
 }

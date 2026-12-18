@@ -54,6 +54,9 @@ export function Scrolled({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
+/** The line between a panel and the content, px: part of its width. */
+const HAIRLINE = 1;
+
 /** A full-height panel on one side of the window: the sidebar (left) or the inspector
  *  (right), `width` wide, or folded away. Its inner edge drags to resize, like a native
  *  split view: `onResize` gets the wanted width, and folds the panel when it is dragged
@@ -98,8 +101,8 @@ export function SidePanel({
     const panel = inner.current;
     if (!panel) return;
     panel.style.width = "max-content";
-    const wanted = Math.ceil(panel.getBoundingClientRect().width);
-    panel.style.width = `${width}px`;
+    const wanted = Math.ceil(panel.getBoundingClientRect().width) + HAIRLINE;
+    panel.style.width = `${width - HAIRLINE}px`;
     onResize(Math.max(wanted, minWidth), true);
   };
   const resizeTo = (e: React.PointerEvent) => {
@@ -126,7 +129,8 @@ export function SidePanel({
       )}
       onTransitionEnd={(e) => e.target === e.currentTarget && setFolding(false)}
     >
-      <div ref={inner} style={{ width }} className="flex h-full shrink-0 flex-col">
+      {/* Beside its hairline, never under it: as much room on both sides. */}
+      <div ref={inner} style={{ width: width - HAIRLINE }} className="flex h-full shrink-0 flex-col">
         <div data-tauri-drag-region className="flex h-13 shrink-0 items-center justify-end px-3">
           {header}
         </div>
@@ -194,13 +198,12 @@ export function SidebarItem({
         aria-selected={selected}
         aria-expanded={hasChildren ? open : undefined}
         className={cn(
-          "flex h-6 items-center gap-1.5 pr-4 pl-[calc(5px+var(--indent,0px))] text-regular",
+          "flex h-6 items-center gap-1.5 pr-[calc(16px-var(--inset,0px))] pl-[calc(12px+var(--indent,0px)-var(--inset,0px))] text-regular",
           selected && "bg-separator group-focus:bg-accent group-focus:text-white",
           className,
         )}
         {...props}
       >
-        {/* As much room on its right as on its left. */}
         <button
           type="button"
           tabIndex={-1}
@@ -211,7 +214,7 @@ export function SidebarItem({
           }}
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className={cn("-mr-px text-secondary", selected && "group-focus:text-white", !hasChildren && "invisible")}
+          className={cn("text-secondary", selected && "group-focus:text-white", !hasChildren && "invisible")}
         >
           <CaretRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
         </button>
@@ -227,6 +230,64 @@ export function SidebarItem({
       </div>
       {hasChildren && open && <div className="[--indent:8px]">{children}</div>}
     </>
+  );
+}
+
+/** A folder of the sidebar's list: its name, then its rows, on a light tint of its `color`;
+ *  folded, its name and how many it holds. A click on its name folds or unfolds it (`all`:
+ *  with ⌥), a double-click renames it. Its rows stay in line with the others. */
+export function SidebarFolder({
+  title,
+  color,
+  count,
+  open,
+  onToggle,
+  renaming,
+  onRename,
+  onDoubleClick,
+  className,
+  children,
+  header,
+  ...props
+}: Omit<React.ComponentProps<"div">, "title" | "onToggle"> & {
+  title: string;
+  color: string;
+  count: number;
+  open: boolean;
+  onToggle: (all: boolean) => void;
+  renaming: boolean;
+  onRename: (name: string) => void;
+  /** Its name's row: what drags it. */
+  header: React.ComponentProps<"div">;
+}) {
+  return (
+    <div
+      role="group"
+      className={cn("mx-2 my-1 overflow-hidden rounded-md [--inset:8px]", className)}
+      style={{ background: `color-mix(in srgb, ${color} var(--folder), transparent)` }}
+      {...props}
+    >
+      <div
+        role="treeitem"
+        aria-selected={false}
+        aria-expanded={open}
+        className="flex h-6 items-center gap-1.5 pr-[calc(16px-var(--inset))] pl-[calc(12px-var(--inset))] text-regular"
+        onClick={(e) => renaming || onToggle(e.altKey)}
+        onDoubleClick={onDoubleClick}
+        {...header}
+      >
+        <CaretRightIcon className={cn("size-3.5 shrink-0 text-secondary transition-transform", open && "rotate-90")} />
+        {renaming ? (
+          <NameField name={title} onDone={onRename} />
+        ) : (
+          <span className="truncate text-title" title={title}>
+            {title}
+          </span>
+        )}
+        {!open && <span className="ml-auto text-small text-secondary tabular-nums">{count}</span>}
+      </div>
+      {open && children}
+    </div>
   );
 }
 

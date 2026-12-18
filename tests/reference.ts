@@ -4,7 +4,7 @@
 // reference after an intended change. It also checks that TypeScript and R agree where both
 // compute the same thing (reference/engines.ts), that Helix gives NIST's certified values
 // (nist.ts), Prism's own results (prism.ts) and published ones (published.ts), that each
-// analysis says what its data lack (edge.ts), and that the sample project's items all work.
+// analysis says what its data lack (edge.ts) and its result in plain words (words.ts), and that the sample project's items all work.
 /// <reference types="node" />
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,7 @@ import { nistDisagreements } from "./reference/nist";
 import { prismDisagreements } from "./reference/prism";
 import { publishedDisagreements } from "./reference/published";
 import { edgeDisagreements } from "./reference/edge";
+import { wordsDisagreements } from "./reference/words";
 import { sampleFailures } from "./reference/sample";
 
 // ── Run and compare ──────────────────────────────────────────────────────
@@ -64,6 +65,7 @@ const disagree = [
   ...(await prismDisagreements()),
   ...(await publishedDisagreements()),
   ...(await edgeDisagreements()),
+  ...(await wordsDisagreements()),
 ];
 const broken = await sampleFailures();
 for (const d of disagree) console.log(`✗ ${d}`);

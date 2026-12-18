@@ -7,23 +7,26 @@ import { PlusIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
 import { cn, IconButton } from "../ui/controls";
 import { NodeIcon, ProjectSearch, SectionTitle } from "./project-search";
 import { DRAG, trackPointer } from "../ui/pointer";
-import { SidePanel, SidebarItem } from "../ui/layout";
+import { SidePanel, SidebarFolder, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
-import { useOutline, useProjectActions, type OutlineNode } from "../store/use-project-store";
+import { newFolder, useOutline, useProjectActions, type OutlineNode } from "../store/use-project-store";
 import { removeWithConfirm } from "../store/use-document";
-import { NODE_NAMES, TAG_COLORS, type TagColor } from "../store/types";
+import { NODE_NAMES, TAG_COLORS, type TableFolder, type TagColor } from "../store/types";
 import { colorDot } from "../views/graphs/panel/style-menus";
 import { titleCase } from "../lib/format";
+import { droppedAround, droppedBeside, entriesOf, putIn, refolded, takeOut } from "../lib/folders";
 import { clampWidth, SIDEBAR_WIDTH, useLayout } from "../store/use-layout";
 
-/** What's currently being dragged. Tables reorder among tables, figures among figures;
- *  children only among siblings of the same table (never across tables, never into a table). */
-type DragInfo = { kind: "table" | "figure" | "child"; id: string; parentId: string | null };
+/** What's currently being dragged. Tables reorder among tables, into folders and out of them,
+ *  folders among what stands beside them, figures among figures; children only among siblings
+ *  of the same table (never across tables, never into a table). */
+type DragInfo = { kind: "table" | "folder" | "figure" | "child"; id: string; parentId: string | null };
 
 /** What a view that takes an item dropped on it (`data-drop`) is sent: the item and where. */
 export const DROP_NODE = "dropnode";
 export type DroppedNode = CustomEvent<{ id: string; x: number; y: number }>;
-type DropTarget = { id: string; position: "before" | "after" };
+/** Before or after a row (or a folder, whole), or in a folder. */
+type DropTarget = { id: string; position: "before" | "after" | "in" };
 type RowDnd = { id: string; onPointerDown: (e: React.PointerEvent) => void };
 
 /** Move `sourceId` to just before/after `targetId` within an ordered id list. */
@@ -37,6 +40,7 @@ function move(order: string[], sourceId: string, targetId: string, position: "be
 
 const dropClass = (target: DropTarget | null, id: string): string => {
   if (target?.id !== id) return "";
+  if (target.position === "in") return "shadow-[inset_0_0_0_2px_var(--color-accent)]";
   // Inset shadow draws a Finder-style insertion line without shifting layout.
   return target.position === "before"
     ? "shadow-[inset_0_2px_0_0_var(--color-accent)]"
@@ -49,7 +53,7 @@ const rowDomId = (kind: DragInfo["kind"], id: string, parentId: string | null) =
   `sidebar-row:${kind}:${parentId ?? ""}:${id}`;
 
 function parseRowDomId(domId: string): DragInfo | null {
-  const m = domId.match(/^sidebar-row:(table|figure|child):([^:]*):(.+)$/);
+  const m = domId.match(/^sidebar-row:(table|folder|figure|child):([^:]*):(.+)$/);
   return m ? { kind: m[1] as DragInfo["kind"], parentId: m[2] || null, id: m[3] } : null;
 }
 
@@ -80,11 +84,12 @@ export function ProjectSidebar() {
     duplicateNode,
     openSelector,
     createFigure,
-    reorderTables,
+    reorderRoot,
     reorderChildren,
     setTags,
+    setFolders,
   } = useProjectActions();
-  const { sidebar, sidebarWidth, setLayout } = useLayout();
+  const { sidebar, sidebarWidth, setLayout, foldedFolders, foldFolders } = useLayout();
 
   // The row pressed, where, and whether it is dragged yet: a click stays a click.
   const dragInfo = React.useRef<(DragInfo & { x: number; y: number; dragged: boolean }) | null>(null);
@@ -127,13 +132,18 @@ export function ProjectSidebar() {
     const zone = get().nodes[src.id]?.type === "graph" ? under?.closest("[data-drop]") : null;
     dropZone.current = zone ? { el: zone, x: e.clientX, y: e.clientY } : null;
     document.body.style.cursor = zone ? "copy" : "grabbing";
-    const row = under?.closest("[id^='sidebar-row:']");
+    // A folder stands beside whole folders and tables in none.
+    const row = under?.closest(src.kind === "folder" ? "[data-entry]" : "[id^='sidebar-row:']");
     const target = row ? parseRowDomId(row.id) : null;
-    if (!row || !target || target.id === src.id || !allowed(src, target.kind, target.parentId)) {
+    const rect = row?.getBoundingClientRect();
+    // A table over a folder's name goes in it; over its top edge, before it.
+    if (rect && src.kind === "table" && target?.kind === "folder")
+      return setTarget({ id: target.id, position: e.clientY < rect.top + 5 ? "before" : "in" });
+    const beside = src.kind === "folder" && (target?.kind === "table" || target?.kind === "folder");
+    if (!rect || !target || target.id === src.id || !(beside || allowed(src, target.kind, target.parentId))) {
       setTarget(null);
       return;
     }
-    const rect = row.getBoundingClientRect();
     const position: DropTarget["position"] = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
     setTarget({ id: target.id, position });
   };
@@ -146,8 +156,15 @@ export function ProjectSidebar() {
       zone.el.dispatchEvent(new CustomEvent(DROP_NODE, { detail: { id: src.id, x: zone.x, y: zone.y } }));
     else if (src && target) {
       // The drag's window listeners outlive renders: they read the project as it is now.
-      const { rootOrder, childOrder } = get();
-      if (src.kind !== "child") reorderTables(move(rootOrder, src.id, target.id, target.position));
+      const { rootOrder, childOrder, nodes } = get();
+      const now = rootOrder.map((id) => nodes[id]).filter((n) => n?.type === "table");
+      const folder = now.find((t) => t.folder?.id === target.id)?.folder;
+      if (target.position === "in") {
+        if (folder) setFolders(putIn(now, src.id, folder), "Move");
+      } else if (src.kind === "folder" || (src.kind === "table" && folder))
+        setFolders(droppedAround(now, src.id, target.id, target.position), "Move");
+      else if (src.kind === "table") setFolders(droppedBeside(now, src.id, target.id, target.position), "Move");
+      else if (src.kind === "figure") reorderRoot(move(rootOrder, src.id, target.id, target.position));
       else if (src.parentId)
         reorderChildren(src.parentId, move(childOrder[src.parentId] ?? [], src.id, target.id, target.position));
     }
@@ -165,22 +182,34 @@ export function ProjectSidebar() {
 
   const rowClass = (id: string) => cn(dropClass(dropTarget, id), draggingId === id && "opacity-40");
 
-  // The table, analysis or graph whose name is edited in place; the sidebar keeps the
+  // The folder, table, analysis or graph whose name is edited in place; the sidebar keeps the
   // keyboard after.
   const [renaming, setRenaming] = React.useState<string | null>(null);
   // A double-click renames, once its clicks have given the keyboard back to the list (`select`).
   const renameAfterClick = (id: string) => setTimeout(() => setRenaming(id));
-  const rename = (node: OutlineNode, name: string) => {
-    if (name.trim() && name.trim() !== node.name) renameNode(node.id, name.trim());
+  const rename = (item: OutlineNode | TableFolder, typed: string) => {
+    const name = typed.trim();
+    if (name && name !== item.name) {
+      if ("type" in item) renameNode(item.id, name);
+      else setFolders(refolded(tables, item.id, { ...item, name }), "Rename");
+    }
     setRenaming(null);
     listRef.current?.focus();
   };
 
-  // Tables whose analyses and graphs are hidden; with ⌥, a triangle folds or unfolds them all.
+  // Folders whose tables are hidden (kept on this Mac); with ⌥, all of them.
+  const entries = entriesOf(tables);
+  const folders = entries.flatMap((e) => e.folder ?? []);
+  const toggleFolder = (id: string, all: boolean) =>
+    foldFolders(all ? folders.map((f) => f.id) : [id], !foldedFolders.has(id));
+
+  // Tables whose analyses and graphs are hidden; with ⌥, a triangle folds or unfolds those
+  // beside it: of its folder, or of none.
   const { foldedTables: collapsed, setFoldedTables: setCollapsed } = useLayout();
   const setOpen = (id: string, open: boolean, all = false) => {
     const next = new Set(collapsed);
-    for (const t of all ? tables.map((t) => t.id) : [id]) {
+    const folder = tables.find((t) => t.id === id)?.folder?.id;
+    for (const t of all ? tables.filter((t) => t.folder?.id === folder).map((t) => t.id) : [id]) {
       if (open) next.delete(t);
       else next.add(t);
     }
@@ -190,13 +219,17 @@ export function ProjectSidebar() {
   // never hidden in its folded table.
   const holder = tables.find((t) => t.children.some((c) => c.id === activeNodeId));
   const hidden = holder !== undefined && collapsed.has(holder.id);
+  // Nor any item in its folded folder.
+  const inFolder = (holder ?? tables.find((t) => t.id === activeNodeId))?.folder?.id;
+  const shut = inFolder !== undefined && foldedFolders.has(inFolder);
   React.useEffect(() => {
     if (hidden) setOpen(holder.id, true);
+    if (shut) foldFolders([inFolder], false);
   }, [activeNodeId]);
   // The item picked is always in sight in a long list (↑↓, a new one, Undo).
   React.useEffect(() => {
     listRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
-  }, [activeNodeId, hidden]);
+  }, [activeNodeId, hidden, shut]);
 
   // The keyboard, as in the Finder: ↑↓ move, ←→ fold and unfold (← from an analysis
   // or graph goes to its table), Return renames. ⌘⌫ deletes, from the Table menu.
@@ -210,14 +243,20 @@ export function ProjectSidebar() {
   const onKeyDown = (e: React.KeyboardEvent) => {
     const node = [...tables.flatMap((t) => [t, ...t.children]), ...figures].find((n) => n.id === activeNodeId);
     if (!node || e.metaKey || e.altKey || e.ctrlKey) return;
+    // Every item in order; ↑↓ go to the next one in sight, even from one folded away.
     const rows = [
-      ...tables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]),
-      ...figures.map((f) => f.id),
+      ...tables.flatMap((t) => {
+        const seen = !foldedFolders.has(t.folder?.id ?? "");
+        return [{ id: t.id, seen }, ...t.children.map((c) => ({ id: c.id, seen: seen && !collapsed.has(t.id) }))];
+      }),
+      ...figures.map((f) => ({ id: f.id, seen: true })),
     ];
-    const i = rows.indexOf(node.id);
+    const i = rows.findIndex((r) => r.id === node.id);
+    const next = rows.slice(i + 1).find((r) => r.seen);
+    const before = rows.slice(0, i).findLast((r) => r.seen);
     const table = node.type === "table";
-    if (e.key === "ArrowDown") select(rows[Math.min(rows.length - 1, i + 1)]);
-    else if (e.key === "ArrowUp") select(rows[Math.max(0, i - 1)]);
+    if (e.key === "ArrowDown") next && select(next.id);
+    else if (e.key === "ArrowUp") before && select(before.id);
     else if (e.key === "ArrowLeft") node.parentId ? select(node.parentId) : table && setOpen(node.id, false);
     else if (e.key === "ArrowRight") table && setOpen(node.id, true);
     else if (e.key === "Enter") setRenaming(node.id);
@@ -242,6 +281,50 @@ export function ProjectSidebar() {
     }),
   });
 
+  // The folders, the table's ringed; a new one's name is typed at once.
+  const folderMenu = (table: OutlineNode) => ({
+    text: "Move to Folder",
+    items: [
+      {
+        text: "New Folder",
+        action: () => {
+          const folder = newFolder();
+          setFolders(putIn(tables, table.id, folder), "New Folder");
+          setRenaming(folder.id);
+        },
+      },
+      ...(folders.length ? [{ item: "Separator" as const }] : []),
+      ...folders.map((f) => ({
+        text: f.name,
+        icon: colorDot(TAG_COLORS[f.color ?? "gray"], f.id === table.folder?.id),
+        enabled: f.id !== table.folder?.id,
+        action: () => setFolders(putIn(tables, table.id, f), "Move"),
+      })),
+      ...(table.folder
+        ? [
+            { item: "Separator" as const },
+            { text: "Remove from Folder", action: () => setFolders(takeOut(tables, table.id), "Move") },
+          ]
+        : []),
+    ],
+  });
+
+  // A folder's own; removed, its tables stay where they are.
+  const menuOfFolder = (folder: TableFolder) =>
+    void popupMenu([
+      { text: "Rename", action: () => setRenaming(folder.id) },
+      {
+        text: "Color",
+        items: (Object.keys(TAG_COLORS) as TagColor[]).map((color) => ({
+          text: titleCase(color),
+          icon: colorDot(TAG_COLORS[color], color === (folder.color ?? "gray")),
+          action: () => setFolders(refolded(tables, folder.id, { ...folder, color }), "Folder Color"),
+        })),
+      },
+      { item: "Separator" },
+      { text: "Remove Folder", action: () => setFolders(refolded(tables, folder.id, null), "Remove Folder") },
+    ]);
+
   const tableMenu = (table: OutlineNode) =>
     void popupMenu([
       { text: "New Analysis…", action: () => openSelector({ kind: "new-analysis", tableId: table.id }) },
@@ -249,6 +332,7 @@ export function ProjectSidebar() {
       { item: "Separator" },
       { text: "Rename", action: () => setRenaming(table.id) },
       tagsMenu(table),
+      folderMenu(table),
       {
         text: "Duplicate",
         items: [
@@ -273,6 +357,49 @@ export function ProjectSidebar() {
       { item: "Separator" },
       { text: `Delete ${NODE_NAMES[item.type]}…`, action: () => removeWithConfirm(item, removeNode) },
     ]);
+
+  const tableRow = (table: (typeof tables)[number]) => (
+    <SidebarItem
+      key={table.id}
+      icon={<NodeIcon type="table" />}
+      tags={table.tags?.map((c) => TAG_COLORS[c])}
+      title={table.name}
+      selected={activeNodeId === table.id}
+      renaming={renaming === table.id}
+      onRename={(name) => rename(table, name)}
+      open={!collapsed.has(table.id)}
+      onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
+      onClick={() => select(table.id)}
+      onDoubleClick={() => renameAfterClick(table.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        tableMenu(table);
+      }}
+      className={rowClass(table.id)}
+      data-entry={table.folder ? undefined : ""}
+      {...rowDnd("table", table.id, null)}
+    >
+      {table.children.map((child) => (
+        <SidebarItem
+          key={child.id}
+          icon={<NodeIcon type={child.type} glyph={child.glyph} />}
+          tags={child.tags?.map((c) => TAG_COLORS[c])}
+          title={child.name}
+          selected={activeNodeId === child.id}
+          renaming={renaming === child.id}
+          onRename={(name) => rename(child, name)}
+          onClick={() => select(child.id)}
+          onDoubleClick={() => renameAfterClick(child.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            itemMenu(child);
+          }}
+          className={rowClass(child.id)}
+          {...rowDnd("child", child.id, table.id)}
+        />
+      ))}
+    </SidebarItem>
+  );
 
   return (
     <SidePanel
@@ -312,47 +439,35 @@ export function ProjectSidebar() {
           onKeyDown={onKeyDown}
         >
           <SectionTitle>Tables</SectionTitle>
-          {tables.map((table) => (
-            <SidebarItem
-              key={table.id}
-              icon={<NodeIcon type="table" />}
-              tags={table.tags?.map((c) => TAG_COLORS[c])}
-              title={table.name}
-              selected={activeNodeId === table.id}
-              renaming={renaming === table.id}
-              onRename={(name) => rename(table, name)}
-              open={!collapsed.has(table.id)}
-              onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
-              onClick={() => select(table.id)}
-              onDoubleClick={() => renameAfterClick(table.id)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                tableMenu(table);
-              }}
-              className={rowClass(table.id)}
-              {...rowDnd("table", table.id, null)}
-            >
-              {table.children.map((child) => (
-                <SidebarItem
-                  key={child.id}
-                  icon={<NodeIcon type={child.type} glyph={child.glyph} />}
-                  tags={child.tags?.map((c) => TAG_COLORS[c])}
-                  title={child.name}
-                  selected={activeNodeId === child.id}
-                  renaming={renaming === child.id}
-                  onRename={(name) => rename(child, name)}
-                  onClick={() => select(child.id)}
-                  onDoubleClick={() => renameAfterClick(child.id)}
-                  onContextMenu={(e) => {
+          {entries.map(({ folder, tables: held }) =>
+            folder ? (
+              <SidebarFolder
+                key={folder.id}
+                data-entry
+                title={folder.name}
+                color={TAG_COLORS[folder.color ?? "gray"]}
+                count={held.length}
+                open={!foldedFolders.has(folder.id)}
+                onToggle={(all) => toggleFolder(folder.id, all)}
+                renaming={renaming === folder.id}
+                onRename={(name) => rename(folder, name)}
+                onDoubleClick={() => renameAfterClick(folder.id)}
+                className={rowClass(folder.id)}
+                id={rowDomId("folder", folder.id, null)}
+                header={{
+                  onPointerDown: rowDnd("folder", folder.id, null).onPointerDown,
+                  onContextMenu: (e) => {
                     e.preventDefault();
-                    itemMenu(child);
-                  }}
-                  className={rowClass(child.id)}
-                  {...rowDnd("child", child.id, table.id)}
-                />
-              ))}
-            </SidebarItem>
-          ))}
+                    menuOfFolder(folder);
+                  },
+                }}
+              >
+                {held.map(tableRow)}
+              </SidebarFolder>
+            ) : (
+              tableRow(held[0])
+            ),
+          )}
           {figures.length > 0 && <SectionTitle>Figures</SectionTitle>}
           {figures.map((figure) => (
             <SidebarItem

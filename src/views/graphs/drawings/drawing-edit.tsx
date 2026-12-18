@@ -2,7 +2,8 @@
 // and a drag moves it at once (a text drawn to what it lines up on, as a figure's graphs);
 // a click picks it (its outline and handles in the accent color, over the plot); a drag of a
 // handle resizes it (a text: its letters); a double-click is for its words; the arrow keys
-// move the one picked by a px (⇧: 10), quick presses one Undo step.
+// move the one picked by a px (⇧: 10), quick presses one Undo step; ⌥ held as a drag starts
+// leaves the drawing where it is and moves a copy.
 // Plotly draws the drawing as it goes (`relayout`: the live preview), the graph keeps it on
 // release (one Undo step). Where a drawing lies, how it moves and resizes: drawings.ts.
 import { GuideLines, HandleDot, PickedBox, resizeCursor } from "../../../ui/picked";
@@ -21,6 +22,7 @@ import {
   type PlotElement,
 } from "../plot/plotly";
 import {
+  copiesUpdate,
   CORNERS,
   drawingAt,
   drawingName,
@@ -46,8 +48,8 @@ interface Props {
   setChosen: (k: number | null) => void;
   /** Keeps the drawings as a drag left them. */
   commit: (drawings: Drawing[]) => void;
-  /** A double-click on a drawing: its words, to be typed. */
-  editText: () => void;
+  /** A double-click on drawing `k`: its words, to be typed. */
+  editText: (k: number) => void;
   log: LogAxes;
   fontSize: number;
   /** Each text's size as Plotly last drew it, by its place in the list (`textSizes`). */
@@ -112,7 +114,13 @@ export function useDrawingEdit({
   active,
 }: Props) {
   // The drawing as the drag has it so far, and the lines it lines up on (none outside a drag).
-  const [draft, setDraft] = React.useState<{ k: number; d: Drawing; guides?: Guides } | null>(null);
+  const [draft, setDraft] = React.useState<{
+    k: number;
+    d: Drawing;
+    guides?: Guides;
+    /** The drawing it is a copy of (⌥), if it is one. */
+    of?: number;
+  } | null>(null);
 
   /** Text `k`'s size, now `d` (its font size may have changed since it was measured). */
   const sizeOf = (k: number, d: Drawing) => sizes[k] && sizeAt(sizes[k], d.fontSize ?? fontSize);
@@ -142,27 +150,44 @@ export function useDrawingEdit({
     return handle && ((p) => resized(d, handle, valuesOf(el, p)));
   };
 
+  /** The drawing under the pointer, if any: a text wherever its words stand, a little around
+   *  them too; a shape within the plot area alone, where Plotly draws it. */
+  const at = (e: React.MouseEvent): number | undefined => {
+    const p = el && plotPixel(el, e.clientX, e.clientY, false);
+    if (!el || !p) return undefined;
+    const room = ROOM * scale;
+    return drawingAt(
+      drawings,
+      p,
+      (x, y) => pixelOf(el, x, y),
+      (i) => {
+        const box = textBox(el, drawingName(i));
+        return box && [box[0] - room, box[1] - room, box[2] + room, box[3] + room];
+      },
+      plotPixel(el, e.clientX, e.clientY) !== undefined,
+    );
+  };
+
   const press = (e: React.MouseEvent): boolean => {
     const start = el && plotPixel(el, e.clientX, e.clientY, false);
     if (!el || !start) return false;
-    const toPx = (x: number, y: number) => pixelOf(el, x, y);
-    // A handle of the drawing picked first (a text's may stand out of the plot area), then
-    // any drawing.
+    // A handle of the drawing picked first, then any drawing.
     const picked = chosen === null ? undefined : drawings[chosen];
     const handle = picked && gripOf(el, picked, sizeOf(chosen!, picked), start);
-    if (!handle && !plotPixel(el, e.clientX, e.clientY)) return false;
     // A text Plotly moves itself (the legend, the note, a point's name) lying over a drawing
     // is grabbed, not the drawing.
     const under = handle ? undefined : textUnder(el, e.target);
     if (under !== undefined && !isDrawingName(under)) return false;
-    const k = handle ? chosen! : drawingAt(drawings, start, toPx, (i) => textBox(el, drawingName(i)));
+    const k = handle ? chosen! : at(e);
     if (k === undefined) return false;
+    // The press is the drawing's, the page's selection kept as it was: any text left selected
+    // goes, so ⌘C and ⌘X are the drawing's.
+    window.getSelection()?.removeAllRanges();
     if (e.detail === 2) {
-      setChosen(k);
-      editText();
+      editText(k);
       return true;
     }
-    drag(el, k, start, handle, e.target as Element);
+    drag(el, k, start, handle, e);
     return true;
   };
 
@@ -175,40 +200,62 @@ export function useDrawingEdit({
       ),
     );
 
-  /** Follows the pointer from `start`: moves drawing `k`, or its `handle`, Plotly redrawing
+  /** Plotly draws `copies` after the drawings, until they are kept (or none, to take them away). */
+  const previewCopies = (el: PlotElement, copies: Drawing[]) =>
+    void loadPlotly().then((P) =>
+      P.relayout(el, copiesUpdate(el.layout, copies, drawings.length, log, fontSize) as Record<string, unknown>),
+    );
+
+  /** Follows the pointer from `start`: moves drawing `k` (a copy of it with ⌥), or its `handle`, Plotly redrawing
    *  it as it goes; a press that never went `DRAG` px of the screen is a click, which picks it. */
-  const drag = (el: PlotElement, k: number, start: Px, handle: Grip | undefined, pressed: Element) => {
+  const drag = (el: PlotElement, k: number, start: Px, handle: Grip | undefined, e: React.MouseEvent) => {
     const from = drawings[k];
+    const copying = e.altKey && !handle;
+    const to = copying ? drawings.length : k;
+    const pressed = e.target as Element;
     const toPx = (x: number, y: number) => pixelOf(el, x, y);
     let now = from;
     // A text moved is drawn to the other texts, `others` and the plot area.
     const words = handle ? undefined : wordsOf(el, k, from);
-    const magnets = words && [...others, ...drawings.flatMap((d, i) => (i === k ? [] : (wordsOf(el, i, d) ?? [])))];
+    const magnets = words && [
+      ...others,
+      ...drawings.flatMap((d, i) => (i === k && !copying ? [] : (wordsOf(el, i, d) ?? []))),
+    ];
     let dragging = false;
     let frame = 0;
     const onMove = (ev: PointerEvent) => {
       const p = plotPixel(el, ev.clientX, ev.clientY, false);
       if (!p) return;
-      dragging ||= Math.hypot(p.x - start.x, p.y - start.y) > DRAG * scale;
-      if (!dragging) return;
+      if (!dragging) {
+        if (Math.hypot(p.x - start.x, p.y - start.y) <= DRAG * scale) return;
+        dragging = true;
+        if (copying) previewCopies(el, [from]);
+      }
       let [dx, dy] = [p.x - start.x, p.y - start.y];
       let guides: Guides | undefined;
       if (words) {
-        const at = snapped({ ...words, x: words.x + dx, y: words.y + dy }, magnets!, plotSize(el), MAGNET * scale);
-        [dx, dy, guides] = [at.x - words.x, at.y - words.y, at.guides];
+        const near = snapped({ ...words, x: words.x + dx, y: words.y + dy }, magnets!, plotSize(el), MAGNET * scale);
+        [dx, dy, guides] = [near.x - words.x, near.y - words.y, near.guides];
       }
       now = handle ? handle(p) : moved(from, dx, dy, toPx, (q) => valuesOf(el, q));
-      setDraft({ k, d: now, guides });
+      setDraft({ k: to, d: now, guides, ...(copying && { of: k }) });
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => preview(el, { [k]: now }));
+      frame = requestAnimationFrame(() => preview(el, { [to]: now }));
     };
-    const end = () => {
+    const end = (cancelled: boolean) => {
       cancelAnimationFrame(frame);
       setDraft(null);
-      setChosen(k);
-      if (dragging) commit(drawings.map((d, i) => (i === k ? now : d)));
+      // A drag the system cancelled keeps nothing: the drawing back where it was, no copy.
+      if (cancelled && dragging) {
+        setChosen(k);
+        if (copying) previewCopies(el, []);
+        else preview(el, { [k]: from });
+        return;
+      }
+      setChosen(dragging ? to : k);
+      if (dragging) commit(copying ? [...drawings, now] : drawings.map((d, i) => (i === k ? now : d)));
     };
-    trackPointer(onMove, end, handle && getComputedStyle(pressed).cursor);
+    trackPointer(onMove, end, copying ? "copy" : handle && getComputedStyle(pressed).cursor);
   };
 
   /** Moves the drawing picked by `dx`, `dy` px of the graph (the arrow keys); false with none. */
@@ -231,23 +278,10 @@ export function useDrawingEdit({
     el && d && k !== null ? (
       <g className="text-accent">
         {draft?.guides && <GuideLines at={draft.guides} {...plotSize(el)} scale={scale} />}
-        <Outline el={el} d={d} size={sizeOf(k, d)} scale={scale} active={active} />
+        <Outline el={el} d={d} size={sizeOf(draft?.of ?? k, d)} scale={scale} active={active} />
       </g>
     ) : null;
-  /** The drawing under the pointer, if any. */
-  const at = (e: React.MouseEvent) => {
-    const start = el && plotPixel(el, e.clientX, e.clientY);
-    return el && start
-      ? drawingAt(
-          drawings,
-          start,
-          (x, y) => pixelOf(el, x, y),
-          (i) => textBox(el, drawingName(i)),
-        )
-      : undefined;
-  };
-
-  return { press, at, nudge, overlay, draft, sizeOf, preview };
+  return { press, at, nudge, overlay, draft, sizeOf, preview, previewCopies };
 }
 
 /** The corners of a text's outline, at its place, a little room around its words. */

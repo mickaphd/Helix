@@ -191,7 +191,7 @@
     "Sparse"
    ]
   },
-  "summary": "The data don't show a difference between the means of “Control” (14.34) and “Low” (14.84) (P = 0.8303). That doesn't prove they are equal: “Control” − “Low” could be anywhere from -5.844 to 4.833 (95% CI).",
+  "summary": "The data don't show that Control and Low differ on average (P = 0.8303). Their means are 14.34 and 14.84, but Control could truly be anywhere from 5.844 lower to 4.833 higher (95% CI).",
   "checks": [
    {
     "ok": false,
@@ -298,7 +298,7 @@
     "Sparse"
    ]
   },
-  "summary": "The data don't show a difference between the means of “Control” (14.34) and “Low” (14.84) (one-tailed P = 0.4195). That doesn't prove they are equal: “Control” − “Low” could be anywhere from −∞ to 3.812 (95% CI).",
+  "summary": "The data don't show that Control is lower than Low on average (one-tailed P = 0.4195). Their means are 14.34 and 14.84, but Control could truly be up to 3.812 higher (one-sided 95% CI).",
   "checks": [
    {
     "ok": false,
@@ -389,7 +389,7 @@
     "Sparse"
    ]
   },
-  "summary": "The data don't show a difference between “Control” and “Low” over the 7 pairs (P = 0.932). That doesn't prove there is none: “Control” − “Low” could average anywhere from -6.918 to 6.432 (95% CI).",
+  "summary": "The data don't show that Control and Low differ over the 7 pairs (P = 0.932). Control could truly be anywhere from 6.918 lower to 6.432 higher on average (95% CI).",
   "checks": [
    {
     "ok": false,
@@ -464,7 +464,7 @@
     "Sparse"
    ]
   },
-  "summary": "The data don't show that “Control” differs from “Low” in ratio (P = 0.5977). The ratio could be anywhere from 0.6503 to 1.311 (95% CI).",
+  "summary": "The data don't show that Control and Low differ over the 7 pairs (P = 0.5977). Control could truly be anywhere from 0.6503 to 1.311 times Low (95% CI; 1 means equal).",
   "checks": [
    {
     "ok": false,
@@ -500,6 +500,14 @@
    {
     "label": "Hodges-Lehmann difference",
     "value": -2.45
+   },
+   {
+    "label": "Hodges-Lehmann 95% CI lower",
+    "value": -3.7
+   },
+   {
+    "label": "Hodges-Lehmann 95% CI upper",
+    "value": -1.1
    }
   ],
   "groups": [
@@ -538,7 +546,7 @@
     "Sparse"
    ]
   },
-  "summary": "“Control”'s values tend to be lower than “Low”'s, by about 2.45 (Hodges-Lehmann estimate): a significant difference (P = 0.01399)."
+  "summary": "Control tends to be lower than Low, by about 2.45 (Hodges-Lehmann estimate, 95% CI 1.1 to 3.7; P = 0.01399)."
  },
  "compare-two-groups column {\"paired\":true,\"gaussian\":false,\"equalVariance\":false,\"ratio\":false,\"tails\":\"greater\"}": {
   "testType": "compare-two-groups",
@@ -560,6 +568,14 @@
    {
     "label": "Hodges-Lehmann difference",
     "value": -2.55
+   },
+   {
+    "label": "Hodges-Lehmann 95% CI lower",
+    "value": -3.7
+   },
+   {
+    "label": "Hodges-Lehmann 95% CI upper",
+    "value": null
    }
   ],
   "groups": [
@@ -599,7 +615,7 @@
     "Sparse"
    ]
   },
-  "summary": "The data don't show a difference between “Control” and “Low” over the 7 pairs (one-tailed P = 0.8828). That doesn't prove there is none."
+  "summary": "The data don't show that Control tends to be higher than Low over the 7 pairs (one-tailed P = 0.8828). Control could truly be up to 3.7 lower (one-sided 95% CI)."
  },
  "one-sample-t column {\"hypotheticalValue\":12,\"tails\":\"two-sided\",\"gaussian\":true}": {
   "testType": "one-sample-t",
@@ -796,7 +812,7 @@
    "detail": "each against 12",
    "left": []
   },
-  "summary": "The data don't show that “Control”'s mean (14.34) differs from 12 (P = 0.334). “Low”'s mean (14.84) differs significantly from 12 (P = 0.0001115). “High”'s mean (19.62) differs significantly from 12 (P < 0.0001). The data don't show that “Sparse”'s mean (10.63) differs from 12 (P = 0.1152).",
+  "summary": "Control: the data don't show that its mean, 14.34, differs from 12 (95% CI 9.01 to 19.66; P = 0.334).\nLow: its mean, 14.84, is higher than 12 (95% CI 14.06 to 15.62; P = 0.0001115).\nHigh: its mean, 19.62, is higher than 12 (95% CI 18.48 to 20.75; P < 0.0001).\nSparse: the data don't show that its mean, 10.63, differs from 12 (95% CI 8.636 to 12.61; P = 0.1152).",
   "checks": [
    {
     "ok": false,
@@ -919,7 +935,7 @@
    "detail": "each against 12",
    "left": []
   },
-  "summary": "The data don't show that “Control”'s median (12.3) differs from 12 (P = 0.4609). “Low”'s median (14.9) differs significantly from 12 (P = 0.01563). “High”'s median (19.65) differs significantly from 12 (P = 0.03125). The data don't show that “Sparse”'s median (10.75) differs from 12 (P = 0.25)."
+  "summary": "Control: the data don't show that its median, 12.3, differs from 12 (P = 0.4609).\nLow: its median, 14.9, is higher than 12 (P = 0.01563).\nHigh: its median, 19.65, is higher than 12 (P = 0.03125).\nSparse: the data don't show that its median, 10.75, differs from 12 (P = 0.25)."
  },
  "one-sample-t column {\"hypotheticalValue\":12,\"tails\":\"greater\",\"gaussian\":true,\"lognormal\":true}": {
   "testType": "one-sample-t",
@@ -1084,7 +1100,7 @@
    "detail": "each against 12",
    "left": []
   },
-  "summary": "The data don't show that “Control”'s geometric mean (13.53) differs from 12 (one-tailed P = 0.1671). “Low”'s geometric mean (14.82) differs significantly from 12 (one-tailed P < 0.0001). “High”'s geometric mean (19.59) differs significantly from 12 (one-tailed P < 0.0001). The data don't show that “Sparse”'s geometric mean (10.57) differs from 12 (one-tailed P = 0.9372).",
+  "summary": "Control: the data don't show that its geometric mean, 13.53, is higher than 12 (95% CI 10.87 to ∞; one-tailed P = 0.1671).\nLow: its geometric mean, 14.82, is higher than 12 (95% CI 14.22 to ∞; one-tailed P < 0.0001).\nHigh: its geometric mean, 19.59, is higher than 12 (95% CI 18.73 to ∞; one-tailed P < 0.0001).\nSparse: the data don't show that its geometric mean, 10.57, is higher than 12 (95% CI 9.171 to ∞; one-tailed P = 0.9372).",
   "checks": [
    {
     "ok": false,
@@ -1179,7 +1195,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²).",
+  "summary": "The groups don't all have the same mean (P = 0.01014). Which group a value is in accounts for 40.97% of the variation (R²). To know which ones differ, add a post-hoc test.",
   "checks": [
    {
     "ok": false,
@@ -1329,7 +1345,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²). 1 of 6 pairs differ significantly in the comparisons: “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same mean (P = 0.01014). Which group a value is in accounts for 40.97% of the variation (R²).\nHigh is higher than Sparse, by 8.992 (95% CI 2.202 to 15.78; P = 0.006855).\nThe data don't show a difference in the other 5 pairs.",
   "checks": [
    {
     "ok": false,
@@ -1479,7 +1495,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²). 1 of 6 pairs differ significantly in the comparisons: “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same mean (P = 0.01014). Which group a value is in accounts for 40.97% of the variation (R²).\nHigh is higher than Sparse, by 8.992 (95% CI 1.898 to 16.09; P = 0.008137).\nThe data don't show a difference in the other 5 pairs.",
   "checks": [
    {
     "ok": false,
@@ -1629,7 +1645,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²). 1 of 6 pairs differ significantly in the comparisons: “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same mean (P = 0.01014). Which group a value is in accounts for 40.97% of the variation (R²).\nHigh is higher than Sparse, by 8.992 (95% CI 1.921 to 16.06; P = 0.008109).\nThe data don't show a difference in the other 5 pairs.",
   "checks": [
    {
     "ok": false,
@@ -1767,7 +1783,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²). 1 of 6 pairs differ significantly in the comparisons: “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same mean (P = 0.01014). Which group a value is in accounts for 40.97% of the variation (R²).\nHigh is higher than Sparse, by 8.992 (P = 0.008109).\nThe data don't show a difference in the other 5 pairs.",
   "checks": [
    {
     "ok": false,
@@ -1917,7 +1933,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²). 3 of 6 pairs differ significantly in the comparisons: “Control” vs. “High”, “Low” vs. “High”, “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same mean (P = 0.01014). Which group a value is in accounts for 40.97% of the variation (R²).\nControl is lower than High, by 5.279 (95% CI 1.041 to 9.518; P = 0.01708).\nLow is lower than High, by 4.774 (95% CI 0.4076 to 9.14; P = 0.0336).\nHigh is higher than Sparse, by 8.992 (95% CI 3.926 to 14.06; P = 0.001356).\nThe data don't show a difference in the other 3 pairs.",
   "checks": [
    {
     "ok": false,
@@ -2084,7 +2100,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's geometric mean differs from the others (P = 0.0007789). The differences between the groups account for 54.28% of all the variation in the values (R²). 2 of 6 pairs differ significantly in the comparisons: “Control” vs. “High”, “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same geometric mean (P = 0.0007789). Which group a value is in accounts for 54.28% of the variation (R², of the logarithms).\nControl is lower than High: 0.6907 times as high (95% CI 0.5121 to 0.9315; P = 0.0119).\nHigh is higher than Sparse: 1.854 times as high (95% CI 1.297 to 2.651; P = 0.0005037).\nThe data don't show a difference in the other 4 pairs.",
   "checks": [
    {
     "ok": false,
@@ -2227,7 +2243,7 @@
    "how": "control",
    "left": []
   },
-  "summary": "At least one group's geometric mean differs from the others (P = 0.0007789). The differences between the groups account for 54.28% of all the variation in the values (R²). Compared with “Control”, “High” differs significantly.",
+  "summary": "The groups don't all have the same geometric mean (P = 0.0007789). Which group a value is in accounts for 54.28% of the variation (R², of the logarithms).\nHigh is higher than Control: 1.448 times as high (95% CI 1.101 to 1.903; P = 0.00678).\nThe data don't show that Low or Sparse differs from Control.",
   "checks": [
    {
     "ok": false,
@@ -2386,7 +2402,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's geometric mean differs from the others (P < 0.0001). 3 of 6 pairs differ significantly in the comparisons: “Low” vs. “High”, “Low” vs. “Sparse”, “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same geometric mean (P < 0.0001).\nLow is lower than High: 0.7566 times as high (95% CI 0.689 to 0.8308; P < 0.0001).\nLow is higher than Sparse: 1.403 times as high (95% CI 1.072 to 1.834; P = 0.02376).\nHigh is higher than Sparse: 1.854 times as high (95% CI 1.419 to 2.422; P = 0.002726).\nThe data don't show a difference in the other 3 pairs.",
   "checks": [
    {
     "ok": false,
@@ -2504,7 +2520,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²). 1 of 2 pairs differ significantly in the comparisons: “Control” vs. “High”.",
+  "summary": "The groups don't all have the same mean (P = 0.01014). Which group a value is in accounts for 40.97% of the variation (R²).\nControl is lower than High, by 5.279 (95% CI 0.3717 to 10.19; P = 0.03386).\nThe data don't show a difference in the other pair.",
   "checks": [
    {
     "ok": false,
@@ -2630,7 +2646,7 @@
    "how": "control",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²). Compared with “Control”, “High” differs significantly.",
+  "summary": "The groups don't all have the same mean (P = 0.01014). Which group a value is in accounts for 40.97% of the variation (R²).\nHigh is higher than Control, by 5.279 (95% CI 0.08309 to 10.48; P = 0.04589).\nThe data don't show that Low or Sparse differs from Control.",
   "checks": [
    {
     "ok": false,
@@ -2721,7 +2737,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P < 0.0001).",
+  "summary": "The groups don't all have the same mean (P < 0.0001). To know which ones differ, add a post-hoc test.",
   "checks": [
    {
     "ok": false,
@@ -2863,7 +2879,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P < 0.0001). 3 of 6 pairs differ significantly in the comparisons: “Low” vs. “High”, “Low” vs. “Sparse”, “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same mean (P < 0.0001).\nLow is lower than High, by 4.774 (95% CI 3.087 to 6.461; P < 0.0001).\nLow is higher than Sparse, by 4.218 (95% CI 1.542 to 6.894; P = 0.00879).\nHigh is higher than Sparse, by 8.992 (95% CI 6.323 to 11.66; P = 0.0001116).\nThe data don't show a difference in the other 3 pairs.",
   "checks": [
    {
     "ok": false,
@@ -3005,7 +3021,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P < 0.0001). 3 of 6 pairs differ significantly in the comparisons: “Low” vs. “High”, “Low” vs. “Sparse”, “High” vs. “Sparse”.",
+  "summary": "The groups don't all have the same mean (P < 0.0001).\nLow is lower than High, by 4.774 (95% CI 2.99 to 6.558; P < 0.0001).\nLow is higher than Sparse, by 4.218 (95% CI 1.462 to 6.974; P = 0.008628).\nHigh is higher than Sparse, by 8.992 (95% CI 6.186 to 11.8; P = 0.0001187).\nThe data don't show a difference in the other 3 pairs.",
   "checks": [
    {
     "ok": false,
@@ -3130,7 +3146,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group tends to have higher or lower values than the others (P = 0.0007527). 2 of 6 pairs differ significantly in the comparisons: “Control” vs. “High”, “High” vs. “Sparse”."
+  "summary": "The groups don't all tend to have the same values (P = 0.0007527).\nControl and High differ (P = 0.01687), High and Sparse differ (P = 0.0009079).\nThe data don't show a difference in the other 4 pairs."
  },
  "rm-anova column {}": {
   "testType": "rm-anova",
@@ -3216,7 +3232,7 @@
    "detail": "2 subjects, each in every one",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.005236).",
+  "summary": "The matched groups don't all have the same mean (P = 0.005236). To know which ones differ, add a post-hoc test.",
   "checks": [
    {
     "ok": true,
@@ -3359,7 +3375,7 @@
    "detail": "2 subjects, each in every one",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.005236). 4 of 6 pairs differ significantly in the comparisons: “Control” vs. “High”, “Low” vs. “High”, “Low” vs. “Sparse”, “High” vs. “Sparse”.",
+  "summary": "The matched groups don't all have the same mean (P = 0.005236).\nControl is lower than High, by 7 (95% CI 3.136 to 10.86; P = 0.009557).\nLow is lower than High, by 3.9 (95% CI 0.0357 to 7.764; P = 0.0488).\nLow is higher than Sparse, by 4.85 (95% CI 0.9857 to 8.714; P = 0.02701).\nHigh is higher than Sparse, by 8.75 (95% CI 4.886 to 12.61; P = 0.004998).\nThe data don't show a difference in the other 2 pairs.",
   "checks": [
    {
     "ok": true,
@@ -3502,7 +3518,7 @@
    "detail": "2 subjects, each in every one",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.005236). 2 of 6 pairs differ significantly in the comparisons: “Control” vs. “High”, “High” vs. “Sparse”.",
+  "summary": "The matched groups don't all have the same mean (P = 0.005236).\nControl is lower than High, by 7 (95% CI 2.01 to 11.99; P = 0.01891).\nHigh is higher than Sparse, by 8.75 (95% CI 3.76 to 13.74; P = 0.009845).\nThe data don't show a difference in the other 4 pairs.",
   "checks": [
    {
     "ok": true,
@@ -3607,7 +3623,7 @@
    "detail": "6 subjects, each in every one",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.005274). 3 of 3 pairs differ significantly in the comparisons: “Day 0” vs. “Day 7”, “Day 0” vs. “Day 14”, “Day 7” vs. “Day 14”.",
+  "summary": "The matched groups don't all have the same mean (P = 0.005274).\nDay 0 is lower than Day 7, by 2.55 (P = 0.001374).\nDay 0 is lower than Day 14, by 6.467 (P = 0.009083).\nDay 7 is lower than Day 14, by 3.917 (P = 0.01257).",
   "checks": [
    {
     "ok": true,
@@ -3715,7 +3731,7 @@
    "detail": "7 subjects, 3 values missing",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.0001423)."
+  "summary": "The matched groups don't all have the same mean (P = 0.0001423). To know which ones differ, add a post-hoc test."
  },
  "rm-anova matchedGaps {\"posthoc\":\"tukey\",\"mixed\":true}": {
   "testType": "rm-anova",
@@ -3840,7 +3856,7 @@
    "detail": "7 subjects, 3 values missing",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.0001423). 3 of 3 pairs differ significantly in the comparisons: “Day 0” vs. “Day 7”, “Day 0” vs. “Day 14”, “Day 7” vs. “Day 14”."
+  "summary": "The matched groups don't all have the same mean (P = 0.0001423).\nDay 0 is lower than Day 7, by 2.499 (95% CI 0.3172 to 4.68; P = 0.02602).\nDay 0 is lower than Day 14, by 5.561 (95% CI 3.379 to 7.743; P = 0.0001032).\nDay 7 is lower than Day 14, by 3.062 (95% CI 0.8806 to 5.244; P = 0.008262)."
  },
  "rm-anova matchedGaps {\"posthoc\":\"holm-sidak\",\"mixed\":true}": {
   "testType": "rm-anova",
@@ -3959,7 +3975,7 @@
    "detail": "7 subjects, 3 values missing",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.0001423). 3 of 3 pairs differ significantly in the comparisons: “Day 0” vs. “Day 7”, “Day 0” vs. “Day 14”, “Day 7” vs. “Day 14”."
+  "summary": "The matched groups don't all have the same mean (P = 0.0001423).\nDay 0 is lower than Day 7, by 2.499 (P = 0.01053).\nDay 0 is lower than Day 14, by 5.561 (P = 0.0001152).\nDay 7 is lower than Day 14, by 3.062 (P = 0.006462)."
  },
  "friedman column {\"posthoc\":\"dunn\"}": {
   "testType": "friedman",
@@ -4076,7 +4092,7 @@
    "detail": "2 subjects, each in every one",
    "left": []
   },
-  "summary": "The data don't show a difference among the 4 matched groups (P = 0.1116). That doesn't prove they are alike."
+  "summary": "The data don't show that the 4 matched groups differ (P = 0.1116). That doesn't prove they are alike."
  },
  "rm-anova matched {\"posthoc\":\"none\"}": {
   "testType": "rm-anova",
@@ -4150,7 +4166,7 @@
    "detail": "6 subjects, each in every one",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.0002241).",
+  "summary": "The matched groups don't all have the same mean (P = 0.0002241). To know which ones differ, add a post-hoc test.",
   "checks": [
    {
     "ok": true,
@@ -4261,7 +4277,7 @@
    "detail": "6 subjects, each in every one",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.005274). 3 of 3 pairs differ significantly in the comparisons: “Day 0” vs. “Day 7”, “Day 0” vs. “Day 14”, “Day 7” vs. “Day 14”.",
+  "summary": "The matched groups don't all have the same mean (P = 0.005274).\nDay 0 is lower than Day 7, by 2.55 (95% CI 1.529 to 3.571; P = 0.001076).\nDay 0 is lower than Day 14, by 6.467 (95% CI 2.155 to 10.78; P = 0.01046).\nDay 7 is lower than Day 14, by 3.917 (95% CI 0.5672 to 7.266; P = 0.02829).",
   "checks": [
    {
     "ok": true,
@@ -4376,7 +4392,7 @@
    "detail": "6 subjects, each in every one",
    "left": []
   },
-  "summary": "At least one matched group's mean differs from the others (P = 0.005274). 3 of 3 pairs differ significantly in the comparisons: “Day 0” vs. “Day 7”, “Day 0” vs. “Day 14”, “Day 7” vs. “Day 14”.",
+  "summary": "The matched groups don't all have the same mean (P = 0.005274).\nDay 0 is lower than Day 7, by 2.55 (95% CI 1.441 to 3.659; P = 0.001375).\nDay 0 is lower than Day 14, by 6.467 (95% CI 1.784 to 11.15; P = 0.01366).\nDay 7 is lower than Day 14, by 3.917 (95% CI 0.2787 to 7.555; P = 0.0377).",
   "checks": [
    {
     "ok": true,
@@ -4391,7 +4407,7 @@
  "shapiro-wilk column {}": {
   "testType": "shapiro-wilk",
   "subtitle": "Shapiro-Wilk test",
-  "summary": "“Control” departs from a normal (Gaussian) distribution. Prefer a nonparametric test (Mann-Whitney, Wilcoxon, Kruskal-Wallis, Friedman).",
+  "summary": "Control doesn't follow a normal distribution (P < 0.0001). A nonparametric test suits these data better (Mann-Whitney, Wilcoxon, Kruskal-Wallis or Friedman).",
   "stats": [],
   "groups": [
    {
@@ -4589,7 +4605,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "1 outlier found: 1 in “Control”."
+  "summary": "1 of 25 values is an outlier, in Control."
  },
  "outliers column {\"q\":5}": {
   "testType": "outliers",
@@ -4703,7 +4719,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "1 outlier found: 1 in “Control”."
+  "summary": "1 of 25 values is an outlier, in Control."
  },
  "outliers column {\"q\":1,\"grubbs\":true}": {
   "testType": "outliers",
@@ -4829,7 +4845,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "1 outlier found: 1 in “Control”."
+  "summary": "1 of 25 values is an outlier, in Control."
  },
  "correlation xy {\"method\":\"pearson\",\"mode\":\"x-vs-every-y\"}": {
   "testType": "correlation",
@@ -4909,7 +4925,7 @@
    "detail": "each with “X”",
    "left": []
   },
-  "summary": "“X” and “Y1” are positively correlated: they tend to rise together (r = 0.9992, 95% CI 0.9956 to 0.9999, P < 0.0001). “X” and “Y2” are positively correlated: they tend to rise together (r = 0.9991, 95% CI 0.9918 to 0.9999, P < 0.0001). “X” and “Y3” are negatively correlated: one tends to fall as the other rises (r = -0.9979, 95% CI -0.9997 to -0.9853, P < 0.0001). (r runs from −1 to 1; 0 means no link.)"
+  "summary": "Y1 tends to rise as X rises (r = 0.9992, 95% CI 0.9956 to 0.9999; P < 0.0001).\nY2 tends to rise as X rises (r = 0.9991, 95% CI 0.9918 to 0.9999; P < 0.0001).\nY3 tends to fall as X rises (r = −0.9979, 95% CI −0.9997 to −0.9853; P < 0.0001).\nr runs from −1 to 1; 0 means no link."
  },
  "correlation xy {\"method\":\"spearman\",\"mode\":\"x-vs-every-y\"}": {
   "testType": "correlation",
@@ -4989,7 +5005,7 @@
    "detail": "each with “X”",
    "left": []
   },
-  "summary": "“X” and “Y1” are positively correlated: they tend to rise together (Spearman r = 1, P < 0.0001). “X” and “Y2” are positively correlated: they tend to rise together (Spearman r = 1, P = 0.002778). “X” and “Y3” are negatively correlated: one tends to fall as the other rises (Spearman r = -1, 95% CI -1 to -1, P = 0.0003968). (r runs from −1 to 1; 0 means no link.)"
+  "summary": "Y1 tends to rise as X rises (Spearman r = 1; P < 0.0001).\nY2 tends to rise as X rises (Spearman r = 1; P = 0.002778).\nY3 tends to fall as X rises (Spearman r = −1, 95% CI −1 to −1; P = 0.0003968).\nr runs from −1 to 1; 0 means no link."
  },
  "correlation xy {\"method\":\"pearson\",\"mode\":\"two-datasets\",\"datasets\":[\"Y1\",\"Y3\"]}": {
   "testType": "correlation",
@@ -5053,7 +5069,7 @@
     "Y2"
    ]
   },
-  "summary": "The data don't show a correlation between “Y1” and “Y3” (r = 0.00714, 95% CI -0.7011 to 0.7082, P = 0.9866). (r runs from −1 to 1; 0 means no link.)"
+  "summary": "The data don't show that Y1 and Y3 are correlated (r = 0.00714; P = 0.9866). Their true correlation could be anywhere from −0.7011 to 0.7082 (95% CI).\nr runs from −1 to 1; 0 means no link."
  },
  "correlation xy {\"method\":\"pearson\",\"mode\":\"matrix\"}": {
   "testType": "correlation",
@@ -5145,7 +5161,7 @@
     "X"
    ]
   },
-  "summary": "1 of 3 pairs of variables is significantly correlated (each P on its own, not corrected for testing every pair)."
+  "summary": "1 of 3 pairs of variables is correlated: Y1 and Y2 (r = 0.9972; P < 0.0001). Each pair is tested on its own, without correction: with many pairs, some can come out by chance."
  },
  "linear-regression xy {\"forceOrigin\":false}": {
   "testType": "linear-regression",
@@ -5223,7 +5239,7 @@
     "Y3"
    ]
   },
-  "summary": "“Y1” rises by 2.012 for each unit of “X” (the slope; 95% CI 1.933 to 2.091): significantly different from a flat line (P < 0.0001). “X” accounts for 99.85% of “Y1”'s variation (R²).",
+  "summary": "Y1 rises with X, by 2.012 for each unit of X (the slope, 95% CI 1.933 to 2.091; P < 0.0001). X accounts for 99.85% of Y1's variation (R²).",
   "checks": [
    {
     "ok": true,
@@ -5307,7 +5323,7 @@
     "Y3"
    ]
   },
-  "summary": "“Y2” rises by 2.015 for each unit of “X” (the slope; 95% CI 1.899 to 2.131): significantly different from a flat line (P < 0.0001). “X” accounts for 99.83% of “Y2”'s variation (R²).",
+  "summary": "Y2 rises with X, by 2.015 for each unit of X (the slope, 95% CI 1.899 to 2.131; P < 0.0001). X accounts for 99.83% of Y2's variation (R²).",
   "checks": [
    {
     "ok": true,
@@ -5379,7 +5395,7 @@
     "Y2"
    ]
   },
-  "summary": "The data don't show that “Y3” changes with “X” (P = 0.6115). The slope could be anywhere from -0.4791 to 0.7476 (95% CI).",
+  "summary": "The data don't show that Y3 changes with X (P = 0.6115). For each unit of X, Y3 could truly do anything from fall by 0.4791 to rise by 0.7476 (95% CI of the slope).",
   "checks": [
    {
     "ok": true,
@@ -5462,7 +5478,7 @@
    "detail": "over “X”",
    "left": []
   },
-  "summary": "The area under “Y1”'s curve is 72.1. The area under “Y2”'s curve is 81. The area under “Y3”'s curve is 15.15."
+  "summary": "The area under Y1's curve is 72.1.\nThe area under Y2's curve is 81.\nThe area under Y3's curve is 15.15."
  },
  "area-under-curve xy {\"baseline\":2}": {
   "testType": "area-under-curve",
@@ -5539,7 +5555,7 @@
    "detail": "over “X”",
    "left": []
   },
-  "summary": "The area under “Y1”'s curve is 56.1. The area under “Y2”'s curve is 65. The area under “Y3”'s curve is -0.85."
+  "summary": "The area under Y1's curve is 56.1.\nThe area under Y2's curve is 65.\nThe area under Y3's curve is −0.85."
  },
  "linear-regression xyReps {\"y\":\"A\",\"forceOrigin\":false}": {
   "testType": "linear-regression",
@@ -5616,7 +5632,7 @@
     "B"
    ]
   },
-  "summary": "“A” rises by 1.987 for each unit of “X” (the slope; 95% CI 1.8 to 2.175): significantly different from a flat line (P < 0.0001). “X” accounts for 97.8% of “A”'s variation (R²).",
+  "summary": "A rises with X, by 1.987 for each unit of X (the slope, 95% CI 1.8 to 2.175; P < 0.0001). X accounts for 97.8% of A's variation (R²).",
   "checks": [
    {
     "ok": true,
@@ -5774,7 +5790,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "The slope differs significantly from 0 for “Y1” (slope 2.012, P < 0.0001), “Y2” (slope 2.015, P < 0.0001), “Y3” (slope -0.7231, P < 0.0001)."
+  "summary": "Y1 rises with X, by 2.012 for each unit of X (the slope, 95% CI 1.933 to 2.091; P < 0.0001). X accounts for 99.85% of Y1's variation (R²).\nY2 rises with X, by 2.015 for each unit of X (the slope, 95% CI 1.899 to 2.131; P < 0.0001). X accounts for 99.83% of Y2's variation (R²).\nY3 falls with X, by 0.7231 for each unit of X (95% CI 0.6694 to 0.7768; P < 0.0001). X accounts for 99.58% of Y3's variation (R²)."
  },
  "linear-regression xyReps {\"ys\":[\"A\",\"B\"],\"forceOrigin\":true}": {
   "testType": "linear-regression",
@@ -5879,7 +5895,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "The slope differs significantly from 0 for “A” (slope 2.343, P < 0.0001). The data don't show that “B” changes with “X” (P = 0.1035)."
+  "summary": "A rises with X, by 2.343 for each unit of X (the slope, 95% CI 2.163 to 2.522; P < 0.0001).\nThe data don't show that B changes with X (P = 0.1035). For each unit of X, B could truly do anything from fall by 0.1966 to rise by 1.81 (95% CI of the slope)."
  },
  "nonlinear-regression doseTwo {\"ys\":[\"Control\",\"Treated\"],\"model\":\"sigmoidal-4pl-logx\"}": {
   "testType": "nonlinear-regression",
@@ -6084,7 +6100,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Control” runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Control” (R²). “Treated” runs between two plateaus, 1.092 and 99.7, and is halfway between them at a concentration of 0.4145 (the EC50; 95% CI 0.4007 to 0.4288). The curve accounts for 100% of the variation in “Treated” (R²)."
+  "summary": "Control runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50, 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in Control (R²).\nTreated runs between two plateaus, 1.092 and 99.7, and is halfway between them at a concentration of 0.4145 (the EC50, 95% CI 0.4007 to 0.4288). The curve accounts for more than 99.99% of the variation in Treated (R²)."
  },
  "logistic-regression shuttle {}": {
   "testType": "logistic-regression",
@@ -6182,7 +6198,7 @@
     "Split"
    ]
   },
-  "summary": "Each time “Temperature” rises by 1, the odds of “Damage” being 1 are multiplied by 0.7928 (95% CI 0.5972 to 0.941), so a 1 becomes less likely: a significant effect (P = 0.004804). “Damage” is as likely to be 1 as 0 when “Temperature” is 64.79."
+  "summary": "Damage becomes less likely as Temperature rises: each unit multiplies its odds by 0.7928 (95% CI 0.5972 to 0.941; P = 0.004804). It is as likely as not when Temperature is 64.79."
  },
  "logistic-regression shuttle {\"y\":\"Codes\"}": {
   "error": "“Codes” holds 2: enter 1 for an event, 0 for none."
@@ -6352,7 +6368,7 @@
     "A"
    ]
   },
-  "summary": "“B” falls toward a plateau of 203.6, halving its distance to it every 1.378 units of “X” (its half-life; 95% CI 1.283 to 1.488). The curve accounts for 99.85% of the variation in “B” (R²). ROUT left out 1 outlier."
+  "summary": "B falls toward a plateau of 203.6, halving its distance to it every 1.378 units of X (its half-life, 95% CI 1.283 to 1.488). The curve accounts for 99.85% of the variation in B (R²). ROUT left out 1 outlier."
  },
  "nonlinear-regression decayOutlier {\"ys\":[\"A\",\"B\"],\"model\":\"one-phase-decay\",\"rout\":true}": {
   "testType": "nonlinear-regression",
@@ -6575,7 +6591,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“A” falls toward a plateau of 205.6, halving its distance to it every 1.348 units of “X” (its half-life; 95% CI 1.26 to 1.45). The curve accounts for 99.81% of the variation in “A” (R²). “B” falls toward a plateau of 203.6, halving its distance to it every 1.378 units of “X” (its half-life; 95% CI 1.283 to 1.488). The curve accounts for 99.85% of the variation in “B” (R²). ROUT left out 1 outlier."
+  "summary": "A falls toward a plateau of 205.6, halving its distance to it every 1.348 units of X (its half-life, 95% CI 1.26 to 1.45). The curve accounts for 99.81% of the variation in A (R²).\nB falls toward a plateau of 203.6, halving its distance to it every 1.378 units of X (its half-life, 95% CI 1.283 to 1.488). The curve accounts for 99.85% of the variation in B (R²). ROUT left out 1 outlier."
  },
  "linear-regression xyReps {\"y\":\"B\",\"forceOrigin\":true}": {
   "testType": "linear-regression",
@@ -6640,7 +6656,7 @@
     "A"
    ]
   },
-  "summary": "The data don't show that “B” changes with “X” (P = 0.1035). The slope could be anywhere from -0.1966 to 1.81 (95% CI).",
+  "summary": "The data don't show that B changes with X (P = 0.1035). For each unit of X, B could truly do anything from fall by 0.1966 to rise by 1.81 (95% CI of the slope).",
   "checks": [
    {
     "ok": true,
@@ -6706,7 +6722,7 @@
    "detail": "over “X”",
    "left": []
   },
-  "summary": "The area under “A”'s curve is 20.18. The area under “B”'s curve is 13.06."
+  "summary": "The area under A's curve is 20.18.\nThe area under B's curve is 13.06."
  },
  "correlation xyReps {\"method\":\"pearson\",\"mode\":\"x-vs-every-y\"}": {
   "testType": "correlation",
@@ -6768,7 +6784,7 @@
    "detail": "each with “X”",
    "left": []
   },
-  "summary": "“X” and “A” are positively correlated: they tend to rise together (r = 0.989, 95% CI 0.9644 to 0.9966, P < 0.0001). “X” and “B” are negatively correlated: one tends to fall as the other rises (r = -0.9437, 95% CI -0.9856 to -0.7924, P < 0.0001). (r runs from −1 to 1; 0 means no link.)"
+  "summary": "A tends to rise as X rises (r = 0.989, 95% CI 0.9644 to 0.9966; P < 0.0001).\nB tends to fall as X rises (r = −0.9437, 95% CI −0.9856 to −0.7924; P < 0.0001).\nr runs from −1 to 1; 0 means no link."
  },
  "correlation xyReps {\"method\":\"pearson\",\"mode\":\"matrix\"}": {
   "error": "Correlating Y data sets with each other needs one value per row: this table has replicates."
@@ -6928,7 +6944,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“R” runs between two plateaus, 1.367 and 99.77, and is halfway between them at a concentration of 0.1432 (the EC50; 95% CI 0.1279 to 0.1603). The curve accounts for 99.74% of the variation in “R” (R²)."
+  "summary": "R runs between two plateaus, 1.367 and 99.77, and is halfway between them at a concentration of 0.1432 (the EC50, 95% CI 0.1279 to 0.1603). The curve accounts for 99.74% of the variation in R (R²)."
  },
  "nonlinear-regression xy {\"model\":\"line\"}": {
   "testType": "nonlinear-regression",
@@ -7024,7 +7040,7 @@
     "Y3"
    ]
   },
-  "summary": "“Y1” changes by 2.012 for each unit of “X” (95% CI 1.933 to 2.091). The curve accounts for 99.85% of the variation in “Y1” (R²)."
+  "summary": "Y1 changes by 2.012 for each unit of X (95% CI 1.933 to 2.091). The curve accounts for 99.85% of the variation in Y1 (R²)."
  },
  "nonlinear-regression xy {\"y\":\"Y3\",\"model\":\"quadratic\"}": {
   "testType": "nonlinear-regression",
@@ -7129,7 +7145,7 @@
     "Y2"
    ]
   },
-  "summary": "A second-order polynomial describes how “Y3” changes with “X” (its coefficients below). The curve accounts for 99.9% of the variation in “Y3” (R²)."
+  "summary": "A second-order polynomial describes how Y3 changes with X (its coefficients below). The curve accounts for 99.9% of the variation in Y3 (R²)."
  },
  "nonlinear-regression xy {\"y\":\"Y1\",\"model\":\"cubic\"}": {
   "testType": "nonlinear-regression",
@@ -7243,7 +7259,7 @@
     "Y3"
    ]
   },
-  "summary": "A third-order polynomial describes how “Y1” changes with “X” (its coefficients below). The curve accounts for 99.87% of the variation in “Y1” (R²)."
+  "summary": "A third-order polynomial describes how Y1 changes with X (its coefficients below). The curve accounts for 99.87% of the variation in Y1 (R²)."
  },
  "nonlinear-regression doseLog {\"model\":\"sigmoidal-4pl-logx\"}": {
   "testType": "nonlinear-regression",
@@ -7384,7 +7400,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50, 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"sigmoidal-4pl-x\"}": {
   "testType": "nonlinear-regression",
@@ -7510,7 +7526,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 0.9712 and 99.38, and is halfway between them when “X” is 1.133 (the EC50; 95% CI 1.057 to 1.209). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 0.9712 and 99.38, and is halfway between them when X is 1.133 (the EC50, 95% CI 1.057 to 1.209). The curve accounts for more than 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"hyperbola\"}": {
   "testType": "nonlinear-regression",
@@ -7603,7 +7619,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” rises toward a maximum of 98.43 (the Bmax; 95% CI 96.76 to 100.1), and reaches half of it when “X” is 1.072 (the Kd; 95% CI 0.9814 to 1.162). The curve accounts for 99.94% of the variation in “Response” (R²)."
+  "summary": "Response rises toward a maximum of 98.43 (the Bmax, 95% CI 96.76 to 100.1), and reaches half of it when X is 1.072 (the Kd, 95% CI 0.9814 to 1.162). The curve accounts for 99.94% of the variation in Response (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"semilog-line\"}": {
   "testType": "nonlinear-regression",
@@ -7696,7 +7712,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” changes in proportion to the logarithm of “X”: by 14.01 for each unit of ln(“X”) (95% CI 10.13 to 17.88). The curve accounts for 94.53% of the variation in “Response” (R²)."
+  "summary": "Response changes in proportion to the logarithm of X: by 14.01 for each unit of ln(X) (95% CI 10.13 to 17.88). The curve accounts for 94.53% of the variation in Response (R²)."
  },
  "nonlinear-regression doseLog {\"model\":\"agonist-3pl-logx\"}": {
   "testType": "nonlinear-regression",
@@ -7828,7 +7844,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.592 and 98.96, and is halfway between them at a concentration of 0.144 (the EC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 1.592 and 98.96, and is halfway between them at a concentration of 0.144 (the EC50, 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseFall {\"model\":\"inhibitor-3pl-logx\"}": {
   "testType": "nonlinear-regression",
@@ -7960,7 +7976,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.036 and 98.41, and is halfway between them at a concentration of 0.144 (the IC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 1.036 and 98.41, and is halfway between them at a concentration of 0.144 (the IC50, 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseLog {\"model\":\"asymmetric-5pl-logx\"}": {
   "testType": "nonlinear-regression",
@@ -8110,7 +8126,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.431 and 99.33, and is halfway between them at a concentration of 0.1441 (the EC50; 95% CI 0.1371 to 0.1516). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 1.431 and 99.33, and is halfway between them at a concentration of 0.1441 (the EC50, 95% CI 0.1371 to 0.1516). The curve accounts for 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseUnknowns {\"model\":\"sigmoidal-4pl-logx\",\"interpolate\":true}": {
   "testType": "nonlinear-regression",
@@ -8281,7 +8297,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50, 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseFar {\"y\":\"A\",\"model\":\"sigmoidal-4pl-logx\",\"compareWith\":\"B\",\"compare\":\"ec50\"}": {
   "error": "These two curves can't be fitted with one EC50: they are too far apart, or their slopes too different. Ask whether one curve fits both instead, or compare them with a standard-slope (3PL) model."
@@ -8407,7 +8423,7 @@
    "detail": "on “Day”",
    "left": []
   },
-  "summary": "“Volume” doubles every 7.644 units of “Day” (its doubling time; 95% CI 7.045 to 8.353). The curve accounts for 99.62% of the variation in “Volume” (R²)."
+  "summary": "Volume doubles every 7.644 units of Day (its doubling time, 95% CI 7.045 to 8.353). The curve accounts for 99.62% of the variation in Volume (R²)."
  },
  "nonlinear-regression logisticGrowth {\"model\":\"logistic-growth\"}": {
   "testType": "nonlinear-regression",
@@ -8524,7 +8540,7 @@
    "detail": "on “Day”",
    "left": []
   },
-  "summary": "“Cells” grows from 51.86 toward a maximum of 1006 (YM; 95% CI 987.2 to 1025), in an S shape. The curve accounts for 99.87% of the variation in “Cells” (R²)."
+  "summary": "Cells grows from 51.86 toward a maximum of 1006 (YM, 95% CI 987.2 to 1025), in an S shape. The curve accounts for 99.87% of the variation in Cells (R²)."
  },
  "nonlinear-regression gompertz {\"model\":\"gompertz-growth\"}": {
   "testType": "nonlinear-regression",
@@ -8626,7 +8642,7 @@
    "detail": "on “Day”",
    "left": []
   },
-  "summary": "“Volume” grows from 51.89 toward a maximum of 1007 (YM; 95% CI 981.6 to 1033), in an S shape whose steepest point comes early, at about 37% of the maximum. The curve accounts for 99.84% of the variation in “Volume” (R²)."
+  "summary": "Volume grows from 51.89 toward a maximum of 1007 (YM, 95% CI 981.6 to 1033), in an S shape whose steepest point comes early, at about 37% of the maximum. The curve accounts for 99.84% of the variation in Volume (R²)."
  },
  "nonlinear-regression twoPhase {\"model\":\"two-phase-decay\"}": {
   "testType": "nonlinear-regression",
@@ -8776,7 +8792,7 @@
    "detail": "on “Hour”",
    "left": []
   },
-  "summary": "“Level” falls toward a plateau of 5.116 in two phases: a fast one, 59.91% of the fall, with a half-life of 0.5737 units of “Hour” (95% CI 0.5644 to 0.5834), and a slow one with a half-life of 5.711 (95% CI 5.527 to 5.909). The curve accounts for 100% of the variation in “Level” (R²)."
+  "summary": "Level falls toward a plateau of 5.116 in two phases: a fast one, 59.91% of the fall, with a half-life of 0.5737 units of Hour (95% CI 0.5644 to 0.5834), and a slow one with a half-life of 5.711 (95% CI 5.527 to 5.909). The curve accounts for more than 99.99% of the variation in Level (R²)."
  },
  "nonlinear-regression doseLog {\"model\":\"sigmoidal-4pl-logx\",\"ecx\":80}": {
   "testType": "nonlinear-regression",
@@ -8932,7 +8948,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). It has come 80% of the way at 0.5947 (the EC80; 95% CI 0.5548 to 0.6374). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50, 95% CI 0.1378 to 0.1502). It has come 80% of the way at 0.5947 (the EC80, 95% CI 0.5548 to 0.6374). The curve accounts for 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"asymmetric-5pl-x\",\"ecx\":20}": {
   "testType": "nonlinear-regression",
@@ -9082,7 +9098,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 2.527 and 99.63, and is halfway between them when “X” is 1.172 (the EC50; 95% CI 0.933 to 1.41). It has come 20% of the way at 0.2922 (the EC20; 95% CI 0.171 to 0.4993). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 2.527 and 99.63, and is halfway between them when X is 1.172 (the EC50, 95% CI 0.933 to 1.41). It has come 20% of the way at 0.2922 (the EC20, 95% CI 0.171 to 0.4993). The curve accounts for more than 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseFall {\"model\":\"inhibitor-3pl-logx\",\"ecx\":90}": {
   "testType": "nonlinear-regression",
@@ -9229,7 +9245,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.036 and 98.41, and is halfway between them at a concentration of 0.144 (the IC50; 95% CI 0.1378 to 0.1505). It has fallen 90% of the way at 1.296 (the IC90; 95% CI 1.241 to 1.354). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 1.036 and 98.41, and is halfway between them at a concentration of 0.144 (the IC50, 95% CI 0.1378 to 0.1505). It has fallen 90% of the way at 1.296 (the IC90, 95% CI 1.241 to 1.354). The curve accounts for 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression decay {\"model\":\"one-phase-decay\"}": {
   "testType": "nonlinear-regression",
@@ -9376,7 +9392,7 @@
    "detail": "on “Hours”",
    "left": []
   },
-  "summary": "“Plasma” falls toward a plateau of 10.8, halving its distance to it every 1.035 units of “Hours” (its half-life; 95% CI 0.9654 to 1.116). The curve accounts for 99.94% of the variation in “Plasma” (R²)."
+  "summary": "Plasma falls toward a plateau of 10.8, halving its distance to it every 1.035 units of Hours (its half-life, 95% CI 0.9654 to 1.116). The curve accounts for 99.94% of the variation in Plasma (R²)."
  },
  "nonlinear-regression enzyme {\"model\":\"michaelis-menten\"}": {
   "testType": "nonlinear-regression",
@@ -9469,7 +9485,7 @@
    "detail": "on “Substrate”",
    "left": []
   },
-  "summary": "“Rate” rises toward a maximum of 74.6 (the Vmax; 95% CI 73.51 to 75.68), and reaches half of it when “Substrate” is 3.387 (the Km; 95% CI 3.21 to 3.563). The curve accounts for 99.97% of the variation in “Rate” (R²)."
+  "summary": "Rate rises toward a maximum of 74.6 (the Vmax, 95% CI 73.51 to 75.68), and reaches half of it when Substrate is 3.387 (the Km, 95% CI 3.21 to 3.563). The curve accounts for 99.97% of the variation in Rate (R²)."
  },
  "nonlinear-regression xy {\"y\":\"Y1\",\"model\":\"line\",\"interpolate\":true}": {
   "testType": "nonlinear-regression",
@@ -9573,7 +9589,7 @@
     "Y3"
    ]
   },
-  "summary": "“Y1” changes by 2.012 for each unit of “X” (95% CI 1.933 to 2.091). The curve accounts for 99.85% of the variation in “Y1” (R²)."
+  "summary": "Y1 changes by 2.012 for each unit of X (95% CI 1.933 to 2.091). The curve accounts for 99.85% of the variation in Y1 (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"asymmetric-5pl-x\"}": {
   "testType": "nonlinear-regression",
@@ -9708,7 +9724,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 2.527 and 99.63, and is halfway between them when “X” is 1.172 (the EC50; 95% CI 0.933 to 1.41). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "Response runs between two plateaus, 2.527 and 99.63, and is halfway between them when X is 1.172 (the EC50, 95% CI 0.933 to 1.41). The curve accounts for more than 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseTwo {\"y\":\"Control\",\"model\":\"sigmoidal-4pl-logx\",\"compareWith\":\"Treated\",\"compare\":\"ec50\"}": {
   "testType": "nonlinear-regression",
@@ -9931,7 +9947,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Control” and “Treated” reach half of their effect at different concentrations: their EC50s differ (extra sum-of-squares F test, P < 0.0001)."
+  "summary": "Control reaches half of its effect at a lower concentration than Treated: their EC50s are 0.1439 and 0.4145 (P < 0.0001, extra sum-of-squares F test)."
  },
  "nonlinear-regression doseTwo {\"y\":\"Control\",\"model\":\"sigmoidal-4pl-logx\",\"compareWith\":\"Treated\",\"compare\":\"all\"}": {
   "testType": "nonlinear-regression",
@@ -10154,7 +10170,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Control” and “Treated” follow different curves: one curve can't describe both (extra sum-of-squares F test, P < 0.0001)."
+  "summary": "Control and Treated follow different curves: one curve for both fits clearly worse (P < 0.0001, extra sum-of-squares F test)."
  },
  "outliers grouped {\"q\":1}": {
   "testType": "outliers",
@@ -10445,7 +10461,7 @@
    "detail": "each cell (a group at a row) searched on its own",
    "left": []
   },
-  "summary": "No outlier found."
+  "summary": "No outlier found among the 44 values."
  },
  "outliers grouped {\"q\":1,\"grubbs\":true}": {
   "testType": "outliers",
@@ -10803,7 +10819,7 @@
    "detail": "each cell (a group at a row) searched on its own",
    "left": []
   },
-  "summary": "No outlier found."
+  "summary": "No outlier found among the 44 values."
  },
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -16298,7 +16314,7 @@
    "detail": "5 rows, each compared",
    "left": []
   },
-  "summary": "“A” and “B” differ significantly in 3 of 5 rows (each row's P value corrected for testing every row)."
+  "summary": "A and B differ in 3 of 5 rows: Gene 1 (A lower), Gene 3 (A higher) and Gene 5 (A lower). Each P value is corrected for testing 5 rows."
  },
  "multiple-t-tests twoGroups {\"paired\":false,\"gaussian\":true,\"pooledSd\":true,\"correction\":\"fdr\"}": {
   "testType": "multiple-t-tests",
@@ -16430,7 +16446,7 @@
    "detail": "5 rows, each compared",
    "left": []
   },
-  "summary": "“A” and “B” differ significantly in 4 of 5 rows (each row's P value corrected for testing every row)."
+  "summary": "A and B differ in 4 of 5 rows: Gene 1 (A lower), Gene 3 (A higher), Gene 4 (A lower) and Gene 5 (A lower). Each P value is corrected for testing 5 rows."
  },
  "multiple-t-tests twoGroups {\"paired\":true,\"gaussian\":true,\"pooledSd\":false,\"correction\":\"none\"}": {
   "testType": "multiple-t-tests",
@@ -16562,7 +16578,7 @@
    "detail": "5 rows, each compared",
    "left": []
   },
-  "summary": "“A” and “B” differ significantly in 3 of 5 rows (each row's P value corrected for testing every row)."
+  "summary": "A and B differ in 3 of 5 rows: Gene 1 (A lower), Gene 3 (A higher) and Gene 5 (A lower). Each row is tested on its own, without correction: with 5 rows, some can differ by chance."
  },
  "multiple-t-tests twoGroups {\"paired\":false,\"gaussian\":false,\"pooledSd\":false,\"correction\":\"holm\"}": {
   "testType": "multiple-t-tests",
@@ -16694,7 +16710,7 @@
    "detail": "5 rows, each compared",
    "left": []
   },
-  "summary": "The data don't show a difference between “A” and “B” in any of the 5 rows (each row's P value corrected for testing every row)."
+  "summary": "The data don't show a difference between A and B in any of the 5 rows. Each P value is corrected for testing 5 rows."
  },
  "multiple-t-tests twoGroups {\"paired\":true,\"gaussian\":false,\"pooledSd\":false,\"correction\":\"fdr\"}": {
   "testType": "multiple-t-tests",
@@ -16826,7 +16842,7 @@
    "detail": "5 rows, each compared",
    "left": []
   },
-  "summary": "The data don't show a difference between “A” and “B” in any of the 5 rows (each row's P value corrected for testing every row)."
+  "summary": "The data don't show a difference between A and B in any of the 5 rows. Each P value is corrected for testing 5 rows."
  },
  "correlation-matrix multiple {\"method\":\"pearson\"}": {
   "testType": "correlation-matrix",
@@ -16946,7 +16962,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "6 of 6 pairs of variables are significantly correlated (each P on its own, not corrected for testing every pair)."
+  "summary": "6 of 6 pairs of variables are correlated, most strongly Weight and Age (r = 0.9841; P < 0.0001). Each pair is tested on its own, without correction: with many pairs, some can come out by chance."
  },
  "correlation-matrix multiple {\"method\":\"spearman\"}": {
   "testType": "correlation-matrix",
@@ -17066,7 +17082,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "6 of 6 pairs of variables are significantly correlated (each P on its own, not corrected for testing every pair)."
+  "summary": "6 of 6 pairs of variables are correlated, most strongly Weight and Age (Spearman r = 0.9879; P < 0.0001). Each pair is tested on its own, without correction: with many pairs, some can come out by chance."
  },
  "multiple-regression multiple {\"dependent\":\"Weight\"}": {
   "testType": "multiple-regression",
@@ -17174,7 +17190,7 @@
    "detail": "explained by “Height”, “Age” and “Dose”, on 9 complete rows",
    "left": []
   },
-  "summary": "Together, the predictors account for 99.5% of “Weight”'s variation (R²): a significant model (P < 0.0001). Taking the other predictors into account, “Height” and “Dose” have a significant effect of their own; the data don't show one for “Age”."
+  "summary": "Together, the predictors account for 99.5% of Weight's variation (R²; P < 0.0001).\nWith the others held constant, Weight rises with Height (by 0.8528 per unit; P = 0.003295) and with Dose (by 7.247 per unit; P = 0.009885).\nThe data don't show an effect of its own for Age (P = 0.7668)."
  },
  "multiple-regression multiple {\"dependent\":\"Weight\",\"predictors\":[\"Height\",\"Age\"]}": {
   "testType": "multiple-regression",
@@ -17269,7 +17285,7 @@
     "Dose"
    ]
   },
-  "summary": "Together, the predictors account for 97.84% of “Weight”'s variation (R²): a significant model (P < 0.0001). Taking the other predictors into account, “Age” has a significant effect of its own; the data don't show one for “Height”."
+  "summary": "Together, the predictors account for 97.84% of Weight's variation (R²; P < 0.0001).\nWith the others held constant, Weight rises with Age (by 0.8562 per unit; P = 0.005465).\nThe data don't show an effect of its own for Height (P = 0.1167)."
  },
  "linear-regression multiple {\"x\":\"Height\",\"y\":\"Weight\",\"forceOrigin\":false}": {
   "testType": "linear-regression",
@@ -17348,7 +17364,7 @@
     "Dose"
    ]
   },
-  "summary": "“Weight” rises by 1.333 for each unit of “Height” (the slope; 95% CI 0.9677 to 1.699): significantly different from a flat line (P < 0.0001). “Height” accounts for 91.4% of “Weight”'s variation (R²).",
+  "summary": "Weight rises with Height, by 1.333 for each unit of Height (the slope, 95% CI 0.9677 to 1.699; P < 0.0001). Height accounts for 91.4% of Weight's variation (R²).",
   "checks": [
    {
     "ok": true,
@@ -17420,7 +17436,7 @@
     "Dose"
    ]
   },
-  "summary": "“Height” rises by 4.129 for each unit of “Age” (the slope; 95% CI 3.493 to 4.765): significantly different from a flat line (P < 0.0001).",
+  "summary": "Height rises with Age, by 4.129 for each unit of Age (the slope, 95% CI 3.493 to 4.765; P < 0.0001).",
   "checks": [
    {
     "ok": true,
@@ -17637,7 +17653,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "No outlier found."
+  "summary": "No outlier found among the 39 values."
  },
  "chi-square contingency2 {}": {
   "testType": "chi-square",
@@ -17772,7 +17788,7 @@
    "detail": "counted in 2 rows",
    "left": []
   },
-  "summary": "The share of “Outcome A” differs between “Drug” and “Placebo” (P = 0.01039): “Drug”'s share is 2.5 times “Placebo”'s (the relative risk; 95% CI 1.222 to 5.114)."
+  "summary": "Outcome A is more frequent in Drug than in Placebo: 2.5 times as frequent (the relative risk, 95% CI 1.222 to 5.114; P = 0.01039)."
  },
  "chi-square contingency2 {\"test\":\"yates\"}": {
   "testType": "chi-square",
@@ -17907,7 +17923,7 @@
    "detail": "counted in 2 rows",
    "left": []
   },
-  "summary": "The share of “Outcome A” differs between “Drug” and “Placebo” (P = 0.01131): “Drug”'s share is 2.5 times “Placebo”'s (the relative risk; 95% CI 1.222 to 5.114).",
+  "summary": "Outcome A is more frequent in Drug than in Placebo: 2.5 times as frequent (the relative risk, 95% CI 1.222 to 5.114; P = 0.01131).",
   "checks": [
    {
     "ok": true,
@@ -18048,7 +18064,7 @@
    "detail": "counted in 2 rows",
    "left": []
   },
-  "summary": "The share of “Outcome A” differs between “Drug” and “Placebo” (P = 0.004377): “Drug”'s share is 2.5 times “Placebo”'s (the relative risk; 95% CI 1.222 to 5.114).",
+  "summary": "Outcome A is more frequent in Drug than in Placebo: 2.5 times as frequent (the relative risk, 95% CI 1.222 to 5.114; P = 0.004377).",
   "checks": [
    {
     "ok": true,
@@ -18076,6 +18092,7 @@
   ],
   "groups": [],
   "notes": "Contingency table 5 × 2, N = 32574. Chi-square test for trend: do the shares of “Present” rise or fall down the rows, in their order?",
+  "trend": "rises",
   "analyzed": {
    "sets": [
     {
@@ -18089,7 +18106,7 @@
    "detail": "counted in 5 rows",
    "left": []
   },
-  "summary": "The data don't show that the share of “Present” rises or falls down the rows (P = 0.1764).",
+  "summary": "The data don't show that Present becomes more or less frequent from the first row to the last (P = 0.1764).",
   "checks": [
    {
     "ok": false,
@@ -18134,7 +18151,7 @@
    "detail": "counted in 5 rows",
    "left": []
   },
-  "summary": "How the counts split across the columns differs from row to row (P = 0.01675; Cramér's V = 0.01926, from 0, no link, to 1).",
+  "summary": "The rows don't all split across the columns in the same way (P = 0.01675). The link's strength is 0.01926, from 0 (none) to 1 (Cramér's V).",
   "checks": [
    {
     "ok": false,
@@ -18182,7 +18199,7 @@
    "detail": "counted in 3 rows",
    "left": []
   },
-  "summary": "The data don't show that the counts split across the columns differently from row to row (P = 0.09293).",
+  "summary": "The data don't show that the rows split across the columns differently (P = 0.09293).",
   "checks": [
    {
     "ok": true,
@@ -18323,7 +18340,7 @@
    "detail": "counted in 2 rows",
    "left": []
   },
-  "summary": "The share of “Outcome A” differs between “Drug” and “Placebo” (P = 0.01039): “Drug”'s share is 2.5 times “Placebo”'s (the relative risk; 95% CI 1.222 to 5.114)."
+  "summary": "Outcome A is more frequent in Drug than in Placebo: 2.5 times as frequent (the relative risk, 95% CI 1.222 to 5.114; P = 0.01039)."
  },
  "survival freireich {\"curveTest\":\"logrank\",\"correction\":\"holm\"}": {
   "testType": "survival",
@@ -18405,7 +18422,7 @@
    "detail": "subjects followed over time",
    "left": []
   },
-  "summary": "The survival curves differ (P < 0.0001). At any time, the event happens 0.2393 times as often in “6-MP” as in “Placebo” (log-rank hazard ratio, 95% CI 0.1135 to 0.5047). Median survival: “6-MP” 23, “Placebo” 8."
+  "summary": "Survival differs between 6-MP and Placebo (P < 0.0001). Median survival: 6-MP 23, Placebo 8.\nThe event is less frequent in 6-MP: at any time, 0.2393 times as frequent as in Placebo (log-rank hazard ratio, 95% CI 0.1135 to 0.5047)."
  },
  "survival freireich {\"curveTest\":\"gehan\",\"correction\":\"holm\"}": {
   "testType": "survival",
@@ -18487,7 +18504,7 @@
    "detail": "subjects followed over time",
    "left": []
   },
-  "summary": "The survival curves differ (P = 0.000244). At any time, the event happens 0.2393 times as often in “6-MP” as in “Placebo” (log-rank hazard ratio, 95% CI 0.1135 to 0.5047). Median survival: “6-MP” 23, “Placebo” 8."
+  "summary": "Survival differs between 6-MP and Placebo (P = 0.000244). Median survival: 6-MP 23, Placebo 8.\nThe event is less frequent in 6-MP: at any time, 0.2393 times as frequent as in Placebo (log-rank hazard ratio, 95% CI 0.1135 to 0.5047)."
  },
  "survival survival3 {\"curveTest\":\"logrank\",\"correction\":\"holm\"}": {
   "testType": "survival",
@@ -18576,7 +18593,7 @@
    "detail": "subjects followed over time",
    "left": []
   },
-  "summary": "The survival curves differ (P = 0.0003443). Median survival: “A” 20, “B” 8.5, “C” 50. 3 of 3 pairs differ significantly in the comparisons: “A” vs. “B”, “A” vs. “C”, “B” vs. “C”."
+  "summary": "Survival isn't the same in all 3 groups (P = 0.0003443). Median survival: A 20, B 8.5, C 50.\nA and B differ (P = 0.04821), A and C differ (P = 0.04821), B and C differ (P = 0.001645)."
  },
  "survival survival3 {\"curveTest\":\"trend\",\"correction\":\"none\"}": {
   "testType": "survival",
@@ -18623,6 +18640,7 @@
     "high": null
    }
   ],
+  "trend": "rises",
   "comparisons": [
    {
     "group1": "A",
@@ -18665,7 +18683,7 @@
    "detail": "subjects followed over time",
    "left": []
   },
-  "summary": "The data don't show a trend in survival across the groups, in their order (test for trend, P = 0.05551). Median survival: “A” 20, “B” 8.5, “C” 50."
+  "summary": "The data don't show that survival gets longer or shorter from A to C, in the table's order (test for trend, P = 0.05551). Median survival: A 20, B 8.5, C 50.\nThe comparisons still find a difference:\nA and B differ (P = 0.02777), A and C differ (P = 0.0241), B and C differ (P = 0.0005482)."
  },
  "survival survival3 {\"curveTest\":\"gehan\",\"correction\":\"fdr\"}": {
   "testType": "survival",
@@ -18754,7 +18772,7 @@
    "detail": "subjects followed over time",
    "left": []
   },
-  "summary": "The survival curves differ (P = 0.002007). Median survival: “A” 20, “B” 8.5, “C” 50. 1 of 3 pairs differ significantly in the comparisons: “B” vs. “C”."
+  "summary": "Survival isn't the same in all 3 groups (P = 0.002007). Median survival: A 20, B 8.5, C 50.\nB and C differ (P = 0.004565).\nThe data don't show a difference in the other 2 pairs."
  },
  "cox freireich {\"reference\":\"6-MP\"}": {
   "testType": "cox",
@@ -18824,7 +18842,7 @@
    "how": "control",
    "left": []
   },
-  "summary": "At any time, the event happens 4.817 times as often in “Placebo” as in “6-MP” (hazard ratio, 95% CI 2.147 to 10.81, P = 0.0001378).",
+  "summary": "The event is more frequent in Placebo than in 6-MP: at any time, 4.817 times as frequent (hazard ratio, 95% CI 2.147 to 10.81; P = 0.0001378).",
   "checks": [
    {
     "ok": true,
@@ -18910,7 +18928,7 @@
    "how": "control",
    "left": []
   },
-  "summary": "At any time, the event happens 3.996 times as often in “B” as in “A” (hazard ratio, 95% CI 1.095 to 14.59, P = 0.03601). At any time, the event happens 0.18 times as often in “C” as in “A” (hazard ratio, 95% CI 0.03522 to 0.92, P = 0.03939).",
+  "summary": "The event is more frequent in B than in A: at any time, 3.996 times as frequent (hazard ratio, 95% CI 1.095 to 14.59; P = 0.03601).\nThe event is less frequent in C than in A: at any time, 0.18 times as frequent (hazard ratio, 95% CI 0.03522 to 0.92; P = 0.03939).",
   "checks": [
    {
     "ok": true,
@@ -18996,7 +19014,7 @@
    "how": "control",
    "left": []
   },
-  "summary": "At any time, the event happens 5.555 times as often in “A” as in “C” (hazard ratio, 95% CI 1.087 to 28.39, P = 0.03939). At any time, the event happens 22.2 times as often in “B” as in “C” (hazard ratio, 95% CI 3.55 to 138.8, P = 0.0009171).",
+  "summary": "The event is more frequent in A than in C: at any time, 5.555 times as frequent (hazard ratio, 95% CI 1.087 to 28.39; P = 0.03939).\nThe event is more frequent in B than in C: at any time, 22.2 times as frequent (hazard ratio, 95% CI 3.55 to 138.8; P = 0.0009171).",
   "checks": [
    {
     "ok": true,
@@ -19382,12 +19400,12 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Y” runs between two plateaus, 0.6175 and 100.6, and is halfway between them at a concentration of 8.957e-8 (the EC50; 95% CI 8.077e-8 to 9.932e-8). The curve accounts for 99.97% of the variation in “Y” (R²)."
+  "summary": "Y runs between two plateaus, 0.6175 and 100.6, and is halfway between them at a concentration of 8.957e-8 (the EC50, 95% CI 8.077e-8 to 9.932e-8). The curve accounts for 99.97% of the variation in Y (R²)."
  },
  "shapiro-wilk sparse {}": {
   "testType": "shapiro-wilk",
   "subtitle": "Shapiro-Wilk test",
-  "summary": "These data are consistent with a normal (Gaussian) distribution: parametric tests (t tests, ANOVA) suit these data.",
+  "summary": "The data don't show a departure from a normal distribution: t tests and ANOVA can be used. With few values, the test can miss one.",
   "stats": [],
   "groups": [
    {
@@ -19544,7 +19562,7 @@
     "Sparse"
    ]
   },
-  "summary": "“Low”'s geometric mean (14.82) is 0.7566 times “High”'s (19.59) (95% CI 0.7066 to 0.8101): a significant difference (P < 0.0001).",
+  "summary": "Low is lower than High: 0.7566 times as high (95% CI 0.7066 to 0.8101; P < 0.0001). Their geometric means are 14.82 and 19.59.",
   "checks": [
    {
     "ok": true,
@@ -19626,7 +19644,7 @@
     "Sparse"
    ]
   },
-  "summary": "“High”'s geometric mean (19.59) is 1.448 times “Control”'s (13.53) (95% CI 1.161 to ∞): a significant difference (one-tailed P = 0.007501).",
+  "summary": "High is higher than Control: 1.448 times as high (95% CI 1.161 to ∞; one-tailed P = 0.007501). Their geometric means are 19.59 and 13.53.",
   "checks": [
    {
     "ok": false,
@@ -19802,7 +19820,7 @@
     "Sparse"
    ]
   },
-  "summary": "The data don't show a difference between the means of “High” (19.62) and “Control” (14.34) (P = 0.05247). That doesn't prove they are equal: “High” − “Control” could be anywhere from -0.07277 to 10.63 (95% CI).",
+  "summary": "The data don't show that High and Control differ on average (P = 0.05247). Their means are 19.62 and 14.34, but High could truly be anywhere from 0.07277 lower to 10.63 higher (95% CI).",
   "checks": [
    {
     "ok": false,
@@ -19893,7 +19911,7 @@
     "High"
    ]
   },
-  "summary": "The data don't show a difference between “Control” and “Sparse” over the 4 pairs (P = 0.1715). That doesn't prove there is none: “Control” − “Sparse” could average anywhere from -1.071 to 3.821 (95% CI).",
+  "summary": "The data don't show that Control and Sparse differ over the 4 pairs (P = 0.1715). Control could truly be anywhere from 1.071 lower to 3.821 higher on average (95% CI).",
   "checks": [
    {
     "ok": true,
@@ -20005,7 +20023,7 @@
     "Sparse"
    ]
   },
-  "summary": "The data don't show a difference among the 3 groups (P = 0.05747). That doesn't prove they are alike.",
+  "summary": "The data don't show that the means of the 3 groups differ (P = 0.05747). That doesn't prove they are equal.",
   "checks": [
    {
     "ok": false,
@@ -20359,7 +20377,7 @@
     "B"
    ]
   },
-  "summary": "“C” and “A” differ significantly in 2 of 5 rows (each row's P value corrected for testing every row)."
+  "summary": "C and A differ in 2 of 5 rows: Day 4 (C lower) and Day 5 (C lower). Each P value is corrected for testing 5 rows."
  },
  "correlation-matrix multiple {\"method\":\"pearson\",\"sets\":[\"Age\",\"Weight\"]}": {
   "testType": "correlation-matrix",
@@ -20426,7 +20444,7 @@
     "Dose"
    ]
   },
-  "summary": "1 of 1 pairs of variables is significantly correlated (each P on its own, not corrected for testing every pair)."
+  "summary": "Weight tends to rise as Age rises (r = 0.9841; P < 0.0001).\nr runs from −1 to 1; 0 means no link."
  },
  "graph individual column": {
   "data": [

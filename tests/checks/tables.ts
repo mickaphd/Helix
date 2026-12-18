@@ -25,6 +25,7 @@ import {
   newGroupedTable,
   regroupLoses,
   regroupTable,
+  setColumnWidths,
   renameSubColumn,
   replicateXY,
   rowsDeleted,
@@ -739,4 +740,10 @@ check("numbers written with separators are counted, then made plain numbers", ()
     [separatedNumbers(both), convertSeparators(both).rows.flat()],
     [2, [null, "1234567", null, "2.5", null, "1,234"]],
   );
+});
+
+check("columns are resized together, each to its own width or all to one", () => {
+  const t = { columns: ["Title", "A", "B", "C"], rows: [], widths: { A: 200, C: 150 } };
+  deepStrictEqual(setColumnWidths(t, [1, 2], () => 90.4).widths, { A: 90, B: 90, C: 150 });
+  deepStrictEqual(setColumnWidths(t, [0, 3], (c) => 50 + c).widths, { Title: 50, A: 200, C: 53 });
 });

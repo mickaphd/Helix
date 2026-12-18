@@ -47,6 +47,7 @@ import {
   TAG_COLORS,
   TEXT_STYLES,
   type TextStyle,
+  type TableFolder,
   type TagColor,
   TRANSFORMS,
   Z_WITHIN,
@@ -81,6 +82,7 @@ import { isGrouped } from "./dataset";
 import { seriesKeyOf } from "./columns";
 import { folderOf, relativePath } from "./paths";
 import { regroupTable, summaryColumns } from "../views/tables/table-data";
+import { styledRuns, textOf } from "./note-runs";
 import { transformTable } from "./transform";
 
 export const PROJECT_FILE_EXTENSION = "hlx";
@@ -167,7 +169,7 @@ const FILE_KEYS = ["app", "schemaVersion", "savedAt", "project"];
 const PROJECT_KEYS = ["nodes", "rootOrder", "childOrder", "activeNodeId"] satisfies (keyof ProjectFilePayload)[];
 // prettier-ignore
 const NODE_KEYS = Object.keys({
-  id: 1, type: 1, name: 1, parentId: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
+  id: 1, type: 1, name: 1, parentId: 1, tableType: 1, data: 1, transform: 1, notes: 1, noteRuns: 1, tags: 1, folder: 1,
   analysisType: 1, analysisParams: 1, graphType: 1, graphOptions: 1, figure: 1,
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
@@ -325,14 +327,14 @@ const fills = (kind: string | undefined) => kind === "rect" || kind === "ellipse
 /** The drawings of a graph: each of a known kind, at finite places (a text's text, the ends
  *  or corners of the others), its style within the limits every line, fill and text takes;
  *  one that isn't is left out alone. What this version doesn't know of one is kept. */
-function readDrawings(v: unknown): Drawing[] | undefined {
+export function readDrawings(v: unknown): Drawing[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out = v
     .filter(isObj)
     .map((raw) => {
       // prettier-ignore
       const d = canonical(raw, [
-        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor", "textStyle", "behind",
+        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor", "textStyle", "align", "behind",
       ]);
       const kind = oneOf(DRAWING_KINDS, d.kind);
       const text = typeof d.text === "string" && d.text ? d.text : undefined;
@@ -354,6 +356,7 @@ function readDrawings(v: unknown): Drawing[] | undefined {
         fontSize: within(d.fontSize, DRAWING_FONT_SIZE),
         textColor: isHex(d.textColor) ? d.textColor : undefined,
         textStyle: readTextStyle(d.textStyle),
+        align: oneOf(["left", "right"] as const, d.align),
         behind: d.behind === true && kind !== "text" && kind !== "arrow" ? true : undefined,
       }) as Drawing;
     })
@@ -601,11 +604,26 @@ function readNode(
   // A note is text, never empty.
   if (typeof n.notes === "string" && n.notes) node.notes = n.notes;
   else delete node.notes;
+  // How its words are written, while it is of that very text (an older Helix edits the text alone).
+  const runs = styledRuns(
+    (Array.isArray(n.noteRuns) ? n.noteRuns : []).map((r: unknown) =>
+      isObj(r) ? { text: cellText(r.text) ?? "", style: readTextStyle(r.style) } : { text: "" },
+    ),
+  );
+  if (runs && textOf(runs) === node.notes) node.noteRuns = runs;
+  else delete node.noteRuns;
   // Tags: the known colors it names, once each, in their order.
   const named = Array.isArray(n.tags) ? n.tags.map(lower) : [];
   const tags = (Object.keys(TAG_COLORS) as TagColor[]).filter((c) => named.includes(c));
   if (tags.length) node.tags = tags;
   else delete node.tags;
+  // Its folder: a table's alone, with an id and a name; a color unknown is none.
+  const folder = type === "table" && isObj(n.folder) ? canonical(n.folder, ["id", "name", "color"]) : undefined;
+  const folderName = cellText(folder?.name)?.trim();
+  if (folder && typeof folder.id === "string" && folder.id && folderName) {
+    const color = oneOf(Object.keys(TAG_COLORS) as TagColor[], folder.color);
+    node.folder = defined({ ...folder, name: folderName, color }) as unknown as TableFolder;
+  } else delete node.folder;
 
   if (type === "table") {
     const read = isObj(n.data) ? readData(n.data, lower(n.tableType)) : null;

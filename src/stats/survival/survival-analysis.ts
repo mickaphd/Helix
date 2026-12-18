@@ -48,7 +48,7 @@ g<-${rVec(groups.flatMap((g, i) => g.x.map(() => i + 1)))};k<-${k}
 x<-chi(t,s,g,k,"${test}");df<-${test === "trend" ? 1 : k - 1}
 q<-quantile(survfit(Surv(t,s)~factor(g,levels=1:k),conf.type="log-log"),0.5)
 d<-survdiff(Surv(t,s)~factor(g,levels=1:k));v<-d$var[1,1];L<-(d$obs[1]-d$exp[1])/v
-c(chi=x,df=df,p=pchisq(x,df,lower.tail=FALSE),
+c(chi=x,df=df,p=pchisq(x,df,lower.tail=FALSE),more=sum(1:k*(d$obs-d$exp)),
 ${groups.map((_, i) => `m_${i}=unname(q$quantile[${i + 1}]),lo_${i}=unname(q$lower[${i + 1}]),hi_${i}=unname(q$upper[${i + 1}])`).join(",")},
 mh=exp(L),mhlo=exp(L-qnorm(0.975)/sqrt(v)),mhhi=exp(L+qnorm(0.975)/sqrt(v)),
 lr=hr(t,s,g),lrlo=hr(t,s,g)*exp(-qnorm(0.975)*sqrt(1/d$exp[1]+1/d$exp[2])),
@@ -103,6 +103,8 @@ ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).
     stats,
     groups: [],
     survivalGroups: summaries,
+    // More events than expected in the later groups: they survive less.
+    ...(test === "trend" && r.more ? { trend: r.more > 0 ? "falls" : "rises" } : {}),
     comparisons,
     comparisonsLabel: `Pairwise comparisons (${TEST_NAMES[pairTest]}, ${CORRECTION_NAMES[params.correction]})`,
     comparisonsEffect: "Hazard ratio",

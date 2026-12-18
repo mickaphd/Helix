@@ -52,8 +52,8 @@ import { drawnStyle, pointLabels } from "../../src/views/graphs/plot/selection";
 import { matched, type Matched } from "../../src/views/graphs/panel/match-graph";
 import { graphsByTable } from "../../src/views/graphs/graph-menu";
 import type { OutlineNode } from "../../src/store/use-project-store";
-import { toggledStyle } from "../../src/text-menu";
-import { drawingParts } from "../../src/views/graphs/drawings/drawings";
+import { canAlign, toggledStyle } from "../../src/text-menu";
+import { drawingParts, previewUpdate } from "../../src/views/graphs/drawings/drawings";
 import { check, read, table, figureOf, fileOf, twoColumns, genes, grouped, treatments, volcanoOptions } from "./shared";
 
 check("reference lines are read safely, saved as they are, and drawn on the value axis", () => {
@@ -1269,6 +1269,61 @@ check("a graph from before 1.1.5 looks as it did then", () => {
   deepStrictEqual(was("survival", { pointSize: 7 }, ["pointSize", "pointOutline"]), [9, 1.5]);
   deepStrictEqual(was("qq-plot", { lineWidth: 3 }, ["fitWidth"]), [3]);
   deepStrictEqual(was("residuals", {}, ["fitWidth", "sigWidth"]), [1, 1.2]);
+});
+
+check("a drawing's words are set left or right: in a text's box, at a shape's side, at a line's end", () => {
+  const file = fileOf();
+  const words = { text: "a\nb", width: 1, dash: "solid" };
+  Object.assign(file.project.nodes.g1.graphOptions, {
+    drawings: [
+      { kind: "text", x0: 1, y0: 2, ...words, align: "Left" },
+      { kind: "rect", x0: 0, y0: 0, x1: 1, y1: 1, ...words, align: "right" },
+      { kind: "line", x0: 5, y0: 0, x1: 1, y1: 1, ...words, align: "left" },
+      { kind: "ellipse", x0: 1, y0: 1, x1: 100, y1: 11, ...words, align: "left" },
+      { kind: "text", x0: 1, y0: 2, ...words, align: "center" }, // as none
+      { kind: "text", x0: 1, y0: 2, ...words, align: "justify" },
+    ],
+  });
+  const { drawings } = read(JSON.stringify(file)).project.nodes.g1.graphOptions!;
+  deepStrictEqual(
+    drawings!.map((d) => d.align),
+    ["left", "right", "left", "left", undefined, undefined],
+  );
+  type Shape = {
+    name: string;
+    x0: number;
+    x1: number;
+    y0: number;
+    label?: { textposition?: string; xanchor?: string };
+  };
+  const { shapes, annotations } = drawingParts(drawings!, { x: true, y: false }, 12) as {
+    shapes: Shape[];
+    annotations: { align?: string }[];
+  };
+  deepStrictEqual(
+    annotations.map((a) => a.align),
+    ["left", undefined, undefined],
+  );
+  // The line was drawn from right to left: its left end is its last.
+  deepStrictEqual(
+    shapes.map((s) => [s.label?.textposition, s.label?.xanchor]),
+    [
+      ["middle right", undefined],
+      ["end", "left"],
+      [undefined, undefined],
+      ["middle left", undefined],
+    ],
+  );
+  // An ellipse's words are in the rectangle inside it, as drawn (here on a log X axis).
+  const share = (1 - Math.SQRT1_2) / 2;
+  ok(Math.abs(Math.log10(shapes[3].x0) - 2 * share) < 1e-12 && Math.abs(shapes[3].y0 - (1 + 10 * share)) < 1e-12);
+  // A drag moves both; a line turned round keeps its words at its left.
+  const moved = previewUpdate({ shapes }, 3, { ...drawings![3], x1: 1000 }, { x: true, y: false }, 12);
+  ok(moved["shapes[2].x1"] === 1000 && moved["shapes[3].x1"] !== undefined);
+  const turned = previewUpdate({ shapes }, 2, { ...drawings![2], x1: 9 }, { x: true, y: false }, 12);
+  strictEqual(turned["shapes[1].label.textposition"], "start");
+  // A text on one line has nothing to align.
+  deepStrictEqual([canAlign(drawings![0]), canAlign({ ...drawings![0], text: "a" })], [true, false]);
 });
 
 check("titles and drawn texts are written bold, italic or underlined, read safely, switched one by one", () => {

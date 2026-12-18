@@ -103,7 +103,7 @@ export function FigurePanel({
           </div>
         )}
         {kind === "graph" ? (
-          <Button className="self-start" disabled={!graphs} onClick={addGraph}>
+          <Button disabled={!graphs} onClick={addGraph}>
             Add Graph…
           </Button>
         ) : (
@@ -118,9 +118,7 @@ export function FigurePanel({
                 </span>
               </Hint>
             )}
-            <Button className="self-start" onClick={addImage}>
-              Add Image…
-            </Button>
+            <Button onClick={addImage}>Add Image…</Button>
           </>
         )}
       </Section>

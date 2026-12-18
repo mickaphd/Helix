@@ -1,7 +1,7 @@
 // The compact controls of a graph's Format panel: one labelled row each.
 import * as React from "react";
 import { CaretUpDownIcon, PaletteIcon, TextBIcon, TextItalicIcon, TextUnderlineIcon } from "@phosphor-icons/react";
-import { Button, Input, Segmented, Select, Switch, cn } from "../../../ui/controls";
+import { Button, Checkbox, Input, Segmented, Select, Switch, cn } from "../../../ui/controls";
 import { STYLE_NAMES, toggledStyle } from "../../../text-menu";
 import { Row, SETTING_LINE, STEPPER_COLUMNS, Stepper } from "../../../components/inspector";
 import { colorName, paletteBackground, paletteNamed } from "../../../lib/palettes";
@@ -165,13 +165,21 @@ function ShapeIcon({ shape, color }: { shape: PointShape; color: string }) {
   );
 }
 
+/** A color, as every setting of one shows it: a dot with a thin edge. */
+export const ColorDot = ({ color, className = "size-5" }: { color: string; className?: string }) => (
+  <svg viewBox="0 0 36 36" className={cn("shrink-0", className)}>
+    <circle cx="18" cy="18" r="14" className="fill-edge" />
+    <circle cx="18" cy="18" r="12.5" fill={color} />
+  </svg>
+);
+
 /** A series' color: the Series section's own icon (Phosphor's Palette), drawn in it. */
 const ColorIcon = ({ color }: { color: string }) => (
   <PaletteIcon className={cn("size-5 shrink-0", HALO)} color={color} />
 );
 
 /** A line with its dashes, drawn as in the menus. */
-function LineIcon({ dash, color }: { dash: LineDash; color: string }) {
+export function LineIcon({ dash, color }: { dash: LineDash; color: string }) {
   return (
     <svg viewBox="0 0 36 36" className={cn("size-5 shrink-0", HALO)}>
       <path d="M4 18H32" stroke={color} strokeWidth={3} strokeDasharray={DASH_ARRAYS[dash].join(" ")} />
@@ -297,7 +305,7 @@ export function SeriesRow({
 }
 
 /** A color picked from a native menu, or none (or `SAME_AS_FILL`): the color it takes
- *  by default, which `same` names ("Same as Fill"). Shown as a ring of the color. */
+ *  by default, which `same` names ("Same as Fill"). Shown as a dot of the color. */
 export function ColorRow({
   label,
   palette,
@@ -329,10 +337,7 @@ export function ColorRow({
             <CaretUpDownIcon className="m-1.25 size-3.5 text-secondary" />
           </>
         ) : (
-          <svg viewBox="0 0 36 36" className="size-5 shrink-0">
-            <circle cx="18" cy="18" r="13" fill="none" className="stroke-edge" strokeWidth={9} />
-            <circle cx="18" cy="18" r="13" fill="none" stroke={chosen} strokeWidth={6} />
-          </svg>
+          <ColorDot color={chosen} />
         )}
       </button>
     </div>
@@ -416,12 +421,31 @@ export function OutlineRows({
   );
 }
 
-/** A titled group of rows inside a section: what they all draw (Bars, Points…). */
+/** A line of a list of checkboxes, as tall as a list's rows: its name, then what is said of it. */
+export function CheckLine({
+  label,
+  after,
+  ...box
+}: { label: string; after?: React.ReactNode } & React.ComponentProps<typeof Checkbox>) {
+  return (
+    <label className="flex h-6 items-center gap-2">
+      <Checkbox {...box} />
+      <span className="min-w-0 flex-1 truncate text-small">{label}</span>
+      {after}
+    </label>
+  );
+}
+
+/** The rows of one thing in a section, under its name: set in, so they read as its own. */
+export const SET_IN = "flex flex-col gap-1.5 pl-2.5";
+
+/** A titled group of rows inside a section: what they all draw (Bars, Points…), a little
+ *  apart from what is above it. */
 export function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div data-group={title} className="mt-1.5 flex scroll-mt-8 flex-col gap-1.5 rounded-sm first:mt-0">
       <span className="-mb-1 flex h-6 items-center text-small font-medium text-primary">{title}</span>
-      {children}
+      <div className={SET_IN}>{children}</div>
     </div>
   );
 }

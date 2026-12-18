@@ -8,6 +8,7 @@ import { useFound } from "../../../store/use-search";
 import type { PlotElement } from "../plot/plotly";
 import { DrawingStyle, DrawingTools } from "./drawing-bar";
 import { textSizes, useDrawingEdit } from "./drawing-edit";
+import { showWords, WordsField } from "./words-field";
 import { drawingOf, newText, type DrawTool, type LogAxes, type PlotShape } from "./drawings";
 
 interface Props {
@@ -46,9 +47,8 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
   // in the list (never saved).
   const [tool, setTool] = React.useState<DrawTool>("select");
   const [chosen, setChosen] = React.useState<number | null>(null);
-  // The picked drawing's words are asked for (a text just placed, a double-click), until the
-  // style bar has given them the keyboard.
-  const [typing, setTyping] = React.useState(false);
+  // The words being typed on drawing `k`; `fresh`: a text just placed, a drawing once it has some.
+  const [writing, setWriting] = React.useState<{ k: number; text: string; fresh?: Drawing } | null>(null);
   // The texts as Plotly last drew them: their outline's size.
   const [sizes, setSizes] = React.useState<ReturnType<typeof textSizes>>({});
 
@@ -71,7 +71,21 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
   };
   const typeText = (k: number) => {
     choose(k);
-    setTyping(true);
+    setWriting({ k, text: drawings[k].text ?? "" });
+  };
+  // Typed: kept (the empty lines at their end left out); a text left without words goes.
+  const keepWords = () => {
+    if (!writing) return;
+    const { k, fresh } = writing;
+    const text = writing.text.trimEnd() || undefined;
+    setWriting(null);
+    if (fresh) {
+      if (!text) return;
+      save([...drawings, { ...fresh, text }]);
+      setChosen(k);
+    } else if (!drawings[k]) return;
+    else if (!text && drawings[k].kind === "text") remove([k]);
+    else if (text !== drawings[k].text) save(drawings.map((d, i) => (i === k ? { ...d, text } : d)));
   };
   const remove = (ks: number[]) => {
     save(drawings.filter((_, i) => !ks.includes(i)));
@@ -84,6 +98,20 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
     setChosen(front ? rest.length : 0);
   };
   const picked = chosen === null ? undefined : drawings[chosen];
+  // The drawing written on, its words as typed so far; and the one the style bar shows.
+  const under = writing && (writing.fresh ?? drawings[writing.k]);
+  const typed = under && { ...under, text: writing.text };
+  const change = (patch: Partial<Drawing>) => {
+    if (writing?.fresh) setWriting({ ...writing, fresh: { ...writing.fresh, ...patch } });
+    else save(drawings.map((d, i) => (i === (writing?.k ?? chosen) ? { ...d, ...patch } : d)));
+  };
+  // Plotly's own words are hidden while they are typed, each time it has drawn them (`sizes`).
+  const k = writing?.k;
+  React.useLayoutEffect(() => {
+    if (!el || k === undefined) return;
+    showWords(el, k, false);
+    return () => showWords(el, k, true);
+  }, [el, k, sizes]);
   useFound(nodeId, (target) => "drawing" in target && choose(target.drawing));
 
   const edit = useDrawingEdit({
@@ -92,7 +120,7 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
     chosen,
     setChosen,
     commit: save,
-    editText: () => setTyping(true),
+    editText: typeText,
     log,
     fontSize,
     sizes,
@@ -110,12 +138,29 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
     /** The drawing under the pointer (the pointer in hand), if any. */
     at: (e: React.MouseEvent) => (tool === "select" ? edit.at(e) : undefined),
     nudge: edit.nudge,
-    overlay: edit.overlay,
+    /** None over a text being typed: its field has its own outline. */
+    overlay: under?.kind === "text" ? null : edit.overlay,
+    /** The words being typed, to lie over the plot (its element's corner). */
+    field: el && typed && (
+      <WordsField
+        key={writing.k}
+        el={el}
+        drawing={typed}
+        fontSize={fontSize}
+        scale={scale}
+        text={writing.text}
+        onText={(text) => setWriting({ ...writing, text })}
+        onWords={change}
+        done={keepWords}
+      />
+    ),
     /** The drawing picked, by its place; a text's size, as drawn. */
     chosen: picked ? chosen : null,
     sizeOf: (k: number) => edit.sizeOf(k, drawings[k]),
     /** Shows drawings as a drag of several has them so far. */
     preview: (changed: Record<number, Drawing>) => el && edit.preview(el, changed),
+    /** Shows copies of drawings as ⌥ drags several; none: takes them away. */
+    previewCopies: (copies: Drawing[]) => el && edit.previewCopies(el, copies),
     choose,
     /** Deletes the drawing picked, if any. */
     erase: () => {
@@ -127,11 +172,11 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
       if (d) save([...drawings, d]);
       setTool("select");
     },
-    /** With the text tool, a text placed at (x, y), picked, its words to be typed; false with another tool. */
+    /** With the text tool, a text placed at (x, y), its words to be typed there; false with another tool. */
     placeText: (x: number, y: number) => {
       if (tool !== "text") return false;
-      save([...drawings, newText(x, y)]);
-      typeText(drawings.length);
+      choose(null);
+      setWriting({ k: drawings.length, text: "", fresh: newText(x, y) });
       return true;
     },
     /** Once Plotly has drawn them: their texts' sizes. */
@@ -144,8 +189,8 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
       editText: typeText,
       remove,
       restack,
-      setStyle: (k: number, textStyle: Drawing["textStyle"]) =>
-        save(drawings.map((d, i) => (i === k ? { ...d, textStyle } : d))),
+      setWords: (k: number, patch: Pick<Drawing, "textStyle" | "align">) =>
+        save(drawings.map((d, i) => (i === k ? { ...d, ...patch } : d))),
       // A shape under the data: a graph's alone (a figure's graphs are drawn on their own).
       ...(behind && {
         setBehind: (k: number, on: boolean) =>
@@ -157,18 +202,21 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
     /** The desk's outline: cut out where the style bar is. */
     deskClip: bar ? around(bar) : undefined,
     /** The picked drawing's style, coming down from the toolbar, under its tools. */
-    style: picked && (
+    style: (typed ?? picked) && (
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-end">
         <DrawingStyle
           ref={measureBar}
           // As a drag has it so far: its size is read as it changes.
-          drawing={edit.draft?.k === chosen ? edit.draft.d : picked}
+          drawing={typed ?? (edit.draft?.k === chosen ? edit.draft.d : picked!)}
           palette={palette}
           fontSize={fontSize}
-          onChange={(patch) => save(drawings.map((d, i) => (i === chosen ? { ...d, ...patch } : d)))}
-          typing={typing}
-          onTyping={() => setTyping(false)}
-          onDelete={() => remove([chosen!])}
+          onChange={change}
+          writing={writing !== null}
+          onWrite={() => writing || typeText(chosen!)}
+          onDelete={() => {
+            setWriting(null);
+            if (!writing?.fresh) remove([chosen!]);
+          }}
         />
       </div>
     ),
