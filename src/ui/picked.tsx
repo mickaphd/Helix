@@ -3,6 +3,15 @@
 // handles. `scale`: what one px of the screen is where they are drawn (1 / the zoom).
 import type * as React from "react";
 
+/** The corners of a box, each by its direction from its center. */
+export const CORNERS = [
+  { x: -1, y: -1 },
+  { x: 1, y: -1 },
+  { x: -1, y: 1 },
+  { x: 1, y: 1 },
+] as const;
+export type Corner = (typeof CORNERS)[number];
+
 /** A dashed box from `x0, y0` to `x1, y1`, its handles' centers on its corners. */
 export const PickedBox = ({
   x0,

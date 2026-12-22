@@ -5,6 +5,7 @@ import * as React from "react";
 import { clamp, GRAPH_LIMITS, type Limits } from "../../../store/types";
 import { DRAG, trackPointer } from "../../../ui/pointer";
 import { setTitleGap } from "./plotly";
+import { rightPress } from "../../../lib/platform";
 import { keepPlace, placeOf, useKeptScroll } from "../../../store/places";
 
 export type Size = { width: number; height: number };
@@ -50,8 +51,7 @@ export function useSheetZoom(
     const view = canvas.current;
     anchor.current = null;
     if (!a || !r || !view) return;
-    view.scrollLeft += r.left + a.fx * r.width - a.x;
-    view.scrollTop += r.top + a.fy * r.height - a.y;
+    view.scrollBy(r.left + a.fx * r.width - a.x, r.top + a.fy * r.height - a.y);
   }, [zoom, canvas, sheet]);
   const [settled, setSettled] = React.useState(1);
   React.useEffect(() => {
@@ -67,26 +67,22 @@ export function useSheetZoom(
 export function useAxisResize(size: Size, zoom: number, commit: (size: Size) => void) {
   const [drag, setDrag] = React.useState<Size | null>(null);
   const onResize = (e: React.PointerEvent, axis: "x" | "y") => {
+    if (e.button !== 0 || rightPress(e)) return;
     e.preventDefault();
-    const start = { x: e.clientX, y: e.clientY, ...size };
-    let next = size;
+    const side = axis === "x" ? "width" : "height";
+    const at = (ev: { clientX: number; clientY: number }) => (axis === "x" ? ev.clientX : -ev.clientY);
+    const start = at(e);
+    let next: Size | null = null;
     trackPointer(
       (ev) => {
-        next = {
-          width:
-            axis === "x"
-              ? clamp(Math.round(start.width + (ev.clientX - start.x) / zoom), GRAPH_LIMITS.width)
-              : start.width,
-          height:
-            axis === "y"
-              ? clamp(Math.round(start.height + (start.y - ev.clientY) / zoom), GRAPH_LIMITS.height)
-              : start.height,
-        };
+        const by = at(ev) - start;
+        if (!next && Math.abs(by) <= DRAG) return;
+        next = { ...size, [side]: clamp(Math.round(size[side] + by / zoom), GRAPH_LIMITS[side]) };
         setDrag(next);
       },
-      () => {
-        commit(next);
+      (cancelled) => {
         setDrag(null);
+        if (next && !cancelled) commit(next);
       },
     );
   };
@@ -114,12 +110,14 @@ export function dragTitleGap(
       // Away from its axis: down from X, left of the left Y axis, right of the right one.
       const away = axis === "x" ? ev.clientY - start : axis === "y" ? start - ev.clientX : ev.clientX - start;
       moved ||= Math.abs(away) > DRAG;
+      if (!moved) return;
       const now = clamp(Math.round(gap + away / zoom), limits);
       if (now !== next) void setTitleGap(el, axis, (next = now));
     },
     (cancelled) => {
-      if (!moved) click();
-      else if (!cancelled && next !== gap) commit(next);
+      if (!moved) cancelled || click();
+      else if (cancelled) void setTitleGap(el, axis, gap);
+      else if (next !== gap) commit(next);
     },
   );
 }

@@ -1,6 +1,6 @@
 [package]
 name = "helix"
-version = "1.1.7"
+version = "1.1.8"
 license = "AGPL-3.0-or-later"
 edition = "2021"
 
@@ -14,10 +14,18 @@ tauri-plugin-window-state = "2"
 tauri-plugin-updater = "2"
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1" # the plugins' settings in tauri.conf.json (generate_context!)
+serde_json = "1" # a recovery copy's file (recovery.rs), the plugins' settings (generate_context!)
+
+# What only the Mac's own part uses (src/macos/).
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6" # the completion of a PDF made by WebKit (pdf.rs)
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry"] } # NSRect: the traffic lights, a PDF's page
+
+# What only the Windows part uses (src/windows/): one Helix at a time, the accent color, the clipboard.
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2"
+windows = { version = "0.62", features = ["UI_ViewManagement", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [profile.release]
 codegen-units = 1

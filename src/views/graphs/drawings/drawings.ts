@@ -4,12 +4,13 @@
 // where a drawing lies, how a drag moves it and how its handles resize it; adding a kind
 // is a case here.
 import { clamp, DRAWING_FONT_SIZE, type Drawing, type GraphOptions } from "../../../store/types";
-import { addToLayout, type GraphFigure } from "..";
+import { hiddenAxis } from "../plot/layouts";
+import { addToLayout, type GraphFigure, type Px } from "../plot/plotly";
 import { withOpacity } from "../../../lib/palettes";
 import { placed } from "../../../lib/format";
-import { hiddenAxis } from "../plot/layouts";
 import { FONT, styledFont } from "../plot/texts";
 import { INK } from "../plot/paint";
+import type { Corner } from "../../../ui/picked";
 
 /** Which of the plot's axes, as drawn, are on a log scale. */
 export type LogAxes = { x: boolean; y: boolean };
@@ -27,6 +28,17 @@ export const drawingIndex = (name: string | undefined) => {
 export function inset(a: number, b: number, log: boolean): number {
   const share = (1 - Math.SQRT1_2) / 2;
   return log ? a ** (1 - share) * b ** share : a + (b - a) * share;
+}
+
+/** The ranges of the plot's axes, as drawn. */
+type Ranges = { x?: number[]; y?: number[] };
+
+/** Where a text is anchored on `axis`: at its value `v`, or, beyond the axis's `range` (where
+ *  Plotly would leave it out), at its place across the plot area ("x domain": 0 to 1), shown. */
+function anchor(axis: "x" | "y", v: number, range?: number[]) {
+  const across = range && (v - range[0]) / (range[1] - range[0]);
+  if (across === undefined || (across >= 0 && across <= 1)) return { [`${axis}ref`]: axis, [axis]: v };
+  return { [`${axis}ref`]: `${axis} domain`, [axis]: across };
 }
 
 /** Where Plotly sets a shape's words: centered, or at its left or right; a line's at the end
@@ -48,6 +60,7 @@ export function drawingParts(
   log: LogAxes,
   fontSize: number,
   first = 0,
+  ranges: Ranges = {},
 ): { shapes: unknown[]; annotations: unknown[] } {
   const ax = (v: number) => (log.x ? Math.log10(v) : v);
   const ay = (v: number) => (log.y ? Math.log10(v) : v);
@@ -128,10 +141,8 @@ export function drawingParts(
       case "text":
         annotations.push({
           name,
-          xref: "x",
-          yref: "y",
-          x: ax(d.x0),
-          y: ay(d.y0),
+          ...anchor("x", ax(d.x0), ranges.x),
+          ...anchor("y", ay(d.y0), ranges.y),
           showarrow: false,
           text: words(d),
           font: font(d),
@@ -153,16 +164,34 @@ export function addDrawings(fig: GraphFigure, options: GraphOptions, log: LogAxe
   addToLayout(fig, { shapes: hidden(shapes), annotations: hidden(annotations) });
 }
 
+/** A plot's layout as drawn: its drawings' parts, and its axes' ranges. */
+type Drawn = {
+  shapes?: { name?: string }[];
+  annotations?: { name?: string }[];
+  xaxis?: { range?: number[] };
+  yaxis?: { range?: number[] };
+};
+export const rangesOf = (layout: Drawn): Ranges => ({ x: layout.xaxis?.range, y: layout.yaxis?.range });
+
 /** What shows the drawings of a plot drawn with them hidden (`layout`, as given), its axes
- *  kept at the ranges Plotly gave them (`ranges`, as drawn): none without drawings. */
+ *  kept at the ranges Plotly gave them (`ranges`, as drawn), a text beyond them (which Plotly
+ *  would leave out) anchored across the plot area: none without drawings. */
 export function drawingsShown(
-  layout: { shapes?: { name?: string }[]; annotations?: { name?: string }[] },
-  ranges: { x?: number[]; y?: number[] },
+  layout: {
+    shapes?: { name?: string }[];
+    annotations?: { name?: string; x?: number; y?: number; showarrow?: boolean }[];
+  },
+  ranges: Ranges,
 ): Record<string, unknown> {
   const update: Record<string, unknown> = {};
   for (const list of ["shapes", "annotations"] as const)
-    layout[list]?.forEach((p, i) => {
-      if (drawingIndex(p.name) !== undefined) update[`${list}[${i}].visible`] = true;
+    layout[list]?.forEach((p: { name?: string; x?: number; y?: number; showarrow?: boolean }, i) => {
+      if (drawingIndex(p.name) === undefined) return;
+      update[`${list}[${i}].visible`] = true;
+      if (list === "annotations" && p.showarrow === false)
+        for (const axis of ["x", "y"] as const)
+          for (const [key, v] of Object.entries(anchor(axis, p[axis] ?? 0, ranges[axis])))
+            update[`annotations[${i}].${key}`] = v;
     });
   if (!Object.keys(update).length) return update;
   for (const axis of ["x", "y"] as const)
@@ -171,17 +200,17 @@ export function drawingsShown(
   return update;
 }
 
-/** Where a drag puts drawing `k`, now `d`, on a plot already drawn (its `layout`): only its
- *  shape's and its annotation's places, and a text's size, which Plotly redraws alone, the rest of the plot
- *  untouched (a drag's live preview, as `relayout` takes it). */
+/** Where a drag puts drawing `k`, now `d`, on a plot already drawn (its `layout`): its
+ *  shape's and its annotation's places, and a text's size (a resize's live preview, as
+ *  `relayout` takes it; a move redraws nothing: `lifted`). */
 export function previewUpdate(
-  layout: { shapes?: { name?: string }[]; annotations?: { name?: string }[] },
+  layout: Drawn,
   k: number,
   d: Drawing,
   log: LogAxes,
   fontSize: number,
 ): Record<string, unknown> {
-  const { shapes, annotations } = drawingParts([d], log, fontSize, k);
+  const { shapes, annotations } = drawingParts([d], log, fontSize, k, rangesOf(layout));
   const name = drawingName(k);
   const update: Record<string, unknown> = {};
   // What is drawn of it: each shape, then each annotation, in the order `drawingParts` gives.
@@ -195,7 +224,7 @@ export function previewUpdate(
     return drawn;
   };
   const [line] = places("shapes", shapes, ["x0", "y0", "x1", "y1"]);
-  places("annotations", annotations, ["x", "y", "ax", "ay"]);
+  places("annotations", annotations, ["x", "y", "xref", "yref", "ax", "ay"]);
   // A line turned round by its end: its words stay at the side they are set to.
   if (d.align && d.text && line !== undefined && (d.kind === "line" || d.kind === "arrow"))
     for (const [key, at] of Object.entries(labelPlace(d))) update[`shapes[${line}].label.${key}`] = at;
@@ -204,23 +233,6 @@ export function previewUpdate(
     if (i >= 0) update[`annotations[${i}].font.size`] = d.fontSize ?? fontSize;
   }
   return update;
-}
-
-/** What draws `copies` over a plot already drawn (its `layout`) while ⌥ drags them, the first
- *  as drawing `first`; none: takes away those drawn from there on. */
-export function copiesUpdate(
-  layout: { shapes?: { name?: string }[]; annotations?: { name?: string }[] },
-  copies: Drawing[],
-  first: number,
-  log: LogAxes,
-  fontSize: number,
-) {
-  const added = drawingParts(copies, log, fontSize, first);
-  const kept = (list: { name?: string }[] = []) => list.filter((p) => (drawingIndex(p.name) ?? -1) < first);
-  return {
-    shapes: [...kept(layout.shapes), ...added.shapes],
-    annotations: [...kept(layout.annotations), ...added.annotations],
-  };
 }
 
 /** A plot of drawings alone, over a figure's page: its axes hidden, in px of the page
@@ -247,9 +259,8 @@ export function drawingsLayout(
 
 // ── Picking, moving and resizing by hand ─────────────────────────────────
 
-/** A place on the plot area, in its px; and the conversions from values of the axes to px
- *  and back, which the view gives (Plotly knows them once it has drawn). */
-export type Px = { x: number; y: number };
+/** The conversions from values of the axes to px of the plot area and back, which the view
+ *  gives (Plotly knows them once it has drawn). */
 type ToPx = (x: number, y: number) => Px;
 type FromPx = (p: Px) => { x: number; y: number };
 
@@ -330,20 +341,11 @@ export const resized = (d: Drawing, [hx, hy]: Handle, to: { x: number; y: number
   [hy]: placed(to.y),
 });
 
-/** A corner of a text's box: left or right (-1, 1), top or bottom. */
-type Corner = readonly [-1 | 1, -1 | 1];
-export const CORNERS: Corner[] = [
-  [-1, -1],
-  [1, -1],
-  [-1, 1],
-  [1, 1],
-];
-
 /** A text (written at `fontSize`, `width` by `height` px) whose `corner` was dragged by `by`
  *  px: bigger or smaller by whole px, never stretched, the opposite corner staying put. */
 export function textResized(
   d: Drawing,
-  [sx, sy]: Corner,
+  { x: sx, y: sy }: Corner,
   by: Px,
   { width, height, fontSize }: { width: number; height: number; fontSize: number },
   toPx: ToPx,

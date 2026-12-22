@@ -20,7 +20,7 @@ import {
   R_PTUKEY,
   type ColumnTestSpec,
   type Group,
-} from "./base";
+} from "../shared";
 
 const DEFAULTS: AnovaParams = { posthoc: "none" };
 

@@ -527,7 +527,7 @@ export type TextAlign = (typeof TEXT_ALIGNS)[number];
 
 /** What can be drawn on a graph by hand: Plotly's own shapes (line, rectangle, ellipse) and
  *  its annotations (an arrow, a text). Adding one: an entry here, its case in
- *  `views/graphs/drawings.ts`, its tool in drawing-bar.tsx. */
+ *  `views/graphs/drawings/drawings.ts`, its tool in drawing-bar.tsx. */
 export const DRAWING_KINDS = ["line", "arrow", "rect", "ellipse", "text"] as const;
 type DrawingKind = (typeof DRAWING_KINDS)[number];
 
@@ -562,8 +562,6 @@ export interface Drawing {
   behind?: boolean;
 }
 
-/** How many drawings a graph holds at most. */
-export const MAX_DRAWINGS = 200;
 /** A drawing's text size, px: up to a figure's panel letters and titles. */
 export const DRAWING_FONT_SIZE: Limits = { min: 8, max: 72 };
 

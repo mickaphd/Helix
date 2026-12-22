@@ -10,7 +10,8 @@ import {
   type NonlinearModel,
 } from "../../src/stats/types";
 import { type TableData, hasXColumn, type TableType, type Transform } from "../../src/store/types";
-import { GRAPHS, newGraphOptions, plotColumns, type GraphFigure } from "../../src/views/graphs";
+import { GRAPHS, newGraphOptions, plotColumns } from "../../src/views/graphs";
+import type { GraphFigure } from "../../src/views/graphs/plot/plotly";
 import { errorOf } from "../../src/views/graphs/plot/traces";
 import { paintOf } from "../../src/views/graphs/plot/paint";
 import { pairUp, readTable, splitXY, valuesAt, xyPoints } from "../../src/lib/dataset";
@@ -19,14 +20,14 @@ import { computeGroupedDEG } from "../../src/lib/deg";
 import { tCrit95 } from "../../src/lib/student-t";
 import { atRisk, kaplanMeier } from "../../src/lib/kaplan-meier";
 import { binCounts, binEdges } from "../../src/lib/histogram";
-import { rVec } from "../../src/stats/column/base";
+import { rVec } from "../../src/stats/shared";
 import { qnorm } from "../../src/lib/normal";
 import { qqPoints } from "../../src/views/graphs/types/qq-plot";
 import { residualsOf } from "../../src/views/graphs/types/residuals";
 import { transformTable } from "../../src/lib/transform";
 import { parseCell } from "../../src/lib/numeric";
 import { addFittedCurves, evaluate as doseCurveAt, logisticAt } from "../../src/views/graphs/overlays/fitted-curve";
-import { positiveXOnly, R_ROUT_CURVE, rFit } from "../../src/stats/xy/nonlinear-regression";
+import { fittedXs, R_ROUT_CURVE, rFit } from "../../src/stats/xy/nonlinear-regression";
 import { weightsOf, type Weights } from "../../src/stats/xy/summaries";
 import { evalNamedVector } from "../../src/stats/webr";
 import {
@@ -249,7 +250,7 @@ async function curves(out: string[]) {
     const pairs = xyPoints(dose!, ys[0]);
     const ss = pairs.x.reduce(
       (sum, x, i) =>
-        positiveXOnly(model) && x <= 0 ? sum : sum + (pairs.y[i] - doseCurveAt(model, r.coefficients!, x)) ** 2,
+        !fittedXs(model, [x]).length ? sum : sum + (pairs.y[i] - doseCurveAt(model, r.coefficients!, x)) ** 2,
       0,
     );
     const rss = r.fit?.rows.find((row) => row.label === "Sum of squares")?.values?.[0];
@@ -343,7 +344,7 @@ async function drawn(out: string[]) {
   // A graph's 95% CI error bar is R's t.test interval of the mean, half its width.
   for (const c of readTable(column).numeric) {
     const r = await evalNamedVector(`ci<-t.test(${rVec(c.values)})$conf.int;c(h=(ci[2]-ci[1])/2)`);
-    if (r.h == null || Math.abs(errorOf(c.values, "ci") - r.h) > 1e-9)
+    if (r.h == null || Math.abs(errorOf(c.values, "ci")! - r.h) > 1e-9)
       out.push(`95% CI error bar of ${c.name}: graph ${errorOf(c.values, "ci")}, R ${r.h}`);
   }
   // A box shows R's quartiles (type 6, as Descriptive statistics) and whiskers to the

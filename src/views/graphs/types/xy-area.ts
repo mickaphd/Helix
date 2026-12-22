@@ -1,9 +1,10 @@
 // "XY area": each Y data set drawn as a line with the area beneath it filled,
 // against the shared X (replicates as each X's center, `xyDrawn`).
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import { splitXY, type Column } from "../../../lib/dataset";
 import { emptyXY, withRightAxis, XY_AXES, xyLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { xyDrawn } from "../plot/traces";
 import { seriesColors, type Paint } from "../plot/paint";
 

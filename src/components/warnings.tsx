@@ -9,6 +9,8 @@ import { useOutline, useProjectStore } from "../store/use-project-store";
 import { separatedNumbers, convertSeparators } from "../views/tables/table-data";
 import { imageName, locate, useImages } from "../views/figures/images";
 import { withImage } from "../views/figures/figure";
+import { SHOW_FILE } from "../lib/platform";
+import { plural } from "../lib/format";
 
 // What fixes the warning above it.
 const FIX = "→ ";
@@ -31,7 +33,7 @@ export function Warnings() {
       .slice(0, MAX_ISSUES)
       .map(({ message, setAside }) => [
         { text: message, enabled: false },
-        ...(setAside ? [{ text: `${FIX}Show in Finder`, action: showSetAside }] : []),
+        ...(setAside ? [{ text: `${FIX}${SHOW_FILE}`, action: showSetAside }] : []),
       ]),
     ...(issues.length > MAX_ISSUES ? [[{ text: `…and ${issues.length - MAX_ISSUES} more`, enabled: false }]] : []),
     // A table's numbers written with separators (1,5 or 1,234.5) are text to Helix (a computed table's aren't typed).
@@ -43,7 +45,7 @@ export function Warnings() {
       return [
         [
           {
-            text: `“${n.name}”: ${count} number${count > 1 ? "s" : ""} written with separators (1,5 or 1,234.5)`,
+            text: `“${n.name}”: ${plural(count, "number")} written with separators (1,5 or 1,234.5)`,
             action: () => setActiveNode(n.id),
           },
           { text: `${FIX}${fix}`, action: () => updateTable(n.id, convertSeparators(n.data!), fix) },

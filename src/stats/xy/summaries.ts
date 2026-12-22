@@ -4,7 +4,7 @@
 // plus the scatter around them), then adds that scatter, Σ (N − 1) × SD², to its sum of
 // squares, and Σ N − (the number of means) to its degrees of freedom: `e` in R.
 import type { Column, GroupDescriptives } from "../types";
-import { asGroup, describe, rVec } from "../column/base";
+import { asGroup, describe, rVec } from "../shared";
 import { pooledGroups } from "../column/summaries";
 import type { DataSet } from "../../lib/dataset";
 

@@ -3,23 +3,25 @@
 // line or its constant scatter doesn't fit. Or (`residualsAs` "qq") the residuals' QQ plot:
 // whether they are normal, as the regression assumes.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import { splitXY, xyPoints, type Column } from "../../../lib/dataset";
+import { pointKeyOf } from "../../../lib/columns";
 import { fitLinear } from "../overlays/regression-overlay";
-import { INK, seriesMarker, type Paint } from "../plot/paint";
+import { INK, seriesPoints, type Paint } from "../plot/paint";
 import { xyLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { qqTraces } from "./qq-plot";
 
-/** Each Y data set's points (its replicates each) and their residuals on its line. */
-export function residualsOf(columns: Column[]): { name: string; x: number[]; residuals: number[] }[] {
+/** Each Y data set's points (its replicates each, by their keys) and their residuals on its line. */
+export function residualsOf(columns: Column[]): { name: string; x: number[]; residuals: number[]; keys: string[] }[] {
   const { x, ys } = splitXY(columns);
   if (!x) return [];
   return ys.flatMap((set) => {
     const pairs = xyPoints(x, set);
     const fit = fitLinear(pairs.x, pairs.y, false);
-    return fit
-      ? [{ name: set.name, x: pairs.x, residuals: pairs.y.map((y, i) => y - (fit.intercept + fit.slope * pairs.x[i])) }]
-      : [];
+    if (!fit) return [];
+    const residuals = pairs.y.map((y, i) => y - (fit.intercept + fit.slope * pairs.x[i]));
+    return [{ name: set.name, x: pairs.x, residuals, keys: pairs.rows.map((r, i) => pointKeyOf(pairs.columns[i], r)) }];
   });
 }
 
@@ -29,7 +31,7 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
   if (options.residualsAs === "qq")
     return {
       data: qqTraces(
-        sets.map((s) => ({ name: s.name, values: s.residuals })),
+        sets.map((s) => ({ name: s.name, values: s.residuals, keys: s.keys })),
         paint,
       ),
       layout: xyLayout({ ...options, xScale: "linear" }, "Normal quantile (z)", sets.length, { yName: "Residual" }),
@@ -41,7 +43,7 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
     name: s.name,
     x: s.x,
     y: s.residuals,
-    marker: seriesMarker(paint, s.name, i),
+    ...seriesPoints(paint, s.name, i, s.keys),
     hoverinfo: "x+y",
   }));
   const layout = xyLayout(options, xName, sets.length, { yName: "Residual" });

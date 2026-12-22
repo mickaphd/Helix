@@ -43,22 +43,32 @@ export async function checkNormality(data: TableData, sets?: string[]): Promise<
   return verdict(gaussian, `Shapiro-Wilk test\n${summary}`);
 }
 
-/** A two-way ANOVA's normality, on its residuals (each value less its cell's mean), as its
- *  Checks will test them: whether they are consistent with a normal distribution, or null if
- *  they can't be tested. `sets`: its groups (all by default). */
-export async function checkResiduals(data: TableData, sets?: string[]): Promise<boolean | null> {
+/** The normality of a two-way ANOVA's residuals (each value less its cell's mean), or of a
+ *  matched test's (`matched`: two groups' differences; of more, what is left once each
+ *  subject's level is out), as its Checks will test them: whether they are consistent with a
+ *  normal distribution, or null if they can't be tested. `sets`: its groups (all by default). */
+export async function checkResiduals(
+  data: TableData,
+  sets: string[] | undefined,
+  matched: boolean,
+): Promise<boolean | null> {
   const table = readTable(data);
   let p: number | null;
   try {
-    p = await residualsNormality(sets ? setColumns(table, sets) : table.numeric);
+    p = await residualsNormality(sets ? setColumns(table, sets) : table.numeric, matched);
   } catch (err) {
     // R failing, or not starting.
     return notRun(reason(err));
   }
   if (p == null) {
-    return notRun("The residuals need 3 values or more that vary.");
+    return notRun(`The ${matched ? "matched rows" : "residuals"} need 3 values or more that vary.`);
   }
   const gaussian = !isSignificant(p);
+  if (matched)
+    return verdict(
+      gaussian,
+      `Shapiro-Wilk test on what the matched rows leave once each subject's own level is taken out: ${pText(p)}.`,
+    );
   return verdict(
     gaussian,
     `Shapiro-Wilk test on the residuals (each value less its cell's mean): ${pText(p)}.\n` +

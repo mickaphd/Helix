@@ -15,7 +15,7 @@ import { pointStyleItems } from "../graphs/panel/style-menus";
 import type { TableMove } from "../../store/references";
 import type { EditCommand } from "../../app-menu";
 import { parseCell } from "../../lib/numeric";
-import { excludedKey, seriesKeyOf } from "../../lib/columns";
+import { excludedKey, heldFor, seriesKeyOf } from "../../lib/columns";
 import { isGrouped, leadOf } from "../../lib/dataset";
 import { alert, clipboardText, popupMenu } from "../../native";
 import { useFound, useSearch } from "../../store/use-search";
@@ -26,6 +26,7 @@ import { gridMenu, pointKeysIn, type MenuZone } from "./grid-menu";
 import {
   columnsBeyond,
   dataEdge,
+  excludedIn,
   fillRange,
   freshColumnNames,
   parseTSV,
@@ -41,11 +42,15 @@ import {
   writeBlock,
   type Range,
 } from "./table-data";
+import { rightPress, withCommand } from "../../lib/platform";
+import { composing } from "../../lib/typing";
 
 const ROW_H = 24;
 const HEAD_H = 26;
 const GUTTER_W = 48;
 const OVERSCAN = 8;
+// The view is followed by steps: scrolling within one draws nothing.
+const STEP = ROW_H * 4;
 // Empty rows and columns shown beyond the stored ones: the table feels endless.
 const EXTRA_ROWS = 1000;
 const EXTRA_COLS = 20;
@@ -56,7 +61,7 @@ const FIT_WIDTH = { min: 64, max: 360 };
 const SAMPLE_ROWS = 300;
 const DRAG_MIN_W = 32;
 const ctx = document.createElement("canvas").getContext("2d")!;
-ctx.font = "13px -apple-system, BlinkMacSystemFont, sans-serif";
+ctx.font = "13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif";
 const textWidths = new Map<string, number>();
 
 function textWidth(text: string): number {
@@ -77,11 +82,12 @@ function fitWidth(rows: TableData["rows"], c: number, header: string): number {
 
 function columnWidths(data: TableData, headers: string[]): number[] {
   const sample = data.rows.slice(0, SAMPLE_ROWS);
-  return headers.map((header, c) => data.widths?.[data.columns[c]] ?? fitWidth(sample, c, header));
+  return headers.map((header, c) => heldFor(data.widths, data.columns[c]) ?? fitWidth(sample, c, header));
 }
 
 // ── Selection ──────────────────────────────────────────────────────────
 
+/** A whole row or column goes to Infinity: to the last one shown, however many there are. */
 type Point = { r: number; c: number };
 type Selection = { anchor: Point; focus: Point };
 
@@ -91,6 +97,8 @@ const toRange = ({ anchor, focus }: Selection): Range => ({
   c0: Math.min(anchor.c, focus.c),
   c1: Math.max(anchor.c, focus.c),
 });
+
+const ALL: Selection = { anchor: { r: 0, c: 0 }, focus: { r: Infinity, c: Infinity } };
 
 const inRange = (g: Range, r: number, c: number) => r >= g.r0 && r <= g.r1 && c >= g.c0 && c <= g.c1;
 
@@ -128,6 +136,11 @@ interface GridProps {
   locked?: boolean;
 }
 
+// What was last copied or cut here, and the values excluded in it: pasted, they stay so.
+let copied: { text: string; excluded: string[] } | null = null;
+const keepCopied = (what: typeof copied) => (copied = what);
+const excludedOf = (text: string) => (text.replace(/\r\n?/g, "\n") === copied?.text ? copied.excluded : []);
+
 const LAYOUT_EDITS = new Set(["Column Width", "Keep Visible"]);
 
 export function Grid({ id, data, type, update: edit, showGroups, locked }: GridProps) {
@@ -152,15 +165,19 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
   );
   const nRows = Math.min(data.rows.length + EXTRA_ROWS, rowLimit(data, type));
   const nCols = headers.length;
+  const lastRow = nRows - 1;
+  const lastCol = nCols - 1;
   // A column being resized shows its new width live; the table stores it on release.
   const [resizing, setResizing] = React.useState<{ c: number; width: number } | null>(null);
   const baseWidths = React.useMemo(() => columnWidths(data, headers), [data, headers]);
   const widths = resizing ? baseWidths.map((w, c) => (c === resizing.c ? resizing.width : w)) : baseWidths;
+  // The columns' left edges: the same array while no width changes, so an edit moves no row.
+  const widthsText = widths.join();
   const xs = React.useMemo(() => {
     const out = [0];
-    for (const w of widths) out.push(out[out.length - 1] + w);
+    for (const w of widthsText.split(",")) out.push(out[out.length - 1] + Number(w));
     return out;
-  }, [widths]);
+  }, [widthsText]);
   const totalW = xs[nCols];
   const excluded = React.useMemo(() => new Set(data.excluded), [data.excluded]);
 
@@ -180,23 +197,24 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     editingRef.current = next;
     setEditingState(next);
   };
-  const range = toRange(sel);
-  const active = sel.anchor; // the cell typing goes to, as in Excel
-
-  // Keep the selection inside the table when it shrinks (undo, delete, resize).
+  // The selection stays inside the table when it shrinks (undo, delete, resize).
   const clampPoint = (p: Point): Point => ({
     r: Math.max(0, Math.min(nRows - 1, p.r)),
     c: Math.max(0, Math.min(nCols - 1, p.c)),
   });
-  if (range.r1 >= nRows || range.c1 >= nCols) {
-    setSel({ anchor: clampPoint(sel.anchor), focus: clampPoint(sel.focus) });
-  }
+  const active = clampPoint(sel.anchor); // the cell typing goes to, as in Excel
+  const focus = clampPoint(sel.focus);
+  const range = toRange({ anchor: active, focus });
 
   // ── Scrolling and virtualization ─────────────────────────────────────
 
   const syncView = () => {
-    const el = scrollerRef.current!;
-    setView({ top: el.scrollTop, left: el.scrollLeft, width: el.clientWidth, height: el.clientHeight });
+    const { scrollTop, scrollLeft, clientWidth: width, clientHeight: height } = scrollerRef.current!;
+    const top = Math.floor(scrollTop / STEP) * STEP;
+    const left = Math.floor(scrollLeft / STEP) * STEP;
+    setView((v) =>
+      v.top === top && v.left === left && v.width === width && v.height === height ? v : { top, left, width, height },
+    );
   };
 
   React.useLayoutEffect(() => {
@@ -210,9 +228,9 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
   const bodyH = view.height - headH;
   const frozenW = frozen ? widths[0] : 0;
   const r0 = Math.max(0, Math.floor(view.top / ROW_H) - OVERSCAN);
-  const r1 = Math.min(nRows - 1, Math.ceil((view.top + bodyH) / ROW_H) + OVERSCAN);
+  const r1 = Math.min(nRows - 1, Math.ceil((view.top + STEP + bodyH) / ROW_H) + OVERSCAN);
   const c0 = Math.max(0, columnAt(xs, view.left) - 1);
-  const c1 = Math.min(nCols - 1, columnAt(xs, view.left + bodyW) + 1);
+  const c1 = Math.min(nCols - 1, columnAt(xs, view.left + STEP + bodyW) + 1);
   const visibleCols = Array.from({ length: c1 - c0 + 1 }, (_, i) => c0 + i);
 
   /** Scrolls just enough to show cell (r, c) outside the sticky parts. */
@@ -235,16 +253,15 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
 
   // ── Editing ──────────────────────────────────────────────────────────
 
-  const write = (r: number, c: number, block: (string | null)[][], label: string) =>
-    update(writeBlock(data, r, c, block, type), label);
+  const write = (r: number, c: number, block: (string | null)[][], label: string, out?: string[]) =>
+    update(writeBlock(data, r, c, block, type, out), label);
   const clear = (g: Range, label = "Clear") => update(fillRange(data, g, null), label);
 
-  /** The range, cut at the stored data when it runs to the end of the shown rows or
-   *  columns (a whole column or row selected), so fills don't write into empty space. */
+  /** The range, cut at the stored data where it takes whole columns or rows, so fills don't write into empty space. */
   const fillable = (g: Range): Range => ({
     ...g,
-    r1: g.r1 === nRows - 1 ? Math.max(g.r0, data.rows.length - 1) : g.r1,
-    c1: g.c1 === nCols - 1 ? Math.max(g.c0, data.columns.length - 1) : g.c1,
+    r1: g.r1 === lastRow ? Math.max(g.r0, data.rows.length - 1) : g.r1,
+    c1: g.c1 === lastCol ? Math.max(g.c0, data.columns.length - 1) : g.c1,
   });
 
   /** ⌘D: copies the selection's top row down through it — or, with one row selected,
@@ -262,10 +279,10 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     );
   };
 
-  const startEdit = (r: number, c: number, value = data.rows[r]?.[c] ?? "", typed = false) => {
+  const startEdit = ({ r, c }: Point) => {
     if (locked) return;
     reveal({ r, c });
-    setEditing({ kind: "cell", r, c, value, typed });
+    setEditing({ kind: "cell", r, c, value: data.rows[r]?.[c] ?? "", typed: false });
     focusGrid();
   };
   /** Renames column `c`: a grouped table's group, or (`sub`) its sub-column in every group. */
@@ -278,7 +295,42 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     else setEditing({ kind: "column", c, value: name });
   };
 
-  /** Ends editing, saving unless `cancel`, then moves the selection by (dr, dc). */
+  /** Names a column, a group or a sub-column `value`; a name that can't be is said (false). */
+  const rename = (ed: Exclude<Editing, { kind: "cell" }>, value: string): boolean => {
+    const [what, old, done] =
+      ed.kind === "sub"
+        ? ["Sub-column", headers[ed.c], renameSubColumn(data, (ed.c - lead) % data.replicates!, value)]
+        : ed.kind === "group"
+          ? ["Group", ed.key, { data: renameGroup(data, ed.key, value), renamed: { [ed.key]: value } }]
+          : [
+              "Column",
+              data.columns[ed.c],
+              { data: renameColumn(data, ed.c, value), renamed: { [data.columns[ed.c]]: value } },
+            ];
+    if (done.data !== data) update(done.data, `Rename ${what}`, { renamed: done.renamed });
+    else if (value !== old) {
+      void alert(
+        `Couldn't Rename the ${what}`,
+        ed.kind !== "column" && value.includes(":")
+          ? "Its name can't hold “:”, which parts a group from its sub-columns."
+          : `Another one is named “${value}”.`,
+      );
+      return false;
+    }
+    return true;
+  };
+
+  /** Renames the name after (`by` 1) or before `ed`: a group after a group, a sub-column in its group. */
+  const renameNext = (ed: Exclude<Editing, { kind: "cell" }>, by: number) => {
+    const first = ed.kind === "group" ? data.columns.findIndex((name) => seriesKeyOf(name) === ed.key) : ed.c;
+    const c = first + (ed.kind === "group" && by > 0 ? replicates : by);
+    const place = (c: number) => Math.floor((c - lead) / replicates);
+    if (c < 0 || (ed.kind === "sub" && place(c) !== place(ed.c))) return;
+    reveal({ r: Math.ceil(scrollerRef.current!.scrollTop / ROW_H), c });
+    startRename(c, ed.kind === "sub");
+  };
+
+  /** Ends editing, saving unless `cancel`, then moves the selection by (dr, dc), or on to the next name. */
   const finishEdit = (cancel: boolean, dr = 0, dc = 0) => {
     const ed = editingRef.current;
     if (!ed) return;
@@ -286,23 +338,17 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     const value = ed.value.trim();
     if (!cancel && ed.kind === "cell") {
       if (value !== (data.rows[ed.r]?.[ed.c] ?? "")) write(ed.r, ed.c, [[value || null]], "Typing");
-      move(dr, dc, false, { r: ed.r, c: ed.c });
+      // Ended by a click elsewhere, nothing scrolls under the pointer.
+      if (dr || dc) move(dr, dc, false, { r: ed.r, c: ed.c });
     }
-    if (!cancel && ed.kind === "column") {
-      update(renameColumn(data, ed.c, value), "Rename Column", { renamed: { [data.columns[ed.c]]: value } });
-    }
-    if (!cancel && ed.kind === "group")
-      update(renameGroup(data, ed.key, value), "Rename Group", { renamed: { [ed.key]: value } });
-    if (!cancel && ed.kind === "sub") {
-      const done = renameSubColumn(data, (ed.c - lead) % data.replicates!, value);
-      update(done.data, "Rename Sub-column", { renamed: done.renamed });
-    }
+    const named = cancel || ed.kind === "cell" || !value || rename(ed, value);
     setEditing(null);
     focusGrid();
+    if (dc && named && ed.kind !== "cell") renameNext(ed, dc);
   };
 
   /** Moves the active cell (or, extending, the selection's far corner) by (dr, dc). */
-  const move = (dr: number, dc: number, extend: boolean, from = extend ? sel.focus : active) => {
+  const move = (dr: number, dc: number, extend: boolean, from = extend ? focus : active) => {
     const p = clampPoint({ r: from.r + dr, c: from.c + dc });
     setSel(extend ? { anchor: sel.anchor, focus: p } : { anchor: p, focus: p });
     reveal(p);
@@ -310,7 +356,20 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
 
   // ── Keyboard, clipboard, edit menu ───────────────────────────────────
 
+  // Where the last Tab went, and the column its run of Tabs began in.
+  const tabs = React.useRef({ r: -1, c: -1, from: 0 });
+  /** Return and Tab, as in Excel: a Return after Tabs goes under the cell they began in. */
+  const stepOf = (e: React.KeyboardEvent): [number, number] | undefined => {
+    const by = e.shiftKey ? -1 : 1;
+    const from = tabs.current.r === active.r && tabs.current.c === active.c ? tabs.current.from : active.c;
+    if (e.key === "Enter") return [by, by > 0 ? from - active.c : 0];
+    if (e.key !== "Tab") return undefined;
+    tabs.current = { ...clampPoint({ r: active.r, c: active.c + by }), from };
+    return [0, by];
+  };
+
   const onCellKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (composing(e)) return;
     const arrows: Record<string, [number, number]> = {
       ArrowUp: [-1, 0],
       ArrowDown: [1, 0],
@@ -318,37 +377,38 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
       ArrowRight: [0, 1],
     };
     if (editing) {
-      if (e.key === "Enter") finishEdit(false, e.shiftKey ? -1 : 1);
-      else if (e.key === "Tab") finishEdit(false, 0, e.shiftKey ? -1 : 1);
+      const step = stepOf(e);
+      if (step) finishEdit(false, ...step);
       else if (e.key === "Escape") finishEdit(true);
       else if (editing.kind === "cell" && editing.typed && arrows[e.key]) finishEdit(false, ...arrows[e.key]);
       else return;
       e.preventDefault();
       return;
     }
-    const extend = e.shiftKey && e.key.startsWith("Arrow");
-    if (arrows[e.key] && e.metaKey) {
+    const extend = e.shiftKey && e.key !== "Enter" && e.key !== "Tab";
+    if (arrows[e.key] && withCommand(e)) {
       // ⌘+arrow jumps along the data as in Excel; ⌘⇧+arrow selects up to there.
-      const from = extend ? sel.focus : active;
+      const from = extend ? focus : active;
       const to = dataEdge(data, from.r, from.c, ...arrows[e.key]);
       move(to.r - from.r, to.c - from.c, extend, from);
       e.preventDefault();
       return;
     }
     const page = Math.max(1, Math.floor(view.height / ROW_H) - 1);
-    const steps: Record<string, [number, number]> = {
-      ...arrows,
-      PageUp: [-page, 0],
-      PageDown: [page, 0],
-      Enter: [e.shiftKey ? -1 : 1, 0],
-      Tab: [0, e.shiftKey ? -1 : 1],
-    };
-    if (steps[e.key]) move(...steps[e.key], extend);
-    else if (e.key === "Backspace" || e.key === "Delete") clear(range);
-    else if (e.key === "F2") startEdit(active.r, active.c);
+    const steps: Record<string, [number, number]> = { ...arrows, PageUp: [-page, 0], PageDown: [page, 0] };
+    const step = steps[e.key] ?? stepOf(e);
+    if (step) move(...step, extend);
+    else if (e.key === "Home" || e.key === "End") {
+      // The row's first or last cell; with ⌘, the table's.
+      const from = extend ? focus : active;
+      const [r, c] = e.key === "Home" ? [0, 0] : [data.rows.length - 1, data.columns.length - 1];
+      move(withCommand(e) ? r - from.r : 0, c - from.c, extend);
+    } else if (e.key === "Backspace" || e.key === "Delete") clear(range);
+    else if (e.key === "F2") startEdit(active);
     else if (e.key === "Escape") setSel({ anchor: active, focus: active });
-    else if (e.key === " " && e.shiftKey) setSel({ anchor: { r: range.r0, c: 0 }, focus: { r: range.r1, c: lastCol } });
-    else if (e.key === " " && e.ctrlKey) setSel({ anchor: { r: 0, c: range.c0 }, focus: { r: lastRow, c: range.c1 } });
+    else if (e.key === " " && e.shiftKey)
+      setSel({ anchor: { r: range.r0, c: 0 }, focus: { r: range.r1, c: Infinity } });
+    else if (e.key === " " && e.ctrlKey) setSel({ anchor: { r: 0, c: range.c0 }, focus: { r: Infinity, c: range.c1 } });
     else return; // other keys type into the input, which starts editing
     e.preventDefault();
   };
@@ -356,14 +416,17 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
   const onCopy = (e: React.ClipboardEvent, cut = false) => {
     if (editing) return;
     e.preventDefault();
-    e.clipboardData.setData("text/plain", toTSV(data, range));
+    const text = toTSV(data, range);
+    keepCopied({ text, excluded: excludedIn(data, range) });
+    e.clipboardData.setData("text/plain", text);
     if (cut) clear(range, "Cut");
   };
 
   const onPaste = (e: React.ClipboardEvent) => {
     if (editing || locked) return;
     e.preventDefault();
-    const block = parseTSV(e.clipboardData.getData("text/plain"));
+    const text = e.clipboardData.getData("text/plain");
+    const block = parseTSV(text);
     const single = block.length === 1 && block[0].length === 1;
     // One value pasted over a selection fills it, as in Excel.
     if (single && (range.r0 !== range.r1 || range.c0 !== range.c1)) {
@@ -374,20 +437,22 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
         Array.from({ length: g.r1 - g.r0 + 1 }, () => Array(g.c1 - g.c0 + 1).fill(block[0][0])),
         "Paste",
       );
-    } else pasteBlock(block, range, "Paste");
+    } else pasteBlock(block, range, "Paste", excludedOf(text));
   };
 
   /** Paste Transposed (⌘T, or the right-click menu): what was copied or cut, turned over,
    *  from `g`'s top-left cell. */
   const pasteTransposed = async (g: Range) => {
     const text = locked ? null : await clipboardText();
-    if (text) pasteBlock(transposed(parseTSV(text)), g, "Paste Transposed");
+    if (!text) return;
+    const turned = excludedOf(text).map((key) => key.split(",").reverse().join());
+    pasteBlock(transposed(parseTSV(text)), g, "Paste Transposed", turned);
   };
 
-  /** Writes `block` from `g`'s top-left cell (named `label` for Undo), says what a grouped
+  /** Writes `block` from `g`'s top-left cell (named `label` for Undo), its `out` excluded, says what a grouped
    *  table had no room for, and selects what was written. */
-  const pasteBlock = (block: (string | null)[][], g: Range, label: string) => {
-    write(g.r0, g.c0, block, label);
+  const pasteBlock = (block: (string | null)[][], g: Range, label: string, out: string[]) => {
+    write(g.r0, g.c0, block, label, out);
     const beyond = columnsBeyond(data, g.c0, block);
     const below = g.r0 + block.length - rowLimit(data, type);
     if (below > 0)
@@ -406,7 +471,7 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
       );
     setSel({
       anchor: { r: g.r0, c: g.c0 },
-      focus: clampPoint({ r: g.r0 + block.length - 1, c: g.c0 + block[0].length - 1 }),
+      focus: { r: g.r0 + block.length - 1, c: g.c0 + block[0].length - 1 },
     });
   };
 
@@ -429,7 +494,7 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     const onEdit = (e: Event) => {
       const cmd = (e as CustomEvent<EditCommand>).detail;
       if (editing) return;
-      if (cmd === "select-all") setSel({ anchor: { r: 0, c: 0 }, focus: { r: lastRow, c: lastCol } });
+      if (cmd === "select-all") setSel(ALL);
       else if (cmd === "fill-down") fillDown();
       else if (cmd === "paste-transposed") void pasteTransposed(range);
       else if (cmd === "delete") clear(range);
@@ -449,7 +514,7 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
     if (!("cell" in target)) return;
     const { r, c } = target.cell;
     finishEdit(false);
-    setSel({ anchor: { r, c }, focus: { r: target.column ? lastRow : r, c } });
+    setSel({ anchor: { r, c }, focus: target.to ?? { r, c } });
     reveal({ r, c });
   });
 
@@ -468,39 +533,44 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
 
   /** Starts a drag selection: `at` maps the pointer to the selection's focus point. */
   const dragSelect = (e: React.PointerEvent, anchor: Point, at: (e: PointerEvent) => Point, first: Point) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || rightPress(e)) return;
     if (editing) finishEdit(false);
-    const start = e.shiftKey ? sel.anchor : anchor;
+    const start = e.shiftKey ? active : anchor;
     setSel({ anchor: start, focus: first });
     focusGrid();
     const el = scrollerRef.current!;
-    const onMove = (ev: PointerEvent) => {
-      // Past an edge, scroll so the selection can keep growing.
+    const past = (at: number, from: number, to: number) => Math.min(0, at - from) + Math.max(0, at - to);
+    let frame = 0;
+    const follow = (ev: PointerEvent) => {
+      cancelAnimationFrame(frame);
+      // Past an edge, the grid keeps scrolling so the selection can grow: faster further out.
       const box = el.getBoundingClientRect();
-      if (ev.clientY > box.bottom) el.scrollTop += ev.clientY - box.bottom;
-      if (ev.clientY < box.top) el.scrollTop -= box.top - ev.clientY;
-      if (ev.clientX > box.right) el.scrollLeft += ev.clientX - box.right;
-      if (ev.clientX < box.left) el.scrollLeft -= box.left - ev.clientX;
+      const dx = past(ev.clientX, box.left, box.right);
+      const dy = past(ev.clientY, box.top, box.bottom);
+      el.scrollBy(dx / 2, dy / 2);
       setSel({ anchor: start, focus: at(ev) });
+      if (dx || dy) frame = requestAnimationFrame(() => follow(ev));
     };
-    trackPointer(onMove);
+    trackPointer(follow, () => cancelAnimationFrame(frame));
   };
 
-  const lastRow = nRows - 1;
-  const lastCol = nCols - 1;
+  /** In the cell being typed in, the pointer places the caret, and a right-click is the text's. */
+  const inText = (e: React.MouseEvent) => editing !== null && e.target === inputRef.current;
 
   const onCellDown = (e: React.PointerEvent) => {
+    if (inText(e)) return;
     const p = cellAt(e);
     dragSelect(e, p, cellAt, p);
   };
   const onColumnDown = (e: React.PointerEvent, c0: number, c1 = c0) =>
-    dragSelect(e, { r: 0, c: c0 }, (ev) => ({ r: lastRow, c: cellAt(ev).c }), { r: lastRow, c: c1 });
+    dragSelect(e, { r: 0, c: c0 }, (ev) => ({ r: Infinity, c: cellAt(ev).c }), { r: Infinity, c: c1 });
   const onRowDown = (e: React.PointerEvent) => {
     const r = cellAt(e).r;
-    dragSelect(e, { r, c: 0 }, (ev) => ({ r: cellAt(ev).r, c: lastCol }), { r, c: lastCol });
+    dragSelect(e, { r, c: 0 }, (ev) => ({ r: cellAt(ev).r, c: Infinity }), { r, c: Infinity });
   };
 
   const showMenu = async (e: React.MouseEvent, zone: MenuZone) => {
+    if (inText(e)) return;
     e.preventDefault();
     // Whether the clipboard holds values, for Paste Transposed: else nothing to offer.
     const text = locked ? null : await clipboardText();
@@ -511,9 +581,9 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
       zone === "cell" ? inRange(g, p.r, p.c) : zone === "row" ? p.r >= g.r0 && p.r <= g.r1 : p.c >= g.c0 && p.c <= g.c1;
     if (!hit) {
       const anchor = zone === "row" ? { r: p.r, c: 0 } : zone === "column" ? { r: 0, c: p.c } : p;
-      const focus = zone === "row" ? { r: p.r, c: lastCol } : zone === "column" ? { r: lastRow, c: p.c } : p;
+      const focus = zone === "row" ? { r: p.r, c: Infinity } : zone === "column" ? { r: Infinity, c: p.c } : p;
       setSel({ anchor, focus });
-      g = toRange({ anchor, focus });
+      g = toRange({ anchor, focus: clampPoint(focus) });
     }
     void popupMenu(
       gridMenu({
@@ -533,14 +603,14 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
   };
 
   /** Point Style: the menu of a graph's selected points, for the points of the cells in
-   *  `g`, in every graph of the table (shown as the first graph draws the first one). */
+   *  `g`, in every graph of the table (shown as the first graph draws the first one styled). */
   const pointStyleOf = (g: Range) => {
     const keys = pointKeysIn(data, type, g);
     const { nodes, childOrder } = get();
     const graph = (childOrder[id] ?? []).map((k) => nodes[k]).find((n) => n?.type === "graph");
     if (!graph || !keys.length) return { text: "Point Style", enabled: false };
     const options = { ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions };
-    const own = options.points?.[keys[0]] ?? {};
+    const own = keys.map((key) => options.points?.[key]).find(Boolean) ?? {};
     const current = {
       color: own.color ?? "",
       shape: own.shape ?? options.pointShape,
@@ -561,10 +631,9 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
   };
 
   /** The columns resized with column `c`: those selected whole when it is one of them, as in
-   *  Excel, else it alone. Whole: from the first row to past the data (the table may have
-   *  grown since they were selected). */
+   *  Excel, else it alone. */
   const resizedWith = (c: number) => {
-    const whole = range.r0 === 0 && range.r1 >= Math.min(data.rows.length, lastRow) && c >= range.c0 && c <= range.c1;
+    const whole = range.r0 === 0 && range.r1 === lastRow && selectedCols(c);
     return whole ? data.columns.flatMap((_, i) => (i >= range.c0 && i <= range.c1 ? [i] : [])) : [c];
   };
 
@@ -584,9 +653,9 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
               width = Math.max(DRAG_MIN_W, startW + ev.clientX - startX);
               setResizing({ c, width });
             },
-            () => {
+            (cancelled) => {
               setResizing(null);
-              if (width !== startW)
+              if (width !== startW && !cancelled)
                 update(
                   setColumnWidths(data, resizedWith(c), () => width),
                   "Column Width",
@@ -611,6 +680,7 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
   /** Header editor (renaming a column or group), opened with the name selected. */
   const headerEditor = (value: string, style: React.CSSProperties) => (
     <input
+      key={editing && ("key" in editing ? editing.key : editing.c)}
       autoFocus
       onFocus={(e) => e.target.select()}
       value={value}
@@ -619,7 +689,9 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
       onChange={(e) => editing && setEditing({ ...editing, value: e.target.value })}
       onBlur={() => finishEdit(false)}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === "Tab") finishEdit(false);
+        if (composing(e)) return;
+        if (e.key === "Enter") finishEdit(false);
+        else if (e.key === "Tab") finishEdit(false, 0, e.shiftKey ? -1 : 1);
         else if (e.key === "Escape") finishEdit(true);
         else return;
         e.preventDefault();
@@ -672,10 +744,7 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
 
   const cellEvents = {
     onPointerDown: onCellDown,
-    onDoubleClick: (e: React.MouseEvent) => {
-      const p = cellAt(e);
-      startEdit(p.r, p.c);
-    },
+    onDoubleClick: (e: React.MouseEvent) => inText(e) || startEdit(cellAt(e)),
     onContextMenu: (e: React.MouseEvent) => showMenu(e, "cell"),
   };
 
@@ -740,9 +809,7 @@ export function Grid({ id, data, type, update: edit, showGroups, locked }: GridP
             <div
               className="sticky left-0 z-10 shrink-0 border-r border-b border-separator bg-surface"
               style={{ width: GUTTER_W }}
-              onPointerDown={(e) =>
-                dragSelect(e, { r: 0, c: 0 }, () => ({ r: lastRow, c: lastCol }), { r: lastRow, c: lastCol })
-              }
+              onPointerDown={(e) => dragSelect(e, ALL.anchor, () => ALL.focus, ALL.focus)}
             />
             {frozen && (
               <div className={cn("sticky z-10 shrink-0", PANE_EDGE)} style={{ left: GUTTER_W, width: widths[0] }}>
@@ -846,25 +913,61 @@ function Cells({
   origin: number;
 }) {
   const found = query.trim().toLowerCase();
-  const cells: React.ReactNode[] = [];
-  for (let r = r0; r <= r1; r++) {
-    for (let c = c0; c <= c1; c++) {
-      const value = data.rows[r]?.[c];
-      cells.push(
-        <div
-          key={`${r}:${c}`}
-          className={cn(
-            "absolute truncate border-r border-b border-separator px-1.5 leading-[24px]",
-            value && parseCell(value) !== null && "text-right tabular-nums",
-            excluded.has(excludedKey(r, c)) && "text-excluded italic after:content-['*']",
-            found && value?.toLowerCase().includes(found) && "bg-yellow-300/50",
-          )}
-          style={{ left: xs[c] - xs[origin], top: r * ROW_H, width: xs[c + 1] - xs[c], height: ROW_H }}
-        >
-          {value}
-        </div>,
-      );
-    }
+  const lines: React.ReactNode[] = [];
+  for (let c = c0; c <= c1; c++) {
+    const style = { left: xs[c] - xs[origin], width: xs[c + 1] - xs[c] };
+    lines.push(<div key={`c${c}`} className="absolute inset-y-0 border-r border-separator" style={style} />);
   }
-  return cells;
+  for (let r = r0; r <= r1; r++) {
+    lines.push(<Row key={r} r={r} cells={data.rows[r]} {...{ excluded, found, xs, c0, c1, origin }} />);
+  }
+  return lines;
 }
+
+/** One row's line and its values. Drawn again only when what it holds changes: scrolling
+ *  draws the rows that come in, an edit the rows it writes. */
+const Row = React.memo(function Row({
+  r,
+  cells,
+  excluded,
+  found,
+  xs,
+  c0,
+  c1,
+  origin,
+}: {
+  r: number;
+  cells: TableData["rows"][number] | undefined;
+  excluded: Set<string>;
+  found: string;
+  xs: number[];
+  c0: number;
+  c1: number;
+  origin: number;
+}) {
+  const values: React.ReactNode[] = [];
+  for (let c = c0; c <= c1; c++) {
+    const value = cells?.[c];
+    if (!value) continue;
+    values.push(
+      <div
+        key={c}
+        className={cn(
+          "absolute inset-y-0 truncate px-1.5 leading-[24px]",
+          parseCell(value) !== null && "text-right tabular-nums",
+          excluded.has(excludedKey(r, c)) && "text-excluded italic after:content-['*']",
+          found && value.toLowerCase().includes(found) && "bg-yellow-300/50",
+        )}
+        // Up to the column's line.
+        style={{ left: xs[c] - xs[origin], width: xs[c + 1] - xs[c] - 1 }}
+      >
+        {value}
+      </div>,
+    );
+  }
+  return (
+    <div className="absolute inset-x-0 border-b border-separator" style={{ top: r * ROW_H, height: ROW_H }}>
+      {values}
+    </div>
+  );
+});

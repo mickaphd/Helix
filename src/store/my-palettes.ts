@@ -2,7 +2,7 @@
 // Helix's data folder (local storage in a browser). Read each time they're shown, so a
 // palette made in one window is in the others' menus at once.
 import { alert, isNative, readMyPalettes, writeMyPalettes } from "../native";
-import { readPalette } from "../lib/project-file";
+import { readPalette } from "./project-file";
 import { savedPalette } from "../lib/palettes";
 import type { GraphPalette } from "./types";
 

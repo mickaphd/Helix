@@ -1,10 +1,10 @@
 // Figures: made, named, changed and undone as any item; the graphs they hold follow their
 // graphs (deleted, brought back); read from a file never trusted; their geometry.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { serializeProjectFile } from "../../src/lib/project-file";
-import { relativePath } from "../../src/lib/paths";
+import { serializeProjectFile } from "../../src/store/project-file";
+import { fileName, fileTitle, folderOf, relativePath } from "../../src/lib/paths";
 import { searchProject } from "../../src/lib/search";
-import { makeInitialState, reducer } from "../../src/store/use-project-store";
+import { makeInitialState, reducer } from "../../src/store/project";
 import type { Figure, ProjectNode } from "../../src/store/types";
 import {
   defaultPage,
@@ -148,12 +148,11 @@ check("a figure's page, a graph placed on it, moved to the magnets and resized",
   const other = { x: 100, y: 100, width: 200, height: 100 };
   const page = { width: 794, height: 1123 };
   deepStrictEqual(snapped({ x: 303, y: 500, width: 100, height: 50 }, [other], page, 5), {
-    x: 300,
-    y: 500,
+    rect: { x: 300, y: 500, width: 100, height: 50 },
     guides: { x: 300, y: undefined },
   });
   deepStrictEqual(snapped({ x: 145, y: 120, width: 110, height: 60 }, [other], page, 5).guides, { x: 200, y: 150 }); // centers
-  strictEqual(snapped({ x: 320, y: 500, width: 100, height: 50 }, [other], page, 5).x, 320);
+  strictEqual(snapped({ x: 320, y: 500, width: 100, height: 50 }, [other], page, 5).rect.x, 320);
   // Drawings moved or resized with the graphs picked with them, words included.
   const letter = { kind: "text", x0: 100, y0: 100, text: "A", width: 1.5, dash: "solid" } as const;
   const arrow = { kind: "arrow", x0: 300, y0: 100, x1: 200, y1: 150, width: 1.5, dash: "solid" } as const;
@@ -190,6 +189,8 @@ check("a figure's page, a graph placed on it, moved to the magnets and resized",
     guides: { x: 400 },
   });
   strictEqual(resized(other, { x: 1, y: 1 }, -1000, [], square, 5, limits).rect.width, 40);
+  // At its limits short of the line: no line shown.
+  deepStrictEqual(resized(other, { x: 1, y: 1 }, 97, [beside], square, 5, { min: 40, max: 298 }).guides, {});
   // Graphs picked together move and scale with what surrounds them.
   const two = { 0: { x: 0, y: 0, width: 100, height: 50 }, 1: { x: 100, y: 0, width: 100, height: 50 } };
   deepStrictEqual(fitted(two, { x: 0, y: 0, width: 200, height: 50 }, { x: 10, y: 20, width: 400, height: 100 }), {
@@ -204,8 +205,26 @@ check("a figure's page, a graph placed on it, moved to the magnets and resized",
 
 check("an image on a figure is kept where it is, from the project's folder too, never in the file", () => {
   deepStrictEqual(
-    [relativePath("/a/b", "/a/b/x.png"), relativePath("/a/b", "/a/c/d/x.png"), relativePath("/a/b", "/x.png")],
+    [
+      relativePath("/a/b/P.hlx", "/a/b/x.png"),
+      relativePath("/a/b/P.hlx", "/a/c/d/x.png"),
+      relativePath("/a/b/P.hlx", "/x.png"),
+    ],
     ["x.png", "../c/d/x.png", "../../x.png"],
+  );
+  // A PC's paths, read on a Mac too.
+  deepStrictEqual(
+    [
+      relativePath("C:\\Lab\\P.hlx", "C:\\Lab\\Images\\x.png"),
+      relativePath("C:\\Lab\\P.hlx", "D:\\x.png"),
+      relativePath("\\\\lab\\data\\a\\P.hlx", "\\\\lab\\data\\x.png"),
+      relativePath("/a/P.hlx", "C:\\Lab\\x.png"),
+    ],
+    ["Images/x.png", undefined, "../x.png", undefined],
+  );
+  deepStrictEqual(
+    [fileTitle("C:\\Lab\\Tumor.hlx"), folderOf("C:\\Lab\\Tumor.hlx"), fileName("/a/b\\c.hlx")],
+    ["Tumor", "C:/Lab", "b\\c.hlx"],
   );
   const image = { path: "/Users/me/Lab/Images/blot.png", width: 800, height: 400 };
   const file = fileOf();
@@ -216,6 +235,9 @@ check("an image on a figure is kept where it is, from the project's folder too, 
   // Written in a folder, it is found from there first.
   const saved = read(serializeProjectFile(project, "/Users/me/Lab/Projects/Blots.hlx")).project;
   strictEqual(saved.nodes.f1.figure!.panels[0].image!.relative, "../Images/blot.png");
+  // Found nowhere, it keeps the place it had from the project, wherever that is saved.
+  const moved = read(serializeProjectFile(saved, "/Users/bob/Lab/Projects/Blots.hlx")).project;
+  deepStrictEqual(moved.nodes.f1.figure!.panels[0].image, { ...image, relative: "../Images/blot.png" });
   // Its height keeps the image's proportions; one without a path or a size is left out.
   strictEqual(rectOf(saved.nodes.f1.figure!.panels[0], saved.nodes).height, 150);
   file.project.nodes.f1.figure.panels = [

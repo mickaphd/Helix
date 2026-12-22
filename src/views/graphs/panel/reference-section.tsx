@@ -3,14 +3,13 @@ import * as React from "react";
 import { AlignCenterVerticalIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { Button, Select, cn } from "../../../ui/controls";
 import { num, titleCase } from "../../../lib/format";
-import { Hint, Row, Section } from "../../../components/inspector";
+import { Hint, Row, Section } from "../../../ui/settings";
 import {
   GRAPH_LIMITS,
   MAX_REF_LINES,
   REF_BAND_FILL,
   REF_LABEL_PLACES,
   REF_LINE_WIDTH,
-  SAME_AS_FILL,
   type GraphPalette,
   type ProjectNode,
   type RefLine,
@@ -160,7 +159,7 @@ export function ReferenceSection({
                 palette={palette}
                 color={l.color}
                 same="Same as Axes"
-                onChange={(color) => change(i, { color: color === SAME_AS_FILL ? undefined : color })}
+                onChange={(color) => change(i, { color })}
               />
               {l.from ? (
                 <Choice
@@ -195,7 +194,7 @@ export function ReferenceSection({
                     palette={palette}
                     color={l.bandColor}
                     same="Same as Line"
-                    onChange={(color) => change(i, { bandColor: color === SAME_AS_FILL ? undefined : color })}
+                    onChange={(bandColor) => change(i, { bandColor })}
                   />
                 </>
               )}

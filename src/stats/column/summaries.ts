@@ -4,7 +4,7 @@
 // oneway.test give on values: the tests' own code (`summaryCode`) then runs as on values.
 import type { AnalysisOutcome, Column, GroupDescriptives } from "../types";
 import { evalNamedVector } from "../webr";
-import { dataGroups, describedBy, outcomeOf, pairsOf, rVec, type ColumnTestSpec, type Summarized } from "./base";
+import { dataGroups, describedBy, outcomeOf, pairsOf, rVec, type ColumnTestSpec, type Summarized } from "../shared";
 
 /** A table of summaries' data set at row `r` (`name`: how results name it): its mean, SD and
  *  N; else what it lacks; none when it holds no mean there. */
@@ -33,7 +33,7 @@ export function summarizedGroups(columns: Column[]): Summarized[] | string {
 
 /** R: `pool(C)`, the N, mean and SD of the values of cells `C`, each `c(mean, variance, n)`. */
 const R_POOL =
-  "pool<-function(C){x<-matrix(unlist(C),3);N<-sum(x[3,]);M<-sum(x[3,]*x[1,])/N;" +
+  "pool<-function(C){if(!length(C))return(c(0,NA,NA));x<-matrix(unlist(C),3);N<-sum(x[3,]);M<-sum(x[3,]*x[1,])/N;" +
   "c(N,M,sqrt((sum((x[3,]-1)*x[2,])+sum(x[3,]*(x[1,]-M)^2))/(N-1)))}";
 
 /** Each group's N, mean, SD and SEM, of the values of its cells (R's `c(mean, variance, n)`

@@ -4,13 +4,18 @@
 // color encodes magnitude along the graph's palette; row order matches the table
 // (Y axis reversed).
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import type { Column } from "../../../lib/dataset";
 import { colorscaleOf, paletteOf } from "../../../lib/palettes";
 import { heatmapLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { rowCountOf } from "../plot/rows";
 import { rowLabels } from "../../../lib/columns";
 import type { Paint } from "../plot/paint";
+import { num } from "../../../lib/format";
+
+/** A cell's value in its cell: in full (Plotly's own would say 1.234M). */
+const inCell = (v: number | null) => (v === null ? "" : Math.abs(v) >= 1000 ? String(Math.round(v)) : num(v));
 
 function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?: (string | null)[]): GraphFigure {
   const rows = rowCountOf(columns);
@@ -33,7 +38,11 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
         colorbar: { exponentformat: "none", ...options.legend },
         hoverongaps: false,
         ...(options.heatmapShowValues
-          ? { texttemplate: "%{z}", textfont: { size: Math.max(options.fontSize - 3, 8) } }
+          ? {
+              text: z.map((row) => row.map(inCell)),
+              texttemplate: "%{text}",
+              textfont: { size: Math.max(options.fontSize - 3, 8) },
+            }
           : {}),
       },
     ],

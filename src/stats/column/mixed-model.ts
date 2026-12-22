@@ -20,19 +20,19 @@ import {
   R_CRIT,
   R_PTUKEY,
   rVec,
-} from "./base";
+} from "../shared";
 import { evalNamedVector } from "../webr";
 import { posthocIn } from "./rm-anova";
 
 /** R: `mx(y, g, s)`, the model of values `y` in groups `g` (1…k) of subjects `s`: its REML
- *  fit (`beta`, the groups' means; `s2`, `sb2`, the residual and subjects' variances), the
+ *  fit, on values centered so a large mean costs no digit (`beta`, the groups' means; `s2`, `sb2`, the residual and subjects' variances), the
  *  means' covariance `Phi` and Kenward-Roger's `PhiA`, and `kr(L)`, the test of `L β = 0`:
  *  its scaled F and denominator df. Per subject i of n_i values, V_i⁻¹ = (I − c_i 11ᵀ) / σ²,
  *  c_i = γ / (1 + γ n_i), γ = σb² / σ², whose powers are (I − d 11ᵀ) / σ^2m, d = (1 − a_i^m) / n_i,
  *  a_i = 1 − c_i n_i: every product Kenward-Roger needs is a sum over subjects. γ is where the
  *  profiled REML likelihood's derivative (`sc`, exact) is 0, found to full precision (a
  *  maximum's place is found to √ε only); 0 when it falls from there. */
-const R_MIXED = `mx<-function(y,g,s){k<-max(g);N<-length(y);X<-diag(k)[g,,drop=FALSE]
+const R_MIXED = `mx<-function(y,g,s){at<-mean(y);y<-y-at;k<-max(g);N<-length(y);X<-diag(k)[g,,drop=FALSE]
 Sx<-rowsum(X,s);Sy<-as.vector(rowsum(y,s));n<-as.vector(rowsum(rep(1,N),s))
 XtX<-crossprod(X);Xty<-as.vector(crossprod(X,y));yty<-sum(y^2)
 fg<-function(gm){cc<-gm/(1+gm*n);A<-XtX-crossprod(Sx,cc*Sx);b<-Xty-as.vector(crossprod(Sx,cc*Sy));be<-solve(A,b)
@@ -54,7 +54,7 @@ for(i in 1:2)for(j in 1:2){A1<-A1+W[i,j]*sum(diag(M[[i]]))*sum(diag(M[[j]]));A2<
 B<-(A1+6*A2)/(2*l);G<-((l+1)*A1-(l+4)*A2)/((l+2)*A2);D<-3*l+2*(1-G);c1<-G/D;c2<-(l-G)/D;c3<-(l+2-G)/D
 E<-1/(1-A2/l);V<-2/l*(1+c1*B)/((1-c2*B)^2*(1-c3*B));rho<-V/(2*E^2);m<-4+(l+2)/(l*rho-1);lam<-m/(E*(m-2))
 c(F=lam*Fv,df=m,lam=lam)}
-list(beta=beta,s2=s2,sb2=sb2,Phi=Phi,PhiA=PhiA,kr=kr,k=k)}`;
+list(beta=beta+at,s2=s2,sb2=sb2,Phi=Phi,PhiA=PhiA,kr=kr,k=k)}`;
 
 export async function runMixedModel(columns: Column[], params: RmAnovaParams | undefined): Promise<AnalysisOutcome> {
   const groups = dataGroups(columns);

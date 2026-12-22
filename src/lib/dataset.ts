@@ -65,11 +65,17 @@ export function readTable(data: TableData): Dataset {
     // The columns from `lead` on are a grouped table's: each in its group.
     const lead = leadOf(data);
     const read = data.columns.slice(1).map((name, i): Column => {
-      const cells = data.rows.map((row, r) => (excluded.has(excludedKey(r, i + 1)) ? null : (row[i + 1] ?? null)));
-      const byRow = cells.map(parseCell);
-      const rows = byRow.flatMap((v, r) => (v == null ? [] : [r]));
-      const set = i + 1 >= lead ? seriesKeyOf(name) : undefined;
-      return { name, cells, byRow, values: rows.map((r) => byRow[r]!), rows, ...(set === undefined ? {} : { set }) };
+      const [cells, byRow, values, rows]: [(string | null)[], (number | null)[], number[], number[]] = [[], [], [], []];
+      data.rows.forEach((row, r) => {
+        const cell = excluded.size && excluded.has(excludedKey(r, i + 1)) ? null : (row[i + 1] ?? null);
+        const value = parseCell(cell);
+        cells.push(cell);
+        byRow.push(value);
+        if (value === null) return;
+        values.push(value);
+        rows.push(r);
+      });
+      return { name, cells, byRow, values, rows, ...(i + 1 >= lead && { set: seriesKeyOf(name) }) };
     });
     const columns = data.summary ? summarized(read, lead - 1, data.summary === "sem") : read;
     dataset = {
@@ -163,8 +169,7 @@ export function pairUp(a: Column, b: Column): { x: number[]; y: number[]; rows: 
  *  its replicate columns. Groups without a single number are left out: `groups`
  *  on the table says how many exist, not how many hold data. */
 export function groupsOf(columns: Column[]): DataSet[] {
-  const named = columns.map((c) => ({ ...c, set: c.set ?? seriesKeyOf(c.name) }));
-  return byGroup(named).filter((g) => g.columns.some((c) => c.values.length > 0));
+  return byGroup(columns).filter((g) => g.columns.some((c) => c.values.length > 0));
 }
 
 /** Columns gathered by data set (a column alone, or a group: "A" for "A:Y1", "A:Y2"…),

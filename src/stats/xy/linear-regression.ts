@@ -3,7 +3,7 @@
 // line through the origin (intercept = 0); reports 95% confidence intervals for the slope and
 // intercept alongside the fit.
 import type { AnalysisOutcome, Column, FitRow, LinearRegressionParams, StatRow } from "../types";
-import { identical, outcomeOf, pRow, rBool, rVec, type ColumnTestSpec, type Group } from "../column/base";
+import { identical, outcomeOf, pRow, rBool, rVec, type ColumnTestSpec, type Group } from "../shared";
 import { evalNamedVector } from "../webr";
 import { pairUp, splitXY, xyPoints, xyProblem, type DataSet } from "../../lib/dataset";
 import { describePoints, describeXY, rWeights, weightsOf, type Weights } from "./summaries";

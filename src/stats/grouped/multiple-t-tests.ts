@@ -17,7 +17,7 @@ import {
   rCorrection,
   rVec,
   sameDifferences,
-} from "../column/base";
+} from "../shared";
 import { pooledGroups } from "../column/summaries";
 import { evalNamedVector } from "../webr";
 import { cellRows, groupRows, pairedGroupRows, R_CELL, rowName } from "./base";

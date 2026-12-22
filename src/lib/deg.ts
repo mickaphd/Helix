@@ -30,7 +30,8 @@ function fdr(p: number[]): number[] {
 const variance = (v: number[]) => sd(v) ** 2;
 
 /** Two-sided Welch (unequal-variance) t-test p value for two samples. Returns NaN
- *  when a group has fewer than two values; clamps to (1e-300, 1] so an extreme
+ *  when a group has fewer than two values, or neither has any scatter to test on (as Multiple
+ *  t Tests leaves such a row untested); clamps to (1e-300, 1] so an extreme
  *  gene stays plottable on a -log10 axis instead of becoming +Infinity. */
 function welchP(a: number[], b: number[]): number {
   const nA = a.length;
@@ -39,7 +40,7 @@ function welchP(a: number[], b: number[]): number {
   const seA = variance(a) / nA;
   const seB = variance(b) / nB;
   const se2 = seA + seB;
-  if (se2 <= 0) return mean(a) === mean(b) ? 1 : 1e-300;
+  if (Math.sqrt(se2) <= 1e-13 * Math.max(...a.map(Math.abs), ...b.map(Math.abs))) return NaN;
   const t = (mean(b) - mean(a)) / Math.sqrt(se2);
   const df = (se2 * se2) / ((seA * seA) / (nA - 1) + (seB * seB) / (nB - 1));
   const p = tTwoSidedP(t, df);
@@ -51,7 +52,8 @@ function welchP(a: number[], b: number[]): number {
  * e.g. "A"/"B") of a grouped table. Row label = the leading Title cell (gene name).
  * Honors Prism-style excluded cells. `effect`: "log2ratio" = log2(meanB/meanA)
  * for raw data (needs positive means), "difference" = meanB − meanA for data that
- * is already on a log scale. Rows with <2 usable values per group are dropped.
+ * is already on a log scale. Rows with <2 usable values per group, or no
+ * scatter in either, are dropped.
  */
 export function computeGroupedDEG(
   data: TableData,

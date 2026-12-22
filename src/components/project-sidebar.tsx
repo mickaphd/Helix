@@ -9,7 +9,8 @@ import { NodeIcon, ProjectSearch, SectionTitle } from "./project-search";
 import { DRAG, trackPointer } from "../ui/pointer";
 import { SidePanel, SidebarFolder, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
-import { newFolder, useOutline, useProjectActions, type OutlineNode } from "../store/use-project-store";
+import { useOutline, useProjectActions, type OutlineNode } from "../store/use-project-store";
+import { newFolder } from "../store/project";
 import { removeWithConfirm } from "../store/use-document";
 import { NODE_NAMES, TAG_COLORS, type TableFolder, type TagColor } from "../store/types";
 import { colorDot } from "../views/graphs/panel/style-menus";
@@ -58,8 +59,8 @@ function parseRowDomId(domId: string): DragInfo | null {
 }
 
 /** Shows or hides the sidebar (View ▸ Hide Sidebar, ⌘B). It sits at the sidebar's right
- *  edge, facing the inspector button; with the sidebar hidden, the shell shows it
- *  beside the traffic lights. */
+ *  edge, facing the inspector button, on the search's line where there are no traffic
+ *  lights; with the sidebar hidden, the shell shows it beside them. */
 export function SidebarToggle({ className }: { className?: string }) {
   const { sidebar, setLayout } = useLayout();
   return (
@@ -73,7 +74,13 @@ export function SidebarToggle({ className }: { className?: string }) {
   );
 }
 
-export function ProjectSidebar() {
+const sameTarget = (a: DropTarget | null, b: DropTarget | null) => a?.id === b?.id && a?.position === b?.position;
+
+/** The pointer over the whole window, during a drag. */
+const setCursor = (cursor: string) => (document.body.style.cursor = cursor);
+
+/** `lights`: the window's traffic lights lie over its top, which is then theirs. */
+export function ProjectSidebar({ lights }: { lights: boolean }) {
   // The outline, not the whole project: editing a table or a graph doesn't redraw the sidebar.
   const { tables, figures, activeNodeId } = useOutline();
   const {
@@ -109,7 +116,7 @@ export function ProjectSidebar() {
 
   const setTarget = (next: DropTarget | null) => {
     dropTargetRef.current = next;
-    setDropTarget((prev) => (prev?.id === next?.id && prev?.position === next?.position ? prev : next));
+    setDropTarget((prev) => (sameTarget(prev, next) ? prev : next));
   };
 
   function endDrag() {
@@ -119,19 +126,19 @@ export function ProjectSidebar() {
     dropZone.current = null;
     setTarget(null);
     setDraggingId(null);
-    document.body.style.cursor = "";
+    setCursor("");
   }
 
   const onPointerMove = (e: PointerEvent) => {
     const src = dragInfo.current;
     if (!src) return;
-    src.dragged ||= Math.hypot(e.clientX - src.x, e.clientY - src.y) > DRAG;
-    if (!src.dragged) return;
+    if (!src.dragged && Math.hypot(e.clientX - src.x, e.clientY - src.y) <= DRAG) return;
+    src.dragged = true;
     setDraggingId(src.id);
     const under = document.elementFromPoint(e.clientX, e.clientY);
     const zone = get().nodes[src.id]?.type === "graph" ? under?.closest("[data-drop]") : null;
     dropZone.current = zone ? { el: zone, x: e.clientX, y: e.clientY } : null;
-    document.body.style.cursor = zone ? "copy" : "grabbing";
+    setCursor(zone ? "copy" : "grabbing");
     // A folder stands beside whole folders and tables in none.
     const row = under?.closest(src.kind === "folder" ? "[data-entry]" : "[id^='sidebar-row:']");
     const target = row ? parseRowDomId(row.id) : null;
@@ -182,8 +189,7 @@ export function ProjectSidebar() {
 
   const rowClass = (id: string) => cn(dropClass(dropTarget, id), draggingId === id && "opacity-40");
 
-  // The folder, table, analysis or graph whose name is edited in place; the sidebar keeps the
-  // keyboard after.
+  // The folder, table, analysis or graph whose name is edited in place.
   const [renaming, setRenaming] = React.useState<string | null>(null);
   // A double-click renames, once its clicks have given the keyboard back to the list (`select`).
   const renameAfterClick = (id: string) => setTimeout(() => setRenaming(id));
@@ -194,7 +200,6 @@ export function ProjectSidebar() {
       else setFolders(refolded(tables, item.id, { ...item, name }), "Rename");
     }
     setRenaming(null);
-    listRef.current?.focus();
   };
 
   // Folders whose tables are hidden (kept on this Mac); with ⌥, all of them.
@@ -408,7 +413,7 @@ export function ProjectSidebar() {
       width={sidebarWidth}
       minWidth={SIDEBAR_WIDTH.min}
       onResize={(width, open) => setLayout({ sidebar: open, sidebarWidth: clampWidth(width, SIDEBAR_WIDTH) })}
-      header={<SidebarToggle />}
+      header={lights && <SidebarToggle />}
       scrolls={false}
       footer={
         // What can be made, in a native menu (as the Table and Figure menus say them).
@@ -429,7 +434,7 @@ export function ProjectSidebar() {
         </IconButton>
       }
     >
-      <ProjectSearch done={() => listRef.current?.focus()}>
+      <ProjectSearch button={!lights && <SidebarToggle />} done={() => listRef.current?.focus()}>
         <div
           ref={listRef}
           role="tree"

@@ -6,7 +6,7 @@ import { hasXColumn, type TableData, type TableType } from "../../store/types";
 import type { TableMove } from "../../store/references";
 import type { MenuItems } from "../../native";
 import { isGrouped, leadOf } from "../../lib/dataset";
-import { pointKeyOf } from "../../lib/columns";
+import { pointKeyOf, seriesKeyOf } from "../../lib/columns";
 import {
   convertSeparators,
   deleteColumns,
@@ -25,15 +25,20 @@ import {
 export type MenuZone = "cell" | "row" | "column";
 
 /** The keys of the points the cells of `range` are, as the graphs key them: a value's cell
- *  its point; a row title's (or an XY table's X) the points of its row. */
+ *  its point, and its group's center on its row (`centerKey`); a row title's (or an XY
+ *  table's X) the points of its row. */
 export function pointKeysIn(data: TableData, type: TableType, range: Range): string[] {
   const lead = hasXColumn(type) ? 2 : 1;
-  const keys: string[] = [];
+  const grouped = isGrouped(data);
+  const keys = new Set<string>();
   for (let r = range.r0; r <= range.r1; r++)
     data.columns.forEach((name, c) => {
-      if (c >= lead && (range.c0 < lead || (c >= range.c0 && c <= range.c1))) keys.push(pointKeyOf(name, r));
+      if (c >= lead && (range.c0 < lead || (c >= range.c0 && c <= range.c1))) {
+        keys.add(pointKeyOf(name, r));
+        if (grouped) keys.add(pointKeyOf(seriesKeyOf(name), r));
+      }
     });
-  return keys;
+  return [...keys];
 }
 
 type Item = MenuItems[number];
@@ -128,7 +133,11 @@ export function gridMenu({
       },
       {
         text: `Insert ${plural(cols, "Column")} Right`,
-        action: () => update(insertColumns(data, range.c1 + 1, cols, type), `Insert ${plural(cols, "Column")}`),
+        action: () =>
+          update(
+            insertColumns(data, Math.max(firstData, range.c1 + 1), cols, type),
+            `Insert ${plural(cols, "Column")}`,
+          ),
       },
     );
   }
@@ -159,8 +168,9 @@ export function gridMenu({
       action: () => update(deleteRows(data, range.r0, rows), text, { rows: rowsDeleted(range.r0, rows) }),
     });
   }
-  if (zone === "column" && !grouped && onCells && range.c1 >= firstData) {
-    const count = Math.min(range.c1, data.columns.length - 1) - firstData + 1;
+  // One data column at least stays.
+  const count = Math.min(Math.min(range.c1, data.columns.length - 1) - firstData + 1, data.columns.length - 2);
+  if (zone === "column" && !grouped && onCells && count > 0) {
     items.push(SEPARATOR, {
       text: `Delete ${plural(count, "Column")}`,
       action: () => update(deleteColumns(data, firstData, count), `Delete ${plural(count, "Column")}`),

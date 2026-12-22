@@ -6,7 +6,8 @@
 // page; Add Graph… and Add Image… place others at the page's center; then its export.
 import type * as React from "react";
 import { ChartLineIcon, ExportIcon, FileIcon, ImageIcon, WarningIcon } from "@phosphor-icons/react";
-import { Hint, ItemRow, Section, useFold } from "../../components/inspector";
+import { useFold } from "../../components/inspector";
+import { Hint, ItemRow, Section } from "../../ui/settings";
 import { NodeIcon } from "../../components/project-search";
 import { nodeGlyph, useProjectStore } from "../../store/use-project-store";
 import { PAGES, type Figure, type PageSize } from "../../store/types";
@@ -17,6 +18,7 @@ import { Choice } from "../graphs/panel/panel-controls";
 import { DrawingsSection } from "../graphs/panel/drawings-section";
 import { ExportRows } from "../graphs/panel/export-rows";
 import type { ExportFormat, Resolution } from "../graphs/plot/graph-export";
+import { withCommand } from "../../lib/platform";
 
 /** The sections, in their order. */
 const SECTIONS = ["Page", "Graphs", "Drawings", "Images", "Export"];
@@ -69,7 +71,7 @@ export function FigurePanel({
     ...(fold("Images").collapsed ? [] : placed("image")),
   ];
   const press = (k: number, e?: React.MouseEvent) =>
-    e?.shiftKey ? pickAll(through(rows, picked, k)) : pick(k, e?.metaKey);
+    e?.shiftKey ? pickAll(through(rows, picked, k)) : pick(k, e && withCommand(e));
   const section = (kind: "graph" | "image") => {
     const ks = placed(kind);
     const title = kind === "image" ? "Images" : "Graphs";
@@ -114,7 +116,7 @@ export function FigurePanel({
                   <span className="flex h-lh shrink-0 items-center">
                     <WarningIcon className="size-3.5" />
                   </span>
-                  The .hlx project file keeps where each image is on this Mac, not the image itself.
+                  The .hlx project file keeps where each image is on this computer, not the image itself.
                 </span>
               </Hint>
             )}

@@ -4,13 +4,16 @@
 // curve's ROUT (`R_ROUT_CURVE`) with a constant for curve, the data set's robust mean (K = 1),
 // which finds up to 30 % of its values, from 3 values. Grubbs' test is at the end.
 import type { AnalysisOutcome, Column, OutliersParams } from "../types";
-import { dataGroups, describe, rVec } from "./base";
+import { dataGroups, describe, rVec } from "../shared";
 import { evalNamedVector } from "../webr";
 import { R_ROUT_CURVE } from "../xy/nonlinear-regression";
 import { groupsOf, valuesAt } from "../../lib/dataset";
 import { rowName } from "../grouped/base";
+import { shortcut } from "../../lib/platform";
 
 const DEFAULTS: OutliersParams = { q: 1 };
+
+const LEAVE_OUT = `Use Edit ▸ Exclude / Include (${shortcut("E")}) on those cells to leave them out of other tests and graphs.`;
 
 /** A data set searched for outliers: its values and where each one is in the table. */
 interface Searched {
@@ -54,8 +57,8 @@ export async function runRout(
   if (groups.length < 1) return { error: "This needs at least 1 column containing numeric data." };
   const { q: qPercent } = params ?? DEFAULTS;
 
-  // Per column: its robust mean (none when it can't be fitted: under 3 values, or all
-  // alike), points, outliers and their share, each value's flag; then the totals.
+  // Per column: its robust mean (none when it can't be fitted: under 3 values, or over
+  // two thirds alike), points, outliers and their share, each value's flag; then the totals.
   const v = await evalNamedVector(
     `fit<-function(x,y,w=rep(1,length(y)))lm.wfit(matrix(1,length(y)),y,w)\n${R_ROUT_CURVE}\n` +
       `R<-lapply(list(${groups.map((g) => rVec(g.values)).join(",")}),function(y)routOf(seq_along(y),y,1,${qPercent / 100}))\n` +
@@ -73,12 +76,13 @@ export async function runRout(
 
   const notes =
     (flagged.length
-      ? `Outliers: ${flagged.map((f) => `${f.where} (value ${f.value})`).join("; ")}. ` +
-        "Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs."
+      ? `Outliers: ${flagged.map((f) => `${f.where} (value ${f.value})`).join("; ")}. ` + LEAVE_OUT
       : `No outliers detected at Q = ${qPercent}%.`) +
     ` ROUT (Motulsky & Brown, 2006): each data set's robust mean (its scatter taken as Lorentzian), then, ` +
     `among the 30% of values farthest from it, those too far for a false discovery rate of Q.` +
-    (skipped.length ? ` Skipped (fewer than 3 values, or all alike): ${skipped.join(", ")}.` : "");
+    (skipped.length
+      ? ` Skipped (fewer than 3 values, or too many alike to measure their scatter): ${skipped.join(", ")}.`
+      : "");
 
   return {
     testType: "outliers",
@@ -107,8 +111,8 @@ export async function runRout(
  *  of a column's value farthest from its mean, its G and its P (none when the column has
  *  fewer than 3 values or none differ). */
 export const R_GRUBBS = `
-grubbsP<-function(G,n)min(1,2*n*pt(-sqrt(n*(n-2)*G^2/((n-1)^2-n*G^2)),n-2))
-grubbs<-function(x){n<-length(x);s<-sd(x);if(n<3||s==0)return(c(NA,NA,NA));i<-which.max(abs(x-mean(x)));G<-abs(x[i]-mean(x))/s
+grubbsP<-function(G,n)min(1,2*n*pt(-sqrt(n*(n-2)*G^2/max(0,(n-1)^2-n*G^2)),n-2))
+grubbs<-function(x){n<-length(x);s<-sd(x);if(n<3||s<=1e-13*max(abs(x)))return(c(NA,NA,NA));i<-which.max(abs(x-mean(x)));G<-abs(x[i]-mean(x))/s
 c(i,G,grubbsP(G,n))}`;
 
 const ALPHA = 0.05;
@@ -134,7 +138,7 @@ export async function runGrubbs(columns: Column[], titles?: (string | null)[]): 
     (flagged.length
       ? `Outliers (P < ${ALPHA}): ${flagged
           .map((r) => `${r.g.where[r.at!]} (value ${r.g.values[r.at!]})`)
-          .join("; ")}. Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs.`
+          .join("; ")}. ${LEAVE_OUT}`
       : `No outlier detected at alpha = ${ALPHA}.`) +
     ` Grubbs' test asks, in each data set, whether the value farthest from the mean is an outlier: it finds one at ` +
     `most, and assumes the other values are sampled from a normal distribution. Two-sided.` +

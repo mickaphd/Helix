@@ -16,13 +16,14 @@ import type {
   NonlinearRegressionParams,
   RegressionCoefficient,
 } from "../types";
-import { pRow, rBool, rVec } from "../column/base";
+import { pRow, rBool, rVec } from "../shared";
 import { describeXY, weightsOf, type Weights } from "./summaries";
 import { splitXY, valuesAt, xyPoints, xyProblem, type DataSet } from "../../lib/dataset";
 import { evalNamedVector } from "../webr";
 import { rowName } from "../grouped/base";
 import { pointKeyOf } from "../../lib/columns";
 import { maxOf, minOf } from "../../lib/summary";
+import { plural } from "../../lib/format";
 
 export const MODEL_LABEL: Record<NonlinearModel, string> = {
   "sigmoidal-4pl-logx": "Sigmoidal, 4PL, X is log(concentration)",
@@ -107,8 +108,8 @@ interface ModelSpec {
   /** Coefficient names, in the order the fit reports them. */
   terms: string[];
   derived?: Derived[];
-  /** Curves of log or ratio forms fit the points with X > 0 only. */
-  positiveX?: boolean;
+  /** The X a curve of a logarithm (above 0) or of a concentration (0, a vehicle, included) takes. */
+  x?: ">" | "≥";
   /** A dose-response curve's formula (its right side) and midpoint, which comparing two
    *  curves shares. */
   dose?: { expr: string; midpoint: string };
@@ -119,9 +120,15 @@ const SIGN = "if(isTRUE(cor(x,y)<0))-1 else 1";
 const FOUR_LOG = "Bottom+(Top-Bottom)/(1+10^((LogEC50-x)*HillSlope))";
 const FOUR_X = "Bottom+(Top-Bottom)/(1+(EC50/x)^HillSlope)";
 const START_LOG = `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`;
-const START_X = `list(Bottom=min(y),Top=max(y),EC50=median(x),HillSlope=${SIGN})`;
-// Each fit takes weights `w` (none: least squares), which ROUT's robust fit gives it.
-const nls = (expr: string, start: string) => `nls(y~${expr},start=${start},weights=w,control=nls.control(maxiter=200))`;
+// Each fit takes weights `w` (none: least squares), which ROUT's robust fit gives it. It has
+// converged when a step would change it by less than 1e-5 of the scatter left, taken as at
+// least 1e-7 of the values: on data that follow the curve exactly, R alone never stops.
+const CONTROL = "control=nls.control(maxiter=200,scaleOffset=1e-7*max(abs(y)))";
+const nls = (expr: string, start: string) => `nls(y~${expr},start=${start},weights=w,${CONTROL})`;
+// Concentrations span decades: the 4PL on them starts from the same curve on their logarithm.
+const START_X =
+  `local({k<-x>0;b<-coef((function(x,y,w)${nls(FOUR_LOG, START_LOG)})(log10(x[k]),y[k],w[k]));` +
+  `list(Bottom=b[["Bottom"]],Top=b[["Top"]],EC50=10^b[["LogEC50"]],HillSlope=b[["HillSlope"]])})`;
 
 /** R: `fit(x, y, w)`, the model's fit (least squares, or weighted by `w`). */
 export const rFit = (model: NonlinearModel) => `fit<-function(x,y,w=NULL)${modelSpec(model).fit}`;
@@ -135,12 +142,12 @@ function modelSpec(model: NonlinearModel): ModelSpec {
     case "cubic":
       return { fit: "lm(y~x+I(x^2)+I(x^3),weights=w)", terms: ["B0", "B1", "B2", "B3"] };
     case "semilog-line": // Y = intercept + slope * ln(X)
-      return { fit: "lm(y~log(x),weights=w)", terms: ["Intercept", "Slope"], positiveX: true };
+      return { fit: "lm(y~log(x),weights=w)", terms: ["Intercept", "Slope"], x: ">" };
     case "hyperbola": // Y = Bmax * X / (Kd + X)
       return {
         fit: nls("Bmax*x/(Kd+x)", "list(Bmax=max(y)*1.1,Kd=median(x))"),
         terms: ["Bmax", "Kd"],
-        positiveX: true,
+        x: "≥",
       };
     case "exponential-growth": // Y = Y0 * exp(K * X); it starts from a line through log(Y)
       return {
@@ -169,7 +176,9 @@ function modelSpec(model: NonlinearModel): ModelSpec {
       return {
         fit: nls(
           "Plateau+(Y0-Plateau)*(PercentFast*0.01*exp(-KFast*x)+(1-PercentFast*0.01)*exp(-KSlow*x))",
-          "local({o<-coef(nls(y~(Y0-Plateau)*exp(-K*x)+Plateau,start=list(Y0=y[which.min(x)],Plateau=y[which.max(x)],K=3/diff(range(x))),weights=w,control=nls.control(maxiter=200)));" +
+          "local({o<-coef(nls(y~(Y0-Plateau)*exp(-K*x)+Plateau,start=list(Y0=y[which.min(x)],Plateau=y[which.max(x)],K=3/diff(range(x))),weights=w," +
+            CONTROL +
+            "));" +
             'list(Y0=o[["Y0"]],Plateau=o[["Plateau"]],KFast=o[["K"]]*3,KSlow=o[["K"]]/3,PercentFast=50)})',
         ),
         terms: ["Y0", "Plateau", "KFast", "KSlow", "PercentFast"],
@@ -188,7 +197,7 @@ function modelSpec(model: NonlinearModel): ModelSpec {
       return {
         fit: nls("Vmax*x/(Km+x)", "list(Vmax=max(y)*1.1,Km=median(x))"),
         terms: ["Vmax", "Km"],
-        positiveX: true,
+        x: "≥",
       };
     case "sigmoidal-4pl-logx": // X is already log10(dose)
       return {
@@ -202,7 +211,7 @@ function modelSpec(model: NonlinearModel): ModelSpec {
         fit: nls(FOUR_X, START_X),
         terms: ["Bottom", "Top", "EC50", "HillSlope"],
         derived: [span],
-        positiveX: true,
+        x: "≥",
         dose: { expr: FOUR_X, midpoint: "EC50" },
       };
     case "agonist-3pl-logx": {
@@ -241,7 +250,7 @@ function modelSpec(model: NonlinearModel): ModelSpec {
         fit: nls(expr, `c(as.list(coef(${nls(FOUR_X, START_X)})),S=1)`),
         terms: ["Bottom", "Top", "EC50", "HillSlope", "S"],
         derived: [span],
-        positiveX: true,
+        x: "≥",
         dose: { expr, midpoint: "EC50" },
       };
     }
@@ -256,8 +265,13 @@ function specOf(model: NonlinearModel, ecx: number | undefined): ModelSpec {
     : spec;
 }
 
-/** Whether a model fits only the points with X > 0 (its curve too). */
-export const positiveXOnly = (model: NonlinearModel) => modelSpec(model).positiveX === true;
+/** Whether a curve of `spec` takes `v` as an X. */
+const takes = (spec: ModelSpec, v: number) => !spec.x || v > 0 || (spec.x === "≥" && v === 0);
+/** The X of `xs` a model fits, and draws its curve on. */
+export function fittedXs(model: NonlinearModel, xs: number[]): number[] {
+  const spec = modelSpec(model);
+  return xs.filter((v) => takes(spec, v));
+}
 
 /** R: `out(m, y, k, w, e)`, a fit's results as a named vector, each name prefixed `k`: R², df,
  *  sum of squares, Sy.x and n; each coefficient's estimate, SE, t, P and 95% CI (`b_i`,
@@ -283,13 +297,18 @@ function rOut(derived: Derived[]): string {
 }
 
 /** The points a model fits: X and the Y data set, on the rows where both hold a number, each
- *  replicate a point (X > 0 for the curves that need it: a vehicle at X = 0 is left out, as
- *  these curves usually are). */
+ *  replicate a point; `left`, how many have an X the curve can't take. */
 function points(x: Column, y: DataSet, spec: ModelSpec) {
   const pairs = xyPoints(x, y);
-  const keep = pairs.x.map((v) => !spec.positiveX || v > 0);
+  const keep = pairs.x.map((v) => takes(spec, v));
   const kept = <T>(list: T[]) => list.filter((_, i) => keep[i]);
-  return { x: kept(pairs.x), y: kept(pairs.y), rows: kept(pairs.rows), columns: kept(pairs.columns) };
+  return {
+    x: kept(pairs.x),
+    y: kept(pairs.y),
+    rows: kept(pairs.rows),
+    columns: kept(pairs.columns),
+    left: keep.filter((k) => !k).length,
+  };
 }
 
 /** R: `routOf(x, y, K, q)`, the ROUT method (Motulsky & Brown, BMC Bioinformatics 2006):
@@ -298,15 +317,15 @@ function points(x: Column, y: DataSet, spec: ModelSpec) {
  *  residuals (interpolated linearly, R's default: what gives Prism's outliers), recomputed at
  *  each step (as reweighted least squares, weights 1 / (1 + (r / RSDR)²)); then, the points ranked by their distance to it, from the 70th percentile on:
  *  the first whose P (t = |residual| / RSDR, N − K df, two-sided) is under Q(N − (i − 1)) / N
- *  is an outlier, and every point farther. `out`: the outliers; `rsdr`, `m`: the robust fit. */
+ *  is an outlier, and every point farther. No RSDR (`z`: 0, as typed), no outlier. `out`: the outliers; `rsdr`, `m`: the robust fit. */
 export const R_ROUT_CURVE =
   `routOf<-function(x,y,K,q){n<-length(y);none<-list(out=rep(FALSE,n),rsdr=NA)\n` +
-  `rsdr<-function(m)quantile(abs(y-fitted(m)),0.6827,names=FALSE)*n/(n-K)\n` +
+  `z<-1e-12*max(abs(y));rsdr<-function(m)quantile(abs(y-fitted(m)),0.6827,names=FALSE)*n/(n-K)\n` +
   `m<-tryCatch(fit(x,y),error=function(e)NULL);if(is.null(m)||n<=K+1)return(none)\n` +
-  `for(it in 1:100){s<-rsdr(m);if(!is.finite(s)||s<=0)break;b<-coef(m)\n` +
+  `for(it in 1:100){s<-rsdr(m);if(!is.finite(s)||s<=z)break;b<-coef(m)\n` +
   `m2<-tryCatch(fit(x,y,1/(1+((y-fitted(m))/s)^2)),error=function(e)NULL);if(is.null(m2))break\n` +
   `m<-m2;if(max(abs(coef(m)-b)/pmax(abs(b),1e-12))<1e-10)break}\n` +
-  `s<-rsdr(m);if(!is.finite(s)||s<=0)return(none);r<-abs(y-fitted(m));o<-order(r);out<-rep(FALSE,n)\n` +
+  `s<-rsdr(m);if(!is.finite(s)||s<=z)return(none);r<-abs(y-fitted(m));o<-order(r);out<-rep(FALSE,n)\n` +
   `for(i in max(1,floor(0.7*n)):n)if(2*pt(-r[o[i]]/s,n-K)<q*(n-(i-1))/n){out[o[i:n]]<-TRUE;break}\n` +
   `list(out=out,rsdr=s,m=m)}`;
 
@@ -354,12 +373,13 @@ export async function runNonlinearRegression(
     return {
       error: "Finding outliers needs the values themselves: a table of summaries holds each data set's mean, SD and N.",
     };
+  const left = sets.reduce((a, s) => a + s.left, 0);
   const nParams = spec.terms.length;
   for (const [i, s] of sets.entries()) {
     const w = weights[i] as Weights | undefined;
     const count = w ? w.w.reduce((a, b) => a + b, 0) : s.x.length;
     if (count < nParams + 1) {
-      const scope = spec.positiveX ? " with X > 0" : "";
+      const scope = spec.x ? ` with X ${spec.x} 0` : "";
       return {
         error:
           `Not enough complete ${w ? "values" : "points"}${scope} in “${s.name}” (${count}) to fit this curve; ` +
@@ -401,7 +421,7 @@ export async function runNonlinearRegression(
       : "");
   const interpolate = unknowns.length
     ? `\n${R_INTERP}\nyu<-sapply(list(${unknownYs.map(rVec).join(",")}),mean)\n` +
-      `ix<-interp(m,yu,${lo},${hi},${rBool(spec.positiveX === true)})\n` +
+      `ix<-interp(m,yu,${lo},${hi},${rBool(spec.x !== undefined)})\n` +
       `c(out(m,y0,"",w0,e0),setNames(yu,paste0("iy_",seq_along(yu)-1)),ix${logX ? ',setNames(10^ix,sub("ix","ic",names(ix)))' : ""})`
     : `\nout(m,y0,"",w0,e0)`;
   // Several data sets: each fitted on its own; one that can't be leaves the others be.
@@ -430,7 +450,7 @@ export async function runNonlinearRegression(
       ? " This model takes X as log(concentration): if X holds concentrations, choose one where X is concentration."
       : "";
     return {
-      error: `This curve could not be fitted to these data: they may not follow its shape.${logHint} Try another model or Y data set.`,
+      error: `This curve couldn't be fitted to these data: they may not follow its shape.${logHint} Try another model or Y data set.`,
     };
   }
 
@@ -439,7 +459,7 @@ export async function runNonlinearRegression(
   const failed = sets.filter((_, i) => v[`s${i}_failed`] != null).map((s) => s.name);
   if (many && failed.length === sets.length) {
     return {
-      error: "These curves could not be fitted to these data: they may not follow its shape. Try another model.",
+      error: "These curves couldn't be fitted to these data: they may not follow its shape. Try another model.",
     };
   }
   const prefix = other ? ["a_", "b_"] : many ? sets.map((_, i) => `s${i}_`) : [""];
@@ -527,6 +547,7 @@ export async function runNonlinearRegression(
       (many ? " Each data set is fitted on its own." : "") +
       (failed.length ? ` ${failed.map((n) => `“${n}”`).join(", ")}: no fit, the data don't follow this curve.` : "") +
       interpolation +
+      (left ? ` ${plural(left, "point")} left out: this curve needs X ${spec.x} 0.` : "") +
       (rout
         ? ` Outliers found by ROUT (Q = ${params?.q ?? 1}%; Motulsky & Brown, 2006), each left out of its data set's fit, ` +
           "which is then least squares on the other points."
@@ -563,7 +584,7 @@ function comparison(spec: ModelSpec, compare: "ec50" | "all"): string {
       ? "m<-fit(c(x0,x1),c(y0,y1),c(w0,w1))"
       : `x<-c(x0,x1);y<-c(y0,y1);w<-c(w0,w1);g<-rep(1:2,c(length(x0),length(x1)));c0<-coef(m0);c1<-coef(m1)\n` +
         `ms<-lapply(c(mean(c(c0[["${midpoint}"]],c1[["${midpoint}"]])),c0[["${midpoint}"]],c1[["${midpoint}"]]),` +
-        `function(s)tryCatch(nls(y~${indexed},start=list(${start},${midpoint}=s),weights=w,control=nls.control(maxiter=200)),error=function(e)NULL))\n` +
+        `function(s)tryCatch(nls(y~${indexed},start=list(${start},${midpoint}=s),weights=w,${CONTROL}),error=function(e)NULL))\n` +
         `ms<-Filter(Negate(is.null),ms);if(!length(ms))stop("no fit with a shared midpoint")\n` +
         `m<-ms[[which.min(sapply(ms,function(f)sum(residuals(f)^2)))]]`;
   return (

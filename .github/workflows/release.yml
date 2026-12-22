@@ -1,8 +1,9 @@
 # Builds Helix for a release: pushing a version tag (v1.1.0) runs the checks, then
-# builds the two DMGs (Apple Silicon, Intel) on GitHub's Macs and attaches them to a
+# builds the two DMGs (Apple Silicon, Intel) on GitHub's Macs, then the Windows installer
+# and portable zip (not signed by a certificate yet) on its Windows, and attaches them to a
 # draft release of that tag, with what Helix updates itself from: each app as a signed
-# `.app.tar.gz` and `latest.json`, which names them. Publishing the draft is what
-# "Check for Updates" sees.
+# `.app.tar.gz` (Windows: the installer) and `latest.json`, which names them. Publishing
+# the draft is what "Check for Updates" sees.
 name: Release
 
 on:
@@ -29,13 +30,16 @@ jobs:
 
   build:
     needs: check
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     permissions:
-      contents: write # to create the release and upload the DMGs
+      contents: write # to create the release and upload its files
     strategy:
-      max-parallel: 1 # each build adds its Mac to the release's latest.json: one at a time
+      max-parallel: 1 # each build adds its system to the release's latest.json: one at a time
       matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -46,9 +50,10 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - run: npm ci
-      # The native side's tests, once (Tauri compiles only with a `dist` folder there).
+      # The native side's tests, once per system (Tauri compiles only with a `dist` folder there).
       - run: mkdir -p dist && cargo test --locked --manifest-path src-tauri/Cargo.toml
-        if: matrix.target == 'aarch64-apple-darwin'
+        if: matrix.target != 'x86_64-apple-darwin'
+        shell: bash
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -71,3 +76,14 @@ jobs:
           releaseBody: |
             Download the DMG for your Mac: **aarch64** for Apple Silicon (M1 and later), **x64** for Intel.
             Open it and drag Helix into the Applications folder.
+      # The program alone with its sample project, for a PC where nothing can be installed.
+      - name: Portable version for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $zip = "Helix_$($env:GITHUB_REF_NAME.TrimStart('v'))_x64-portable.zip"
+          Compress-Archive "src-tauri/target/${{ matrix.target }}/release/Helix.exe", "samples/Helix Sample.hlx" $zip
+          gh release upload $env:GITHUB_REF_NAME $zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

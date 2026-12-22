@@ -3,7 +3,7 @@
 // Mac's, never the project's.
 import * as React from "react";
 import { ExportIcon } from "@phosphor-icons/react";
-import { Section } from "../../components/inspector";
+import { Section } from "../../ui/settings";
 import { useOutline, useProjectStore } from "../../store/use-project-store";
 import type { ProjectNode } from "../../store/types";
 import { fileTitle } from "../../lib/paths";

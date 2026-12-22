@@ -9,6 +9,7 @@ import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../../lib/image-
 import { encodeTiff } from "../../../lib/tiff";
 import { saveExport, type Exported } from "../../../lib/save-export";
 import { reason } from "../../../lib/format";
+import { makesPdf } from "../../../lib/platform";
 
 export type ExportFormat = "png" | "jpeg" | "tiff" | "svg" | "pdf";
 export const EXPORT_FORMATS: { value: ExportFormat; label: string }[] = [
@@ -16,7 +17,7 @@ export const EXPORT_FORMATS: { value: ExportFormat; label: string }[] = [
   { value: "jpeg", label: "JPEG" },
   { value: "tiff", label: "TIFF" },
   { value: "svg", label: "SVG" },
-  { value: "pdf", label: "PDF" },
+  ...(makesPdf ? [{ value: "pdf" as const, label: "PDF" }] : []),
 ];
 const EXTENSION: Record<ExportFormat, string> = { png: "png", jpeg: "jpg", tiff: "tif", svg: "svg", pdf: "pdf" };
 /** Whether a format draws shapes and texts, at any size: no resolution. */

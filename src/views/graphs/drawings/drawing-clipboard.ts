@@ -3,13 +3,12 @@
 // same whatever the axes. The web view's own clipboard events, as the grid's: the native
 // commands reach the page through them.
 import * as React from "react";
-import { readDrawings } from "../../../lib/project-file";
+import { readDrawings } from "../../../store/project-file";
 import { typedIn } from "../../../lib/typing";
 import { placed } from "../../../lib/format";
 import { readStored, writeStored } from "../../../lib/stored";
 import type { Drawing } from "../../../store/types";
-import { pixelOf, plotSize, valuesOf, type PlotElement } from "../plot/plotly";
-import type { Px } from "./drawings";
+import { pixelOf, plotSize, valuesOf, type PlotElement, type Px } from "../plot/plotly";
 
 /** What the clipboard holds them as: Helix's alone (their words go as plain text too). */
 const CLIP = "application/x-helix-drawings";

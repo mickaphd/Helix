@@ -3,10 +3,11 @@
 // collapsed into one graph type via a style toggle). Replicates are drawn each, or
 // as each X's center with its error bars (`xyDrawn`).
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import { splitXY, type Column } from "../../../lib/dataset";
-import { seriesColors, seriesMarker, seriesPoints, type Paint } from "../plot/paint";
+import { seriesColors, seriesPoints, type Paint } from "../plot/paint";
 import { emptyXY, inTableOrder, withRightAxis, XY_AXES, xyLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { withErrors, xyDrawn } from "../plot/traces";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
@@ -22,11 +23,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFig
       name: set.name,
       x: drawn.x,
       y: drawn.y,
-      ...(mode !== "lines"
-        ? drawn.keys
-          ? seriesPoints(paint, set.name, i, drawn.keys)
-          : { marker: seriesMarker(paint, set.name, i) }
-        : {}),
+      ...(mode !== "lines" ? seriesPoints(paint, set.name, i, drawn.keys) : {}),
       ...(mode !== "markers" ? { line: paint.line(set.name, i) } : {}),
       hoverinfo: "x+y",
     };

@@ -27,11 +27,14 @@ export function lineEquation(slope: number, intercept: number | null | undefined
   return !intercept ? term : `${term} ${intercept < 0 ? "−" : "+"} ${num(Math.abs(intercept))}`;
 }
 
-/** "A, B and C": a list as a sentence says it. */
 /** A number placed by hand (a drag, a click on a graph): 6 significant figures, finer than
  *  a pixel, so a file keeps 0.136429, not 0.13642857142857143. */
 export const placed = (n: number) => Number(n.toPrecision(6));
 
+/** A count and its noun: "1 row", "3 rows". */
+export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** "A, B and C": a list as a sentence says it. */
 export const andList = (items: string[]) =>
   items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? "");
 

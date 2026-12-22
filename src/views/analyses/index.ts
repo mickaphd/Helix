@@ -4,7 +4,7 @@
 import { ANALYSES } from "../../stats";
 import type { AnalysisPickerValue } from "../../stats/types";
 import type { Summary, TableData, TableType } from "../../store/types";
-import type { SelectorOption } from "../../components/universal-modal";
+import type { PickerOption } from "../../ui/picker";
 import { groupsOf, readTable } from "../../lib/dataset";
 import { titleCase } from "../../lib/format";
 
@@ -20,7 +20,7 @@ export const analysisLabel = (value: AnalysisPickerValue) =>
           : ANALYSES[value].label,
   );
 
-const optionsFor = (order: AnalysisPickerValue[]): SelectorOption<AnalysisPickerValue>[] =>
+const optionsFor = (order: AnalysisPickerValue[]): PickerOption<AnalysisPickerValue>[] =>
   order.map((value) => ({ value, label: analysisLabel(value) }));
 
 /** Test options for the selector + menu, scoped per table type (each table's columns mean
@@ -31,7 +31,7 @@ const optionsFor = (order: AnalysisPickerValue[]): SelectorOption<AnalysisPicker
  *  the wizard's Paired?/Gaussian? answers resolve to. Shapiro-Wilk is its own entry, and is
  *  offered as "Not sure?" on every Gaussian? question too (see `normality-check.ts`). Transform
  *  or Normalize makes a table computed from this one (lib/transform.ts), not an analysis. */
-export const ANALYSIS_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<AnalysisPickerValue>[]> = {
+const ANALYSIS_OPTIONS_BY_TABLE: Record<TableType, PickerOption<AnalysisPickerValue>[]> = {
   column: optionsFor([
     "descriptive-statistics",
     "shapiro-wilk",
@@ -66,7 +66,7 @@ export const ANALYSIS_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<Analysi
 
 /** The tests computed exactly from each data set's mean, SD and N (stats/column/summaries.ts,
  *  stats/xy/summaries.ts). */
-const SUMMARY_ANALYSES: Partial<Record<TableType, SelectorOption<AnalysisPickerValue>[]>> = {
+const SUMMARY_ANALYSES: Partial<Record<TableType, PickerOption<AnalysisPickerValue>[]>> = {
   column: optionsFor(["descriptive-statistics", "compare-two-groups", "compare-many-groups"]),
   grouped: optionsFor(["two-way-anova", "multiple-t-tests"]),
   xy: optionsFor(["correlation", "linear-regression", "area-under-curve", "nonlinear-regression", "interpolate"]),

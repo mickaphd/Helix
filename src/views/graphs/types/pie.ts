@@ -1,10 +1,11 @@
 // "Pie / donut": one slice per column, sized by the column's total (sum) or mean,
 // each colored as a series. Donut is the same chart with a hole in the center.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import type { Column } from "../../../lib/dataset";
 import { PATTERN_LOOK, type Paint } from "../plot/paint";
 import { pieLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { mean } from "../../../lib/summary";
 
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);

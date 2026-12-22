@@ -4,7 +4,7 @@
 // coefficient of variation and the geometric mean (values above 0 only). Not an
 // inferential test, so there are no `stats` rows.
 import type { AnalysisOutcome, Column } from "../types";
-import { dataGroups, describedBy, R_DESCRIBE, rVec } from "./base";
+import { dataGroups, describedBy, R_DESCRIBE, rVec } from "../shared";
 import { evalNamedVector } from "../webr";
 import { declared, R_DESCRIBE_SUMMARIES, summarizedGroups } from "./summaries";
 

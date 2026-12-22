@@ -31,22 +31,12 @@ import {
   type SourceRow,
   type TwoWayAnovaParams,
 } from "../types";
-import {
-  describe,
-  identical,
-  pairIndices,
-  posthocOf,
-  R_ADJUST,
-  R_CRIT,
-  R_PTUKEY,
-  rBool,
-  rStr,
-  rVec,
-} from "../column/base";
+import { describe, identical, pairIndices, posthocOf, R_ADJUST, R_CRIT, R_PTUKEY, rBool, rStr, rVec } from "../shared";
 import { evalNamedVector } from "../webr";
 import { pooledGroups } from "../column/summaries";
 import { isOneOf, type Factors } from "../../store/types";
 import { R_MAXIMUM_T } from "../column/anova";
+import { plural } from "../../lib/format";
 import {
   cellRows,
   completeSubjects,
@@ -252,7 +242,7 @@ function correctedPosthoc(
         ]);
         parts.push(
           `{a<-Y[gs==${rStr(g)},${i + 1}];b<-Y[gs==${rStr(g)},${j + 1}];d<-a-b;n<-length(d);` +
-            `s<-sd(d)/sqrt(n);t<-abs(mean(d))/s;${ci("mean(a)-mean(b)", rowNames.length, "n-1")}}`,
+            `s<-sd(d)/sqrt(n);if(s<=1e-13*max(abs(Y)))s<-NA;t<-abs(mean(d))/s;${ci("mean(a)-mean(b)", rowNames.length, "n-1")}}`,
         );
         family.push(groupNames.indexOf(g));
       }
@@ -268,7 +258,7 @@ function correctedPosthoc(
         parts.push(
           `{e<-Y[,${r + 1}];m<-tapply(e,gs,mean);k<-tapply(e,gs,length);dfe<-length(e)-nlevels(gs);` +
             `mse<-sum((e-m[gs])^2)/dfe;s<-sqrt(mse*(1/k[[${rStr(a)}]]+1/k[[${rStr(b)}]]));` +
-            `t<-abs(m[[${rStr(a)}]]-m[[${rStr(b)}]])/s;${ci(`m[[${rStr(a)}]]-m[[${rStr(b)}]]`, groupNames.length, "dfe")}}`,
+            `if(s<=1e-13*max(abs(Y)))s<-NA;t<-abs(m[[${rStr(a)}]]-m[[${rStr(b)}]])/s;${ci(`m[[${rStr(a)}]]-m[[${rStr(b)}]]`, groupNames.length, "dfe")}}`,
         );
         family.push(r);
       }
@@ -414,7 +404,7 @@ async function runRepeatedMeasures(
     // No scatter within subjects: nothing is testable. Between subjects only (each group's
     // subjects alike on average): the groups' effect alone isn't.
     `if(${R_FLAT('e2$"Sum Sq"[3]')})c(flat=1) else{gf<-${R_FLAT('e1$"Sum Sq"[2]')};` +
-    `${gg};c(gflat=gf,gS=if(gf)NA else e1$"F value"[1],gDf=e1$Df[1],gP=if(gf)NA else e1$"Pr(>F)"[1],gDfResid=e1$Df[2],gMse=if(gf)NA else e1$"Sum Sq"[2]/e1$Df[2],` +
+    `${gg};c(gflat=gf,gS=if(gf)NA else e1$"F value"[1],gDf=e1$Df[1],gP=if(gf)NA else e1$"Pr(>F)"[1],gDfResid=e1$Df[2],` +
     `${within("r", 'e2$"F value"[1]', "e2$Df[1]", "e2$Df[3]", 'e2$"Pr(>F)"[1]')},` +
     `${within("i", 'e2$"F value"[2]', "e2$Df[2]", "e2$Df[3]", 'e2$"Pr(>F)"[2]')},` +
     `eps=e,` +
@@ -422,6 +412,9 @@ async function runRepeatedMeasures(
     `gSS=e1$"Sum Sq"[1],gD=e1$Df[1],gMS=e1$"Sum Sq"[1]/e1$Df[1],sSS=e1$"Sum Sq"[2],sD=e1$Df[2],sMS=e1$"Sum Sq"[2]/e1$Df[2],` +
     `rSS=e2$"Sum Sq"[1],rD=e2$Df[1],rMS=e2$"Sum Sq"[1]/e2$Df[1],iSS=e2$"Sum Sq"[2],iD=e2$Df[2],iMS=e2$"Sum Sq"[2]/e2$Df[2],` +
     `eSS=e2$"Sum Sq"[3],eD=e2$Df[3],eMS=e2$"Sum Sq"[3]/e2$Df[3],` +
+    // Two groups within a row: their subjects differ by both strata's scatter, its df Satterthwaite's.
+    `{b<-e1$"Sum Sq"[2]/e1$Df[2];w<-${q - 1}*e2$"Sum Sq"[3]/e2$Df[3];` +
+    `c(cMS=(b+w)/${q},cD=(b+w)^2/(b^2/e1$Df[2]+w^2/e2$Df[3]))},` +
     // Every subject holds each row: a group's mean is its values', a row's its subjects'.
     `setNames(tapply(rowMeans(Y),gs,mean)[c(${groupNames.map(rStr).join(",")})],paste0("gm_",0:${groupNames.length - 1})),` +
     `setNames(colMeans(Y),paste0("rm_",0:${q - 1}))` +
@@ -431,12 +424,9 @@ async function runRepeatedMeasures(
   if (v.flat != null) return { error: NO_SCATTER };
   const stats = corrected ? [{ label: "Geisser-Greenhouse epsilon", value: v.eps ?? null }] : [];
   const { groups } = await describe(byGroup(values, group));
-  // Groups (between-subjects) comparisons use the "Error: id" stratum's residual;
-  // rows (within-subject) comparisons use the "Error: id:r" stratum's — an
-  // approximation of Prism's exact RM multiple-comparisons SE, using each effect's
-  // own pooled error term.
-  const mse = params.posthocTarget === "groups" ? v.gMse : v.eMS;
-  const dfResid = params.posthocTarget === "groups" ? v.gDfResid : v.rDfResid;
+  // Rows (within-subject) comparisons use the residual within subjects; groups within a row,
+  // the scatter of subjects at one row: both strata's together.
+  const [mse, dfResid] = params.posthocTarget === "groups" ? [v.cMS, v.cD] : [v.eMS, v.eD];
   const comparisons = posthoc
     ? posthoc.labels.map(([group1, group2], k): ComparisonRow => ({
         group1,
@@ -486,9 +476,7 @@ async function runRepeatedMeasures(
             .map((g) => ` “${g}” has one subject: its rows can't be compared.`)
             .join("")
         : "") +
-      (dropped > 0
-        ? ` ${dropped} replicate column${dropped === 1 ? "" : "s"} excluded (missing a value in at least one row).`
-        : ""),
+      (dropped > 0 ? ` ${plural(dropped, "replicate column")} excluded (missing a value in at least one row).` : ""),
     comparisons,
     comparisonsLabel: comparisons?.length ? familiesLabel(params, factors) : undefined,
   };

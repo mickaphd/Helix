@@ -67,7 +67,13 @@ export async function evalNamedVector(code: string): Promise<RVector> {
   for (const [, name] of code.matchAll(/library\((\w+)\)/g)) if (PACKAGES.has(name)) await install(webR, name);
   const shelter = await new webR.Shelter();
   try {
-    const result = await shelter.evalR(`local({${code}})`).catch((err: unknown) => {
+    const result = await shelter.evalR(`local({${code}})`).catch(async (err: unknown) => {
+      // R itself broken by it, not only this code: the next call starts another.
+      await webR.evalRVoid("NULL").catch(() => {
+        engine = null;
+        installed.clear();
+        webR.close();
+      });
       // R says "Error in `call`: reason". The call is our generated code: keep the reason.
       throw new Error(String(err instanceof Error ? err.message : err).replace(/^Error in `[^`]*`\s*:\s*/, ""));
     });

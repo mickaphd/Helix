@@ -8,9 +8,10 @@
 // diagnostic test (rows: test positive, negative; columns: condition present, absent),
 // its sensitivity, specificity and predictive values (Wilson's CIs). One R round-trip.
 import type { AnalysisOutcome, ChiSquareParams, Column, StatRow } from "../types";
-import { dataGroups, pairedGroups, rBool } from "../column/base";
+import { dataGroups, pairedGroups, rBool } from "../shared";
 import { evalNamedVector } from "../webr";
 import { num } from "../../lib/format";
+import { rowName } from "../grouped/base";
 
 type Test = NonNullable<ChiSquareParams["test"]>;
 
@@ -31,9 +32,13 @@ const SUBTITLES: Record<Test, string> = {
 
 /** R: `wil(x, n)`, the Wilson score 95% CI of the proportion x / n. */
 const R_WILSON =
-  "wil<-function(x,n){z<-qnorm(0.975);p<-x/n;c0<-(p+z^2/(2*n))/(1+z^2/n);h<-z*sqrt(p*(1-p)/n+z^2/(4*n^2))/(1+z^2/n);c(c0-h,c0+h)}";
+  "wil<-function(x,n){z<-qnorm(0.975);p<-x/n;c0<-(p+z^2/(2*n))/(1+z^2/n);h<-z*sqrt(p*(1-p)/n+z^2/(4*n^2))/(1+z^2/n);c(if(x==0)0 else c0-h,if(x==n)1 else c0+h)}";
 
-export async function runChiSquare(columns: Column[], params?: ChiSquareParams): Promise<AnalysisOutcome> {
+export async function runChiSquare(
+  columns: Column[],
+  params: ChiSquareParams | undefined,
+  titles: (string | null)[],
+): Promise<AnalysisOutcome> {
   const cols = dataGroups(columns).length;
   if (cols < 2) return { error: "A contingency table needs at least 2 group columns." };
 
@@ -58,13 +63,19 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
     return {
       error: `The chi-square test for trend needs 2 columns and 3 rows or more; this table is ${rows} × ${cols}.`,
     };
-  if (test === "trend" && matrix.some(([a, b]) => a + b === 0))
-    return { error: "The chi-square test for trend needs a count in every row." };
+  // A group or an outcome no one is in: nothing to compare it on.
+  const counted = titles.flatMap((_, r) => (dataGroups(columns).every((c) => c.byRow[r] != null) ? [r] : []));
+  const empty =
+    groups.find((g) => g.values.every((v) => v === 0))?.name ??
+    matrix.flatMap((row, i) => (row.every((v) => v === 0) ? [rowName(titles, counted[i])] : []))[0];
+  if (empty) return { error: `“${empty}” holds no subject: every row and every column needs a count above 0.` };
   // Fisher's exact test sums the probability of every table with these margins: beyond
   // ten million subjects, more than R can hold.
   const total = flat.reduce((a, v) => a + v, 0);
   if (is2x2 && total > 1e7)
-    return { error: `Fisher's exact test takes up to 10,000,000 subjects in all; this table holds ${num(total)}.` };
+    return {
+      error: `A 2 × 2 table takes up to 10,000,000 subjects in all (its odds ratio is Fisher's); this one holds ${num(total)}.`,
+    };
 
   // as.numeric() drops R's own names ("X-squared", "df"…): the keys are only ours.
   const m = `m<-matrix(c(${flat.join(",")}),nrow=${rows},byrow=TRUE)`;

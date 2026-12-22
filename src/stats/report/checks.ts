@@ -3,8 +3,9 @@
 // expected counts of a chi-square, a Cox model's proportional hazards. A check never stops a
 // test: it says whether a condition holds and, when it doesn't, what to consider instead.
 import { andList, num, pText } from "../../lib/format";
-import { dataGroups, pairedGroups, rVec, type Group } from "../column/base";
-import { flattenGrouped } from "../grouped/base";
+import { asGroup, dataGroups, pairedGroups, R_DIFF, rVec, type Group } from "../shared";
+import { flattenGrouped, groupRows, pairedGroupRows } from "../grouped/base";
+import { R_TWO_WAY } from "../grouped/two-way-anova";
 import { pickXY } from "../xy/linear-regression";
 import { evalNamedVector } from "../webr";
 import { summarizedGroups } from "../column/summaries";
@@ -49,19 +50,45 @@ function normalityCheck(n: Normality, v: Record<string, number | null>): Check |
   };
 }
 
-/** R: a grouped table's residuals, each value less its cell's mean (a group at a row). */
+/** R: what a matched test takes for normal, from its groups' complete rows: two groups'
+ *  differences; of more, the residuals once each subject's level and each group's are out. */
+const matchedResiduals = (gs: Group[]) =>
+  gs.length === 2
+    ? `${rVec(gs[0].values)}-${rVec(gs[1].values)}`
+    : `{M<-cbind(${gs.map((g) => rVec(g.values)).join(",")});as.vector(M-outer(rowMeans(M),colMeans(M),"+")+mean(M))}`;
+
+/** R: a grouped table's residuals, each value less its cell's mean (a group at a row); with one
+ *  value per cell, less what the groups and rows alone make of it. */
 function cellResiduals(columns: Column[]): string {
   const { values, group, row } = flattenGrouped(columns);
+  if (new Set(group.map((g, i) => `${g}\u0000${row[i]}`)).size === values.length) {
+    const codes = (names: string[]) => rVec(names.map((n) => names.indexOf(n)));
+    return (
+      `{${R_TWO_WAY}\nv<-${rVec(values)};g<-factor(${codes(group)});r<-factor(${codes(row)});` +
+      `m<-fit2(unclass(table(g,r)),tapply(v,list(g,r),mean));v-m[cbind(as.integer(g),as.integer(r))]}`
+    );
+  }
   const cell = group.map((g, i) => `${g}\u0000${row[i]}`);
   const codes = new Map([...new Set(cell)].map((c, i) => [c, i]));
   return `{v<-${rVec(values)};k<-${rVec(cell.map((c) => codes.get(c)!))};v-ave(v,k)}`;
 }
 
-/** Shapiro-Wilk's P on a grouped table's residuals, as an ordinary two-way ANOVA's Checks
- *  test them (none when they can't be: under 3, or all alike). */
-export async function residualsNormality(columns: Column[]): Promise<number | null> {
-  return (await evalNamedVector(`${R_SW};c(p=sw(${cellResiduals(columns)}))`)).p ?? null;
+/** Shapiro-Wilk's P on a grouped table's residuals, or a matched test's (`matched`), as the
+ *  Checks test them (none when they can't be: under 3, or all alike). */
+export async function residualsNormality(columns: Column[], matched: boolean): Promise<number | null> {
+  const r = matched ? matchedResiduals(pairedGroups(columns)) : cellResiduals(columns);
+  return (await evalNamedVector(`${R_SW};c(p=sw(${r}))`)).p ?? null;
 }
+
+/** A rank test's lowest one-tailed P (R), and what it is the lowest of. */
+interface Floor {
+  r: string;
+  of: string;
+}
+/** …of two groups of `m` and `n` values (their ranks wholly apart), and of the differences `d`
+ *  (R; all one way, those of 0 left out). */
+const floorOfTwo = (m: number, n: number) => `1/choose(${m + n},${m})`;
+const floorOfOne = (d: string) => `2^-length(dif(${d}))`;
 
 const named = (groups: Group[]) => groups.map((g) => ({ name: `“${g.name}”`, r: rVec(g.values) }));
 const logs = (groups: Group[]) => groups.map((g) => ({ name: `“${g.name}”`, r: `log(${rVec(g.values)})` }));
@@ -80,13 +107,22 @@ export async function checksOf(
   const summaries = columns.some((c) => c.spread);
   const checks: Check[] = [];
   let normality: Normality | undefined;
+  let floors: Floor[] = [];
   let extra = ""; // more R, its names its own
   let after: (v: Record<string, number | null>) => void = () => {};
 
   switch (type) {
     case "compare-two-groups": {
-      if (p?.gaussian === false) return [];
       const two = groups().slice(0, 2);
+      if (p?.gaussian === false) {
+        const [a, b] = p.paired ? pairedGroups(two) : two;
+        if (!a || !b) return [];
+        const [m, n] = [a.values.length, b.values.length];
+        floors = p.paired
+          ? [{ r: floorOfOne(`${rVec(a.values)},${rVec(b.values)}`), of: "with so few pairs that differ" }]
+          : [{ r: floorOfTwo(m, n), of: `with ${m} and ${n} values` }];
+        break;
+      }
       if (p?.paired) {
         const [a, b] = pairedGroups(two);
         if (!a || !b) return [];
@@ -95,7 +131,7 @@ export async function checksOf(
           parts: [
             {
               name: ratio ? `the log ratios “${a.name}” / “${b.name}”` : `the differences “${a.name}” − “${b.name}”`,
-              r: ratio ? `log(${rVec(a.values)}/${rVec(b.values)})` : `${rVec(a.values)}-${rVec(b.values)}`,
+              r: ratio ? `log(${rVec(a.values)}/${rVec(b.values)})` : matchedResiduals([a, b]),
             },
           ],
           what: ratio ? "of the log ratios" : "of the differences",
@@ -126,7 +162,13 @@ export async function checksOf(
       break;
     }
     case "one-sample-t":
-      if (p?.gaussian === false) return [];
+      if (p?.gaussian === false) {
+        floors = groups().map((g) => ({
+          r: floorOfOne(`${rVec(g.values)},${Number(p.hypotheticalValue ?? 0)}`),
+          of: `for “${g.name}”`,
+        }));
+        break;
+      }
       normality = p?.lognormal
         ? { parts: logs(groups()), what: "of each column's logarithms", instead: "The Wilcoxon signed-rank test" }
         : { parts: named(groups()), what: "of each column", instead: "The Wilcoxon signed-rank test" };
@@ -176,12 +218,7 @@ export async function checksOf(
       const gs = pairedGroups(columns);
       if (gs.length < 2) return [];
       normality = {
-        parts: [
-          {
-            name: "the residuals",
-            r: `{M<-cbind(${gs.map((g) => rVec(g.values)).join(",")});as.vector(M-outer(rowMeans(M),colMeans(M),"+")+mean(M))}`,
-          },
-        ],
+        parts: [{ name: "the residuals", r: matchedResiduals(gs) }],
         what: "of the residuals",
         instead: "The Friedman test",
       };
@@ -201,6 +238,17 @@ export async function checksOf(
         what: "of the residuals",
         instead: "The Scheirer-Ray-Hare test",
       };
+      break;
+    }
+    case "multiple-t-tests": {
+      if (p?.gaussian !== false) return [];
+      const pairs = p.paired ? pairedGroupRows(columns) : undefined;
+      const [a, b] = pairs ? [pairs.rowsA, pairs.rowsB] : [...groupRows(columns).values()];
+      const rows = a.flatMap((x, r) => (x.length > 1 && b[r]?.length > 1 ? [[x, b[r]]] : []));
+      const each = rows.map(([x, y]) =>
+        p.paired ? floorOfOne(`${rVec(x)},${rVec(y)}`) : floorOfTwo(x.length, y.length),
+      );
+      floors = [{ r: `min(${each.join(",")})`, of: "in any row, before any correction" }];
       break;
     }
     case "linear-regression": {
@@ -223,8 +271,8 @@ export async function checksOf(
         ? [columns.find((c) => c.values.length)?.name, result.correlations[0].variable]
         : result.groups.map((g) => g.name);
       const parts = names
-        .map((n) => columns.find((c) => c.name === n || c.set === n))
-        .filter((c): c is Column => c !== undefined);
+        .map((n) => asGroup({ name: n ?? "", columns: columns.filter((c) => c.name === n || c.set === n) }))
+        .filter((g) => g.values.length);
       normality = { parts: named(parts), what: "of each variable", instead: "Spearman's correlation" };
       break;
     }
@@ -263,6 +311,21 @@ export async function checksOf(
     }
     default:
       return [];
+  }
+
+  if (floors.length) {
+    const tails = p?.tails === "less" || p?.tails === "greater" ? 1 : 2;
+    extra = `,{${R_DIFF}\n${tails}*c(${floors.map((f, i) => `floor_${i}=${f.r}`).join(",")})}`;
+    after = (v) => {
+      const short = floors.map((f, i) => ({ ...f, p: v[`floor_${i}`] ?? 0 })).filter((f) => f.p >= 0.05);
+      if (short.length)
+        checks.push({
+          ok: false,
+          text:
+            "Number of values: too few for this test to reach P < 0.05, however large the difference. " +
+            `The lowest P it can give is ${andList(short.map((f) => `${num(f.p)} ${f.of}`))}.`,
+        });
+    };
   }
 
   const v = await evalNamedVector(`${R_SW};c(${normality ? normalityR(normality) : "none=NA"}${extra})`);

@@ -2,10 +2,11 @@
 // each bin; bins shared by every data set (lib/histogram.ts: R's hist()), drawn over one
 // another, so their fill shows the others.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import type { Column } from "../../../lib/dataset";
 import { binCounts, binEdges } from "../../../lib/histogram";
 import { xyLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import type { Paint } from "../plot/paint";
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {

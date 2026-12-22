@@ -3,7 +3,7 @@
 // has nothing for this graph, and the section is left out.
 import * as React from "react";
 import { Button, Select, cn } from "../../../ui/controls";
-import { Hint, Row, Stepper } from "../../../components/inspector";
+import { Hint, Row, Stepper } from "../../../ui/settings";
 import type {
   AnalysisPickerValue,
   AnalysisType,
@@ -13,18 +13,27 @@ import type {
 import { analysisLabel } from "../../analyses";
 import { GRAPH_LIMITS, type GraphOptions, type ProjectNode } from "../../../store/types";
 import { andList, isSignificant, pStars } from "../../../lib/format";
-import { GRAPHS, variablePair } from "..";
+import { variablePair } from "..";
 import {
   GROUPED_STARS,
   labelSize,
   lettersFit,
   ranOn,
   starsFit,
+  takesStars,
   type SigComparison,
 } from "../overlays/significance-overlay";
 import { cutoffAsP, cutoffOfP } from "../types/volcano";
-import { CheckLine, Choice, Group, NumRow, ThicknessRow, Toggle, type SetOptions } from "./panel-controls";
-import type { SectionContext } from "./panel-controls";
+import {
+  CheckLine,
+  Choice,
+  Group,
+  NumRow,
+  ThicknessRow,
+  Toggle,
+  type SetOptions,
+  type SectionContext,
+} from "./panel-controls";
 
 // The analyses whose results name pairs of columns with a P value.
 const SIGNIFICANCE_SOURCES = new Set<AnalysisType | undefined>([
@@ -41,7 +50,7 @@ const GROUPED_SOURCES = new Set<AnalysisType | undefined>(["two-way-anova", "mul
 export function statisticsControls(c: SectionContext): React.ReactNode {
   const { graphType, options, set } = c;
   const grouped = GROUPED_STARS.has(graphType);
-  if (GRAPHS[graphType].family === "column" || grouped) {
+  if (takesStars(graphType)) {
     // Its stars come from an analysis of exactly the data sets it shows (`starsFit`): one of
     // more data sets has P values corrected for comparisons the graph doesn't show.
     const shown = options.sets?.filter((n) => c.sets.includes(n)) ?? c.sets;

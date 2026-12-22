@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // Checks of graphs: each setting drawn, reference lines, series, points, error bars.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { serializeProjectFile } from "../../src/lib/project-file";
+import { serializeProjectFile } from "../../src/store/project-file";
 import {
   DEFAULT_GRAPH_OPTIONS,
   GRAPH_LIMITS,
@@ -26,26 +26,21 @@ import {
   withOpacity,
   withoutColors,
 } from "../../src/lib/palettes";
-import {
-  choosableSets,
-  GRAPHS,
-  graphGlyph,
-  graphSeries,
-  newGraphOptions,
-  plotColumns,
-  type GraphFigure,
-} from "../../src/views/graphs";
+import { choosableSets, GRAPHS, graphGlyph, graphSeries, newGraphOptions, plotColumns } from "../../src/views/graphs";
 import { readTable } from "../../src/lib/dataset";
 import type { ComparedCell } from "../../src/stats/types";
 import { answersFor, WIZARDS } from "../../src/views/analyses/wizards";
 import {
   starsFit,
+  takesStars,
   addSignificance,
   compactLetters,
   lettersFit,
 } from "../../src/views/graphs/overlays/significance-overlay";
+import { undrawable } from "../../src/views/graphs/use-graph-data";
 import { addNote, movedText } from "../../src/views/graphs/plot/texts";
 import { refLineParts, titleOf, withTitle } from "../../src/views/graphs/plot/layouts";
+import type { GraphFigure } from "../../src/views/graphs/plot/plotly";
 import { paintOf, visibleOutline } from "../../src/views/graphs/plot/paint";
 import { pointsOverAxes, sideBySide, withCaps } from "../../src/views/graphs/plot/traces";
 import { drawnStyle, pointLabels } from "../../src/views/graphs/plot/selection";
@@ -256,6 +251,8 @@ check("every graph with a legend says so, Show legend hides it, and it has no ba
   };
   const gr = {
     columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    groups: 2,
+    replicates: 2,
     rows: [
       ["r1", "1", "2", "3", "4"],
       ["r2", "2", "3", "4", "6"],
@@ -280,6 +277,8 @@ check("every graph with a legend says so, Show legend hides it, and it has no ba
 check("a grouped graph can hold its groups along its axis, each row a series, every point and star its own", () => {
   const data: TableData = {
     columns: ["Title", "Ctrl:Y1", "Ctrl:Y2", "Drug:Y1", "Drug:Y2"],
+    groups: 2,
+    replicates: 2,
     rows: [
       ["4h", "4", "6", "7", "9"],
       ["8h", "5", "5", "10", "12"],
@@ -332,6 +331,8 @@ check("a grouped graph can hold its groups along its axis, each row a series, ev
 check("horizontal bars draw their stars right of the bars, as upright bars draw them above", () => {
   const data: TableData = {
     columns: ["Title", "Ctrl:Y1", "Ctrl:Y2", "Drug:Y1", "Drug:Y2"],
+    groups: 2,
+    replicates: 2,
     rows: [
       ["r1", "4", "6", "7", "9"],
       ["r2", "5", "5", "10", "12"],
@@ -405,6 +406,8 @@ check("horizontal bars can show their points, each over its own bar", () => {
   ok(points.every((p, i) => p.y.every((y) => Math.abs(y - i) < 0.3)));
   const groupedData: TableData = {
     columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    groups: 2,
+    replicates: 2,
     rows: [
       ["r1", "1", "3", "5", "7"],
       ["r2", "2", "4", "6", "8"],
@@ -424,6 +427,8 @@ check("an interleaved scatter can draw its bars behind its points", () => {
   type Trace = { type: string; x: number[]; y: number[] };
   const data: TableData = {
     columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    groups: 2,
+    replicates: 2,
     rows: [
       ["r1", "1", "3", "5", "7"],
       ["r2", "2", "4", null, null],
@@ -628,6 +633,8 @@ check("error bars, the center line drawn with them, and lines take their own sty
   );
   const groupedData = {
     columns: ["Title", "A:Y1", "B:Y1"],
+    groups: 2,
+    replicates: 1,
     rows: [
       [null, "1", "2"],
       [null, "3", "4"],
@@ -648,6 +655,8 @@ check("series take their own dashes and patterns, and a palette can be reversed"
   };
   const grouped = {
     columns: ["Title", "A:Y1", "B:Y1"],
+    groups: 2,
+    replicates: 1,
     rows: [
       [null, "1", "2"],
       [null, "3", "4"],
@@ -785,7 +794,12 @@ check("error bars that go one way have no foot: their caps are at their tips alo
     mode?: string;
     error_y?: { array: number[]; width: number };
   };
-  const grouped = { columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"], rows: [[null, "1", "3", "2", "6"]] };
+  const grouped = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    groups: 2,
+    replicates: 2,
+    rows: [[null, "1", "3", "2", "6"]],
+  };
   const above: GraphOptions = { ...newGraphOptions("grouped-bars"), errorDirection: "above", errorCaps: 8 };
   const built = figureOf("grouped-bars", grouped, above).data;
   const [barA, capA, barB] = withCaps(built, above) as Trace[];
@@ -1078,6 +1092,74 @@ check("points are drawn whole over the axes; one beyond a range typed isn't draw
   const bars = { data: [{ type: "bar", x: [0], y: [1] }, ...fig.data], layout: { yaxis: {} } };
   pointsOverAxes(bars);
   strictEqual((bars.layout.yaxis as { layer?: string }).layer, undefined);
+  // A line still goes to its hidden point, cut at the edge: one legend item for both.
+  const both = {
+    data: [{ type: "scatter", mode: "lines+markers", name: "A", x: [0, 1, 2], y: [0, 120, 50] }],
+    layout: { yaxis: { range: [0, 100] } } as Record<string, unknown>,
+  };
+  pointsOverAxes(both);
+  deepStrictEqual(
+    (both.data as unknown as Record<string, unknown>[]).map((t) => [t.mode, t.y, t.showlegend, t.legendgroup]),
+    [
+      ["lines", [0, 120, 50], false, "A"],
+      ["markers", [0, null, 50], false, "A"],
+      ["lines+markers", [null], undefined, "A"],
+    ],
+  );
+});
+
+check(
+  "what a graph can't draw for what it is, it says; a contingency table's “Stage: I” is a column of its own",
+  () => {
+    const column = (values: string[]): TableData => ({
+      columns: ["Title", "T", "B"],
+      rows: values.map((v) => [null, "1", v]),
+    });
+    const said = (type: GraphType, data: TableData, options: Partial<GraphOptions> = {}) =>
+      undrawable(type, { ...newGraphOptions(type), ...options }, readTable(data).columns);
+    ok(said("survival", column(["0", "2"]))!.startsWith("“B” holds 2: "));
+    strictEqual(said("survival", column(["9", "7"]), { survivalMode: "counts" }), undefined);
+    ok(said("pie", column(["1", "-5"]))!.startsWith("The values of “B” add up to less than 0"));
+    strictEqual(said("pie", column(["8", "-5"])), undefined);
+    ok(said("grouped-stacked", column(["1", "-5"]), { stackAs: "percent" })!.startsWith("“B” holds -5"));
+    deepStrictEqual(
+      figureOf(
+        "grouped-bars",
+        { columns: ["Title", "Stage: I", "Stage: II"], rows: [["r", "1", "2"]] },
+        newGraphOptions("grouped-bars"),
+      ).data.map((t) => (t as { name: string }).name),
+      ["Stage: I", "Stage: II"],
+    );
+  },
+);
+
+check("error bands stop at a gap; bars without errors, or one value's, get no cap", () => {
+  const data: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2"],
+    rows: [["1", "1", "3"], ["2", "2", "6"], ["3", "4", null], ["4", "5", "7"], ["5", "5", "9"]], // prettier-ignore
+    groups: 1,
+    replicates: 2,
+  };
+  const options: GraphOptions = { ...newGraphOptions("grouped-lines"), error: "sd", errorStyle: "band" };
+  const band = figureOf("grouped-lines", data, options).data as { fill?: string; y: (number | null)[] }[];
+  strictEqual(band.filter((t) => t.fill === "tonexty").length, 2);
+  ok(band.slice(0, -1).every((t) => t.y.length === 2 && t.y.every((v) => v !== null)));
+  const above: GraphOptions = { ...newGraphOptions("grouped-bars"), errorDirection: "above", errorCaps: 8 };
+  const [, caps] = withCaps(figureOf("grouped-bars", data, above).data, above) as { y: (number | null)[] }[];
+  ok(Number.isNaN(caps.y[2]));
+  withCaps([{ type: "scatter", x: [1], y: [1], error_y: { visible: false } }], above);
+});
+
+check("a graph wholly on its right axis has no empty left one; stars go where places are groups", () => {
+  const xy: TableData = { columns: ["Title", "X", "Y1"], rows: [[null, "1", "2"], [null, "2", "4"]] }; // prettier-ignore
+  const { layout } = figureOf("xy-scatter", xy, { ...newGraphOptions("xy-scatter"), y2Sets: ["Y1"] });
+  strictEqual((layout.yaxis as { visible?: boolean }).visible, false);
+  deepStrictEqual((["mean-error", "grouped-box", "qq-plot", "xy-scatter"] as GraphType[]).map(takesStars), [
+    true,
+    true,
+    false,
+    false,
+  ]);
 });
 
 check("equal values stand side by side, centered; the others keep their jitter", () => {
@@ -1137,6 +1219,8 @@ check("error bands: around the centers, filled at the band's Fill, on every grap
   };
   const gr = {
     columns: ["Title", "A:Y1", "A:Y2"],
+    groups: 1,
+    replicates: 2,
     rows: [
       ["r1", "1", "3"],
       ["r2", "2", "6"],
@@ -1171,7 +1255,7 @@ check("error bands: around the centers, filled at the band's Fill, on every grap
 });
 
 check("Connected lines show their points or not; before 1.1.5 they always did", () => {
-  const gr = { columns: ["Title", "A:Y1"], rows: [["r1", "1"]] };
+  const gr = { columns: ["Title", "A:Y1"], groups: 1, replicates: 1, rows: [["r1", "1"]] };
   const modes = [true, false].map(
     (showPoints) =>
       (figureOf("grouped-lines", gr, { ...newGraphOptions("grouped-lines"), showPoints }).data[0] as { mode: string })
@@ -1219,6 +1303,8 @@ check("nothing drawn keeps a fixed look: brackets, guide lines, censored ticks, 
   // Every line's color, a series' or the one chosen; the mean line of Mean and error too.
   const two = {
     columns: ["Title", "A:Y1", "B:Y1"],
+    groups: 2,
+    replicates: 1,
     rows: [
       ["r1", "1", "2"],
       ["r2", "3", "4"],

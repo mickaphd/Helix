@@ -3,6 +3,7 @@
 // Cancel button, before its other buttons, as on macOS; Return presses its default one.
 import * as React from "react";
 import { Button } from "./controls";
+import { composing } from "../lib/typing";
 
 interface DialogProps {
   open: boolean;
@@ -57,7 +58,7 @@ export function Dialog({
       }}
       onKeyDown={(e) => {
         // A focused button takes Return itself (Cancel cancels).
-        if (!onReturn || e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        if (!onReturn || e.key !== "Enter" || composing(e)) return;
         if (e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
         onReturn();

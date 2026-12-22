@@ -3,7 +3,7 @@
 // Null on a graph without axes (a pie).
 import * as React from "react";
 import { toggled } from "../../analyses/wizards";
-import { Hint, Row, Stepper } from "../../../components/inspector";
+import { Hint, Row, Stepper } from "../../../ui/settings";
 import { GRAPH_LIMITS, type GraphOptions } from "../../../store/types";
 import { GRAPHS, type AxisKind } from "..";
 import { withTitle } from "../plot/layouts";
@@ -70,6 +70,11 @@ function AxisRows({
   children,
 }: Props & { k: AxisKey; kind?: AxisKind; children?: React.ReactNode }) {
   const scale = options[`${k}Scale`];
+  /** Sets this axis's own option: "Min" is `xMin`, `yMin` or `y2Min`. */
+  const put = (what: string) => (value: unknown) => {
+    const key = `${k}${what}`;
+    set({ [key]: value });
+  };
   return (
     <>
       <TextRow
@@ -77,7 +82,7 @@ function AxisRows({
         value={options.noTitles?.includes(k) ? "" : options[`${k}Label`] || (drawnTitles[k] ?? "")}
         onChange={(label) => set(withTitle(options, k, label))}
         style={options[`${k}TitleStyle`]}
-        onStyle={(style) => set({ [`${k}TitleStyle`]: style })}
+        onStyle={put("TitleStyle")}
       />
       <Stepper
         label="Title spacing (px)"
@@ -85,17 +90,17 @@ function AxisRows({
         value={options[`${k}TitleGap`]}
         {...GRAPH_LIMITS[`${k}TitleGap`]}
         step={2}
-        onChange={(gap) => set({ [`${k}TitleGap`]: gap })}
+        onChange={put("TitleGap")}
       />
       {children}
-      {kind === "scale" && <Scale value={scale} leftOut={logLeftOut[k]} onChange={(s) => set({ [`${k}Scale`]: s })} />}
+      {kind === "scale" && <Scale value={scale} leftOut={logLeftOut[k]} onChange={put("Scale")} />}
       {kind && kind !== "labels" && (
         <>
           <Choice
             label="Numbers"
             help="How the axis writes large and small numbers: in full, as powers of 10, or in E notation."
             value={options[`${k}Numbers`]}
-            onChange={(numbers) => set({ [`${k}Numbers`]: numbers })}
+            onChange={put("Numbers")}
             items={[
               { value: "plain", label: "1000000" },
               { value: "power", label: "10⁶" },
@@ -107,12 +112,7 @@ function AxisRows({
             {(["Min", "Max", "Step"] as const)
               .filter((end) => end !== "Step" || kind !== "scale" || scale === "linear")
               .map((end) => (
-                <NumRow
-                  key={end}
-                  label={end}
-                  value={options[`${k}${end}`]}
-                  onChange={(v) => set({ [`${k}${end}`]: v })}
-                />
+                <NumRow key={end} label={end} value={options[`${k}${end}`]} onChange={put(end)} />
               ))}
           </div>
         </>

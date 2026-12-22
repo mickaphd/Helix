@@ -5,7 +5,7 @@
 import * as React from "react";
 import { MagicWandIcon } from "@phosphor-icons/react";
 import { Button } from "../../../ui/controls";
-import { Row, Section } from "../../../components/inspector";
+import { Row, Section } from "../../../ui/settings";
 import { useOutline, useProjectStore } from "../../../store/use-project-store";
 import { chooseGraph, graphsByTable } from "../graph-menu";
 import { paletteOf } from "../../../lib/palettes";

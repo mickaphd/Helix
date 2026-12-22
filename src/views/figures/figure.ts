@@ -14,6 +14,7 @@ import {
   type ProjectNode,
 } from "../../store/types";
 import { placed } from "../../lib/format";
+import type { Corner } from "../../ui/picked";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -108,12 +109,19 @@ export function around(rects: Rect[]): Rect {
 
 /** Graphs moved to `rect` (what surrounds them), its edges or center drawn to the nearest
  *  line of the others or the page within `reach` px, in each direction; `guides`: the lines
- *  it lines up on. */
-export function snapped(rect: Rect, others: Rect[], page: { width: number; height: number }, reach: number) {
+ *  it lines up on. Moved `along` one axis, it is drawn to nothing on the other. */
+export function snapped(
+  rect: Rect,
+  others: Rect[],
+  page: { width: number; height: number },
+  reach: number,
+  along?: "x" | "y",
+) {
   const lines = linesOf(others, page);
-  const x = nearest([rect.x, rect.x + rect.width / 2, rect.x + rect.width], lines.x, reach);
-  const y = nearest([rect.y, rect.y + rect.height / 2, rect.y + rect.height], lines.y, reach);
-  return { x: rect.x + (x?.by ?? 0), y: rect.y + (y?.by ?? 0), guides: { x: x?.line, y: y?.line } };
+  const x = along === "y" ? undefined : nearest([rect.x, rect.x + rect.width / 2, rect.x + rect.width], lines.x, reach);
+  const y =
+    along === "x" ? undefined : nearest([rect.y, rect.y + rect.height / 2, rect.y + rect.height], lines.y, reach);
+  return { rect: { ...rect, x: rect.x + (x?.by ?? 0), y: rect.y + (y?.by ?? 0) }, guides: { x: x?.line, y: y?.line } };
 }
 
 /** Graphs (what surrounds them: `rect`) resized by dragging its corner `corner` (−1 or 1
@@ -122,7 +130,7 @@ export function snapped(rect: Rect, others: Rect[], page: { width: number; heigh
  *  within `reach`. */
 export function resized(
   rect: Rect,
-  corner: { x: -1 | 1; y: -1 | 1 },
+  corner: Corner,
   dx: number,
   others: Rect[],
   page: { width: number; height: number },
@@ -143,10 +151,13 @@ export function resized(
   const lines = linesOf(others, page);
   const x = nearest([corner.x < 0 ? free.x : free.x + free.width], lines.x, reach);
   const y = nearest([corner.y < 0 ? free.y : free.y + free.height], lines.y, reach);
-  if (x && (!y || Math.abs(x.by) <= Math.abs(y.by)))
-    return { rect: sized(free.width + corner.x * x.by), guides: { x: x.line } };
-  if (y) return { rect: sized(free.width + (corner.y * y.by) / ratio), guides: { y: y.line } };
-  return { rect: free, guides: {} };
+  const byX = x && (!y || Math.abs(x.by) <= Math.abs(y.by));
+  const to = sized(free.width + (byX ? corner.x * x.by : y ? (corner.y * y.by) / ratio : 0));
+  // At its limits, it may not reach the line.
+  const on = (edge: number, line: number) => Math.abs(edge - line) < 0.01;
+  if (byX && on(corner.x < 0 ? to.x : to.x + to.width, x.line)) return { rect: to, guides: { x: x.line } };
+  if (!byX && y && on(corner.y < 0 ? to.y : to.y + to.height, y.line)) return { rect: to, guides: { y: y.line } };
+  return { rect: to, guides: {} };
 }
 
 /** Graphs `rects` (keyed by their place) as `from`, what surrounds them, became `to`: each

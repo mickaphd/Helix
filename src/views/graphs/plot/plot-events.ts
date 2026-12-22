@@ -4,11 +4,12 @@
 // click that hit nothing, Escape, ⌫, a right-click.
 // The graph view says what each does; this module alone knows how Plotly reports them.
 import * as React from "react";
-import type { PlotElement, PlotMove } from "./plotly";
+import { followText, textUnder, type PlotElement, type PlotMove } from "./plotly";
 import type { PlotShape } from "../drawings/drawings";
 import { typedIn } from "../../../lib/typing";
 import { movedText } from "./texts";
 import { keysOf } from "./selection";
+import { rightPress, withCommand } from "../../../lib/platform";
 
 interface PlotHandlers {
   /** A point clicked, by key; `add`: with ⌘ or ⇧. False when the view doesn't pick it (a
@@ -60,6 +61,8 @@ export function usePlotEvents(handlers: PlotHandlers) {
   // Pressed on the plot and not yet a click: only then is Plotly's report of dragged-over
   // points the user's. It reports an empty one too when a redraw clears its rectangle.
   const pressed = React.useRef(false);
+  // Escape pressed during a drag: a text goes back where it was, points dragged over aren't picked.
+  const cancelled = React.useRef(false);
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -69,17 +72,21 @@ export function usePlotEvents(handlers: PlotHandlers) {
       if (arrow) {
         const step = e.shiftKey ? 10 : 1;
         if (latest.current.nudge(arrow[0] * step, arrow[1] * step)) e.preventDefault();
-      } else if (e.key === "Escape") latest.current.escape();
-      else if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey) latest.current.erase();
+      } else if (e.key === "Escape") {
+        cancelled.current = pressed.current;
+        latest.current.escape();
+      } else if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey) latest.current.erase();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const drawn = React.useRef<PlotElement>(null);
   const listen = (el: PlotElement) => {
+    drawn.current = el;
     el.on("plotly_click", (e) => {
       const [key] = keysOf(e.points);
-      if (key) pointClicked.current = latest.current.click(key, e.event.metaKey || e.event.shiftKey);
+      if (key) pointClicked.current = latest.current.click(key, withCommand(e.event) || e.event.shiftKey);
     });
     el.on("plotly_hover", (e) => (hovered.current = keysOf(e.points)[0] ?? null));
     el.on("plotly_unhover", () => (hovered.current = null));
@@ -87,7 +94,7 @@ export function usePlotEvents(handlers: PlotHandlers) {
     el.on("plotly_selected", (e) => {
       if (!e || !pressed.current) return;
       pressed.current = false;
-      latest.current.drag(keysOf(e.points), dragAdds.current);
+      latest.current.drag(cancelled.current ? [] : keysOf(e.points), dragAdds.current);
     });
     // A text moved by hand; a color legend's move comes as a restyle of its trace.
     const names = () => (el.layout.annotations ?? []).map((a) => a.name);
@@ -97,7 +104,7 @@ export function usePlotEvents(handlers: PlotHandlers) {
       const text = movedText(moved as Record<string, number | undefined>, names());
       if (!text) return;
       pressed.current = false; // the press moved a text: no points were dragged over
-      latest.current.moved(text);
+      if (!cancelled.current) latest.current.moved(text);
     };
     el.on("plotly_relayout", onMove);
     el.on("plotly_restyle", ([moved]) => onMove(moved));
@@ -110,7 +117,8 @@ export function usePlotEvents(handlers: PlotHandlers) {
     // it holds is kept first, and ⌫ then deletes what is picked.
     onPointerDownCapture: () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
     onMouseDownCapture: (e: React.MouseEvent) => {
-      if (e.button === 2 || e.ctrlKey) return e.stopPropagation();
+      if (rightPress(e)) return e.stopPropagation();
+      pointClicked.current = false;
       taken.current = latest.current.press(e);
       // The second press of a double-click: what it is on opens its settings.
       if (!taken.current && e.detail === 2) {
@@ -121,12 +129,16 @@ export function usePlotEvents(handlers: PlotHandlers) {
         e.preventDefault();
         return e.stopPropagation();
       }
+      cancelled.current = false;
+      if (drawn.current && textUnder(drawn.current, e.target) !== undefined)
+        followText(drawn.current, e, () => (cancelled.current = true));
       pressed.current = true;
-      dragAdds.current = e.metaKey || e.shiftKey;
+      dragAdds.current = withCommand(e) || e.shiftKey;
     },
+    // Plotly says which point was clicked just after the click itself: only then is it known
+    // to have hit none.
     onClick: (e: React.MouseEvent) => {
-      if (!pointClicked.current && !taken.current) latest.current.missed(e);
-      pointClicked.current = false;
+      if (!taken.current) setTimeout(() => pointClicked.current || latest.current.missed(e));
       taken.current = false;
       pressed.current = false;
     },

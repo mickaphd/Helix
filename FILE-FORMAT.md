@@ -7,25 +7,28 @@ it: your data are never locked into Helix.
 
 - **Old files always open.** Fields are only ever added in new versions, never
   renamed or removed.
-- **Newer files open too.** A version of Helix keeps the fields it doesn't know and
-  writes them back when saving, so opening a newer file in an older Helix loses nothing.
+- **Newer files open too.** A version of Helix keeps the fields it doesn't know of an item, its
+  data, its graph's settings and its drawings, and writes them back when saving. A choice it
+  doesn't know (a newer test, a newer kind of drawing) takes its default or is left out: a file
+  written by a newer Helix (its `helix`) says so as it opens, before anything is saved over it.
 - **Forgiving reading.** Field names and choices are read whatever their case
   (`tableType`, `TableType`, `"XY"`). A value of the wrong type, or a choice Helix doesn't
   offer (a dash `"zigzag"`), falls back to its default; a number beyond what Helix offers
   is brought back within (a point size of 500 reads as 20). A broken item is left out on
-  its own, and Helix says so. A table is put straight: values beyond its last column are left
+  its own, and Helix says so, as it says how many values it couldn't read. A table is put straight: values beyond its last column are left
   out (and said), exclusions and column widths that point nowhere are dropped, and a grouped
   table's `groups` and `replicates` are those of its columns. A file Helix had to change as
   it read it (repaired, or written by an older Helix) opens as edited, and saving it writes it
   up to date.
-- **Nothing about you.** The file holds the project only: no file paths, user
-  names or app state.
+- **Nothing about you.** The file holds the project only: no user name or app state. One
+  exception: an image placed on a figure is found by its path on your disk (`path`).
 
 ## Layout
 
 ```json
 {
   "app": "helix",
+  "helix": "1.1.8",
   "schemaVersion": 1,
   "savedAt": "2026-09-24T12:00:00.000Z",
   "project": {
@@ -37,9 +40,11 @@ it: your data are never locked into Helix.
 }
 ```
 
-- `app` is always `"helix"`. `schemaVersion` and `savedAt` are informative.
+- `app` is always `"helix"`. `helix` (1.1.8 and later) is the version that wrote the file.
+  `schemaVersion` is informative. `savedAt` is when it was saved: Helix asks before it saves over
+  a file whose `savedAt` or length isn't the one it opened (saved meanwhile from another computer).
 - `recovery` is only in the copies Helix keeps of unsaved changes, in its own data folder: the
-  path and title of the project copied. A project you save never has it.
+  path and title of the project copied, and its file's `stamp` (`savedAt` and length). A project you save never has it.
 - `nodes` holds every item, keyed by its `id`.
 - `rootOrder` lists the data tables and figures in sidebar order; `childOrder` the analyses and
   graphs of each table. Items missing from these lists are shown after the others.
@@ -86,7 +91,8 @@ else: an older Helix shows the tables without folders, and keeps them when it sa
   in an XY table the second is X, in a Survival table the time (each subject's row then
   holds 1, event, or 0, censored, in its group's column).
 - `rows`: one list per row, one cell per column, as typed: text, or `null` for an
-  empty cell. Numbers are written as text (`"2.5"`), exactly as entered. A row may
+  empty cell. Numbers are written as text (`"2.5"`), exactly as entered; one written as a JSON
+  number is read too, to about 16 digits. A row may
   be shorter than `columns`: the missing cells are empty.
 - A grouped table names its sub-columns `<group>:<sub-column>` (`"A:Y1"`) and gives
   `groups` and `replicates` (sub-columns per group). Every group's sub-columns have the
@@ -227,7 +233,8 @@ A graph's colors and style are its own:
   its row's title, or its row number, beside it) and `labelOffset` (where that name was
   moved, in pixels from the point, `y` downward); the rest comes from its series and the
   graph. A volcano's genes are their rows alone, `"#row"`; a gene's own style wins
-  over its up / down / not significant look. They follow the table: a renamed column,
+  over its up / down / not significant look. The center of a data set's replicates (Helix
+  1.1.8 and later) is its group's: `"HLX-101#3"`, apart from its values, `"HLX-101:Y1#3"`. They follow the table: a renamed column,
   inserted or deleted rows.
 - `fill`: how opaque bars, boxes, violins and areas are, from 0 to 1; `pointFill`,
   points.
@@ -296,7 +303,7 @@ A graph's colors and style are its own:
   time (`value` is then the mean when it was chosen); a band around it, either side by that
   data set's `band` (`"sd"`, `"sem"` or `"ci"`, its 95% CI) or, without `from`, by `error`, a
   number above 0; `bandFill` (0 to 1, none: 0.2) and `bandColor` (none: the line's).
-- `drawings` (Helix 1.1.2 and later): what was drawn by hand on the plot, 200 at most, in the order drawn (the last over
+- `drawings` (Helix 1.1.2 and later): what was drawn by hand on the plot, in the order drawn (the last over
   the others), each
   with its `kind` (`"line"`, `"arrow"`, `"rect"`, `"ellipse"` or `"text"`) and its place at
   values of the axes (a value on a log axis, never its log; on a pie or donut, Helix 1.1.6
@@ -358,6 +365,9 @@ The other settings, each by graph type where it applies:
 - `title` (the graph's title; empty: none), `axisWidth` (the axes' and ticks' thickness, 0.5
   to 6 pixels) and `background` (`"white"` or `"transparent"`: the sheet, as exported; a
   JPEG stays white).
+- `center`: a graph's centers, `"mean"` or `"median"`; `shape`, how a Mean or median and error
+  graph draws them: `"bar"`, `"point"` or `"line"`; `kind`, how a Box and violin graph draws its
+  values: `"box"` or `"violin"`.
 - `xyStyle`: an XY scatter's `"points"`, `"line"` or `"points+line"`.
 - `pieValue`: a slice is its column's `"sum"` or `"mean"`; `pieShowPercent`: slices
   labeled by their percent (`true`) or their value.
@@ -427,7 +437,8 @@ itself is; Helix before 1.1.4 leaves a figure out.
   graph's own proportions. A graph may be placed several times; a panel of a graph the file
   doesn't have is left out. From Helix 1.1.5, a panel may hold an `image` instead (PNG, JPEG
   or TIFF), never copied into the file: where it is on the disk (`path`), and from the
-  project file's folder (`relative`, written at each save, looked at first), and its size in
+  project file's folder (`relative`, written at each save with "/" between folders, looked at
+  first; kept as it was when none can be written: another disk), and its size in
   px (`width`, `height`, 1 to 100000: its height on the page keeps its proportions, found or not). An
   image found nowhere is shown as an empty box. Helix before 1.1.5 leaves such a panel out.
 - `drawings` (optional): what was drawn by hand on the page (panel letters, arrows…), as a

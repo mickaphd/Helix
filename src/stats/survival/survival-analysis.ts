@@ -7,7 +7,7 @@
 // more, every pair is also compared, corrected for multiplicity.
 import type { AnalysisOutcome, Column, ComparisonRow, StatRow, SurvivalGroupRow, SurvivalParams } from "../types";
 import { evalNamedVector } from "../webr";
-import { CORRECTION_NAMES, pairIndices, rCorrection, rVec } from "../column/base";
+import { CORRECTION_NAMES, pairIndices, rCorrection, rVec } from "../shared";
 import { survivalGroups } from "./base";
 
 const TEST_NAMES: Record<SurvivalParams["curveTest"], string> = {
@@ -16,20 +16,24 @@ const TEST_NAMES: Record<SurvivalParams["curveTest"], string> = {
   gehan: "Gehan-Breslow-Wilcoxon test",
 };
 
-/** R: `chi`, the chi-square comparing groups 1…k of subjects `t`, `s`, `g` by `test`
- *  (`gehan` sums each group's O − E and their covariance, every event time weighted by
- *  the number at risk); `hr`, the log-rank hazard ratio of the first group to the second. */
+/** R: `cmp`, groups 1…k of subjects `t`, `s`, `g` compared by `test`: its chi-square and df,
+ *  each group's observed and expected events and the covariance of the first ones, and the
+ *  log-rank hazard ratio of the first group to the second. `gehan` sums each group's O − E
+ *  and their covariance, every event time weighted by the number at risk. A group whose
+ *  subjects are all gone before the first event compares nothing (no df); none left, or every
+ *  subject's event at one same time, and there is no test (NA). */
 const R_TESTS = `
 gehan<-function(t,s,g,k){u<-sort(unique(t[s==1]));Z<-numeric(k);V<-matrix(0,k,k)
 for(x in u){n<-tabulate(g[t>=x],k);d<-tabulate(g[t==x&s==1],k);N<-sum(n);D<-sum(d)
 Z<-Z+N*(d-n*D/N);if(N>1)V<-V+N^2*D*(N-D)/(N-1)*(diag(n/N,k)-outer(n/N,n/N))}
 list(Z=Z,V=V)}
-quad<-function(Z,V){m<-length(Z)-1;drop(Z[1:m]%*%solve(V[1:m,1:m,drop=FALSE],Z[1:m]))}
-chi<-function(t,s,g,k,test){if(test=="gehan"){w<-gehan(t,s,g,k);return(quad(w$Z,w$V))}
-d<-survdiff(Surv(t,s)~factor(g,levels=1:k))
-if(test=="trend"){x<-1:k;return(sum(x*(d$obs-d$exp))^2/drop(x%*%d$var%*%x))}
-d$chisq}
-hr<-function(t,s,g){d<-survdiff(Surv(t,s)~factor(g,levels=1:2));d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2])}`;
+cmp<-function(t,s,g,k,test){d<-tryCatch(survdiff(Surv(t,s)~factor(g,levels=1:k)),error=function(e)NULL)
+none<-list(chi=NA,df=NA,p=NA,obs=rep(NA,k),exp=rep(NA,k),var=diag(NA,k),hr=NA);if(is.null(d))return(none)
+m<-which(d$exp>0)[-1];if(!length(m))return(none)
+x<-if(test=="trend"){w<-1:k;sum(w*(d$obs-d$exp))^2/drop(w%*%d$var%*%w)}else if(test=="gehan"){
+w<-gehan(t,s,g,k);drop(w$Z[m]%*%solve(w$V[m,m,drop=FALSE],w$Z[m]))}else d$chisq
+df<-if(test=="trend")1 else length(m)
+list(chi=x,df=df,p=pchisq(x,df,lower.tail=FALSE),obs=d$obs,exp=d$exp,var=d$var,hr=d$obs[1]/d$exp[1]/(d$obs[2]/d$exp[2]))}`;
 
 export async function runSurvival(columns: Column[], params: SurvivalParams): Promise<AnalysisOutcome> {
   const groups = survivalGroups(columns);
@@ -40,28 +44,37 @@ export async function runSurvival(columns: Column[], params: SurvivalParams): Pr
   const pairs = k > 2 ? pairIndices(k) : [];
   // Each pair is compared by the same test, the trend's by the log-rank test.
   const pairTest = test === "gehan" ? "gehan" : "logrank";
-  const pair = (i: number, j: number) => `{w<-g==${i + 1}|g==${j + 1};pg<-ifelse(g[w]==${i + 1},1,2)`;
   const r = await evalNamedVector(
     `library(survival);${R_TESTS}
 t<-${rVec(groups.flatMap((g) => g.x))};s<-${rVec(groups.flatMap((g) => g.y))}
 g<-${rVec(groups.flatMap((g, i) => g.x.map(() => i + 1)))};k<-${k}
-x<-chi(t,s,g,k,"${test}");df<-${test === "trend" ? 1 : k - 1}
+d<-cmp(t,s,g,k,"${test}");v<-d$var[1,1];L<-(d$obs[1]-d$exp[1])/v;se<-sqrt(sum(1/d$exp[1:2]))
 q<-quantile(survfit(Surv(t,s)~factor(g,levels=1:k),conf.type="log-log"),0.5)
-d<-survdiff(Surv(t,s)~factor(g,levels=1:k));v<-d$var[1,1];L<-(d$obs[1]-d$exp[1])/v
-c(chi=x,df=df,p=pchisq(x,df,lower.tail=FALSE),more=sum(1:k*(d$obs-d$exp)),
+${
+  pairs.length
+    ? `P<-list(${pairs
+        .map(([i, j]) => `{w<-g==${i + 1}|g==${j + 1};cmp(t[w],s[w],ifelse(g[w]==${i + 1},1,2),2,"${pairTest}")}`)
+        .join(",")})\n`
+    : ""
+}c(chi=d$chi,df=d$df,p=d$p,more=sum(1:k*(d$obs-d$exp)),
 ${groups.map((_, i) => `m_${i}=unname(q$quantile[${i + 1}]),lo_${i}=unname(q$lower[${i + 1}]),hi_${i}=unname(q$upper[${i + 1}])`).join(",")},
 mh=exp(L),mhlo=exp(L-qnorm(0.975)/sqrt(v)),mhhi=exp(L+qnorm(0.975)/sqrt(v)),
-lr=hr(t,s,g),lrlo=hr(t,s,g)*exp(-qnorm(0.975)*sqrt(1/d$exp[1]+1/d$exp[2])),
-lrhi=hr(t,s,g)*exp(qnorm(0.975)*sqrt(1/d$exp[1]+1/d$exp[2])),
+lr=d$hr,lrlo=d$hr*exp(-qnorm(0.975)*se),lrhi=d$hr*exp(qnorm(0.975)*se),
 ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).join(",")}${
       pairs.length
-        ? `,setNames(p.adjust(c(${pairs
-            .map(([i, j]) => `${pair(i, j)};pchisq(chi(t[w],s[w],pg,2,"${pairTest}"),1,lower.tail=FALSE)}`)
-            .join(",")}),"${rCorrection(params.correction)}"),c(${pairs.map(([i, j]) => `"p_${i}_${j}"`).join(",")}))` +
-          pairs.map(([i, j]) => `,hr_${i}_${j}=${pair(i, j)};hr(t[w],s[w],pg)}`).join("")
+        ? `,setNames(p.adjust(sapply(P,function(x)x$p),"${rCorrection(params.correction)}"),` +
+          `c(${pairs.map(([i, j]) => `"p_${i}_${j}"`).join(",")}))` +
+          pairs.map(([i, j], q) => `,hr_${i}_${j}=P[[${q + 1}]]$hr`).join("")
         : ""
     })`,
   );
+
+  if (r.p == null)
+    return {
+      error:
+        "These groups' events can't be compared: at each one, only one group still has subjects at risk, or every " +
+        "subject has it at the same time.",
+    };
 
   const stats: StatRow[] = [
     { label: "Chi-square", value: r.chi ?? null },

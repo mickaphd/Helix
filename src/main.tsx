@@ -7,6 +7,7 @@ import { connectR } from "./stats/webr";
 import { accentColor, evalR, isNative, onFocusChange, setSpinner } from "./native";
 import { checkForUpdatesDaily } from "./updates";
 import { catchContextMenus } from "./text-menu";
+import { fitWindow } from "./lib/platform";
 import "./styles.css";
 
 // Highlights take the accent color chosen in System Settings, read again whenever
@@ -20,6 +21,9 @@ onFocusChange((focused) => focused && syncAccent());
 if (isNative) connectR(evalR);
 // A wheel left by a page reloaded while an analysis ran (the window keeps it) goes.
 if (isNative) setSpinner(null);
+
+// What a window needs on a PC (its ground); nothing on a Mac.
+if (isNative) fitWindow();
 
 // A right-click shows Helix's own menus, never WebKit's.
 if (isNative) catchContextMenus();

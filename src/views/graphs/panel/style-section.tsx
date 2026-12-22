@@ -1,8 +1,8 @@
 // The Format panel's Style section, for every graph: how it is drawn. Null when it has
 // nothing for this graph, and the section is left out.
 import * as React from "react";
-import { Stepper } from "../../../components/inspector";
-import { GRAPH_LIMITS, SAME_AS_FILL, type GraphType } from "../../../store/types";
+import { Stepper } from "../../../ui/settings";
+import { GRAPH_LIMITS, type GraphType } from "../../../store/types";
 import { GRAPHS } from "..";
 import { paletteOf } from "../../../lib/palettes";
 import {
@@ -15,8 +15,8 @@ import {
   ShapeRow,
   ThicknessRow,
   Toggle,
+  type SectionContext,
 } from "./panel-controls";
-import type { SectionContext } from "./panel-controls";
 
 // The graphs that draw a center with error bars; Individual values and Interleaved
 // scatter draw it as a short line, styled with them.
@@ -84,7 +84,7 @@ function fitGroup({ graphType, options, set, analyses }: SectionContext) {
             palette={palette}
             color={options.fitColor}
             same={zero ? "Same as Axes" : "Same as Series"}
-            onChange={(color) => set({ fitColor: color === SAME_AS_FILL ? undefined : color })}
+            onChange={(fitColor) => set({ fitColor })}
           />
         </>
       )}
@@ -102,7 +102,7 @@ function fitGroup({ graphType, options, set, analyses }: SectionContext) {
             palette={palette}
             color={options.bandColor}
             same="Same as Line"
-            onChange={(color) => set({ bandColor: color === SAME_AS_FILL ? undefined : color })}
+            onChange={(bandColor) => set({ bandColor })}
           />
         </>
       )}
@@ -121,9 +121,7 @@ function shapeRows({ options, set }: SectionContext) {
         limits={GRAPH_LIMITS.outline}
         color={options.outlineColor}
         onWidth={(outline) => set({ outline })}
-        onColor={(color, outline = options.outline) =>
-          set({ outlineColor: color === SAME_AS_FILL ? undefined : color, outline })
-        }
+        onColor={(outlineColor, outline = options.outline) => set({ outlineColor, outline })}
       />
     </>
   );
@@ -157,8 +155,8 @@ function pointsGroup({ graphType, options, set }: SectionContext, toggle?: React
             limits={GRAPH_LIMITS.pointOutline}
             color={options.pointOutlineColor}
             onWidth={(pointOutline) => set({ pointOutline })}
-            onColor={(color, pointOutline = options.pointOutline) =>
-              set({ pointOutlineColor: color === SAME_AS_FILL ? undefined : color, pointOutline })
+            onColor={(pointOutlineColor, pointOutline = options.pointOutline) =>
+              set({ pointOutlineColor, pointOutline })
             }
           />
         </>
@@ -184,7 +182,7 @@ function linesGroup({ graphType, options, set }: SectionContext) {
         palette={paletteOf(options)}
         color={options.lineColor}
         same={graphType === "volcano" || graphType === "mean-error" ? "Gray" : "Same as Series"}
-        onChange={(color) => set({ lineColor: color === SAME_AS_FILL ? undefined : color })}
+        onChange={(lineColor) => set({ lineColor })}
       />
     </Group>
   );
@@ -254,7 +252,7 @@ function errorsGroup({ graphType, options, set, replicates, summary }: SectionCo
         palette={paletteOf(options)}
         color={options.errorColor}
         same="Same as Series"
-        onChange={(color) => set({ errorColor: color === SAME_AS_FILL ? undefined : color })}
+        onChange={(errorColor) => set({ errorColor })}
       />
       {bars && (
         <Choice

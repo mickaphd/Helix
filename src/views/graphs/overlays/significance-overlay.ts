@@ -5,13 +5,13 @@
 // error bars), the Y auto-range grown to fit.
 import type { AnalysisOutcome, ComparedCell } from "../../../stats/types";
 import type { GraphOptions, GraphType, ProjectNode } from "../../../store/types";
-import type { Column } from "../../../lib/dataset";
-import { addToLayout, GRAPHS, type GraphFigure } from "..";
+import { GRAPHS } from "..";
+import { addToLayout, type GraphFigure } from "../plot/plotly";
 import { isSignificant, pStars, pText } from "../../../lib/format";
 import { centers, errors } from "../plot/traces";
 import { arranged, groupOffset, perRowStats, rowCountOf, separatedPositions } from "../plot/rows";
 import { INK } from "../plot/paint";
-import { groupsOf, valuesAt } from "../../../lib/dataset";
+import { groupsOf, valuesAt, type Column } from "../../../lib/dataset";
 import { pairKey, rowLabels } from "../../../lib/columns";
 import { headline } from "../../analyses/analysis-results-view";
 
@@ -348,6 +348,9 @@ function lettersOverlay(
 
 /** The grouped graphs that draw stars: each group's values at a row stand side by side. */
 export const GROUPED_STARS = new Set<GraphType>(["grouped-bars", "grouped-hbars", "grouped-scatter", "grouped-box"]);
+/** The graphs that show stars: those whose places are groups (a QQ plot's X is quantiles). */
+export const takesStars = (type: GraphType) =>
+  GROUPED_STARS.has(type) || (GRAPHS[type].family === "column" && type !== "qq-plot");
 /** Those of bars (upright or lying), placed by Plotly in a row's slot. */
 const GROUPED_BARS = new Set<GraphType>(["grouped-bars", "grouped-hbars"]);
 

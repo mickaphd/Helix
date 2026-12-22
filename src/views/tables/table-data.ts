@@ -10,8 +10,9 @@
 // them so they stay attached to their values. (Graphs follow on their own: see
 // store/references.ts.)
 import type { Summary, TableData, TableType } from "../../store/types";
-import { seriesKeyOf } from "../../lib/columns";
+import { columnLetter, heldFor, seriesKeyOf } from "../../lib/columns";
 import { isGrouped, leadOf } from "../../lib/dataset";
+import { parseCell } from "../../lib/numeric";
 
 type Cell = string | null;
 
@@ -21,13 +22,6 @@ export interface Range {
   c0: number;
   r1: number;
   c1: number;
-}
-
-/** Spreadsheet-style letter for a 0-based index: 0→A, 25→Z, 26→AA… */
-function columnLetter(index: number): string {
-  let s = "";
-  for (let n = index; n >= 0; n = Math.floor(n / 26) - 1) s = String.fromCharCode(65 + (n % 26)) + s;
-  return s;
 }
 
 /** Default name of the `i`-th data column (0-based) for a table type. */
@@ -94,8 +88,7 @@ export function renameSubColumn(data: TableData, i: number, name: string) {
     if (c < leadOf(data) || n.slice(seriesKeyOf(n).length + 1) !== names[i]) return n;
     return (renamed[n] = `${seriesKeyOf(n)}:${name}`);
   });
-  const widths = data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [renamed[n] ?? n, w]));
-  return { data: { ...data, columns, widths }, renamed };
+  return { data: { ...data, columns, widths: renamedWidths(data.widths, (n) => heldFor(renamed, n) ?? n) }, renamed };
 }
 
 /** A new table of `groups` groups of sub-columns after `lead` (the Title, and an XY table's
@@ -131,22 +124,34 @@ function remapExcluded(data: TableData, fn: (r: number, c: number) => [number, n
 /** `data` with `rows` typed over its own. An exclusion is its value's: a value corrected
  *  stays excluded, a cell cleared forgets it, so what is typed there next counts. */
 function withRows(data: TableData, rows: Cell[][]): TableData {
+  if (!data.excluded) return { ...data, rows };
   const holds = (of: Cell[][], r: number, c: number) => of[r]?.[c] != null;
-  const kept = (r: number, c: number) => holds(data.rows, r, c) && holds(rows, r, c);
-  return { ...data, rows, excluded: remapExcluded(data, (r, c) => (kept(r, c) ? [r, c] : null)) };
+  const kept = remapExcluded(data, (r, c) => (holds(data.rows, r, c) && holds(rows, r, c) ? [r, c] : null));
+  // None gone: the same list, which redraws no row.
+  return { ...data, rows, excluded: kept?.length === data.excluded.length ? data.excluded : kept };
 }
 
 // ── Cells ──────────────────────────────────────────────────────────────
 
+/** How many columns a block of cells is wide. */
+const widthOf = (block: Cell[][]) => block.reduce((w, row) => Math.max(w, row.length), 0);
+
 /**
  * Writes `block` with its top-left corner at (r, c): typing (1×1) and pasting.
  * Adds rows as needed, and columns too unless the table is grouped (whose
- * columns come from its group structure). `type` names any new columns.
+ * columns come from its group structure). `type` names any new columns;
+ * `excluded`: the block's values to exclude, as "row,col" in it.
  */
-export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][], type: TableType): TableData {
+export function writeBlock(
+  data: TableData,
+  r: number,
+  c: number,
+  cells: Cell[][],
+  type: TableType,
+  excluded: string[] = [],
+): TableData {
   const block = cells.slice(0, Math.max(0, rowLimit(data, type) - r));
-  const blockWidth = block.reduce((w, row) => Math.max(w, row.length), 0);
-  const needCols = isGrouped(data) ? 0 : c + blockWidth - data.columns.length;
+  const needCols = isGrouped(data) ? 0 : c + widthOf(block) - data.columns.length;
   const columns = needCols > 0 ? [...data.columns, ...freshColumnNames(data.columns, type, needCols)] : data.columns;
   const width = columns.length;
   const height = Math.max(data.rows.length, r + block.length);
@@ -160,20 +165,23 @@ export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][
     });
     return row;
   });
-  return { ...withRows(data, rows), columns };
+  const written = { ...withRows(data, rows), columns };
+  const more = excluded.flatMap((key) => {
+    const [i, j] = key.split(",").map(Number);
+    return c + j > 0 && rows[r + i]?.[c + j] != null ? [`${r + i},${c + j}`] : [];
+  });
+  return more.length ? { ...written, excluded: [...new Set([...(written.excluded ?? []), ...more])] } : written;
 }
 
 /** `block` turned over: its rows become columns and its columns rows (Paste Transposed). */
 export function transposed(block: Cell[][]): Cell[][] {
-  const width = block.reduce((w, row) => Math.max(w, row.length), 0);
-  return Array.from({ length: width }, (_, j) => block.map((row) => row[j] ?? null));
+  return Array.from({ length: widthOf(block) }, (_, j) => block.map((row) => row[j] ?? null));
 }
 
 /** How many of `block`'s columns, written from column `c`, a grouped table has no room
  *  for (its columns come from its groups: `writeBlock` adds none). */
 export function columnsBeyond(data: TableData, c: number, block: Cell[][]): number {
-  const width = block.reduce((w, row) => Math.max(w, row.length), 0);
-  return isGrouped(data) ? Math.max(0, c + width - data.columns.length) : 0;
+  return isGrouped(data) ? Math.max(0, c + widthOf(block) - data.columns.length) : 0;
 }
 
 /** Sets every stored cell of `range` to `value` (null clears). */
@@ -271,12 +279,9 @@ export function deleteColumns(data: TableData, at: number, count: number): Table
   };
 }
 
-/** Moves `map[from]` to `map[to]` (widths are keyed by column name). */
-function renameKey<T>(map: Record<string, T> | undefined, from: string, to: string): Record<string, T> | undefined {
-  if (!map || map[from] === undefined) return map;
-  const { [from]: value, ...rest } = map;
-  return { ...rest, [to]: value };
-}
+/** The widths, each under its column's new name. */
+const renamedWidths = (widths: TableData["widths"], to: (name: string) => string) =>
+  widths && Object.fromEntries(Object.entries(widths).map(([name, w]) => [to(name), w]));
 
 /** Renames column `c`, carrying its width over. */
 export function renameColumn(data: TableData, c: number, name: string): TableData {
@@ -285,7 +290,7 @@ export function renameColumn(data: TableData, c: number, name: string): TableDat
   return {
     ...data,
     columns: data.columns.map((n, i) => (i === c ? name : n)),
-    widths: renameKey(data.widths, old, name),
+    widths: renamedWidths(data.widths, (n) => (n === old ? name : n)),
   };
 }
 
@@ -323,7 +328,7 @@ export function pasteNames(
   const renamed = Object.fromEntries(slots.flatMap((old, i) => (final[i] === old ? [] : [[old, final[i]]])));
   const unplaced = Math.max(0, names.length - room);
   if (!Object.keys(renamed).length && final.length === slots.length) return { data, renamed, unplaced };
-  const to = (name: string) => renamed[name] ?? name;
+  const to = (name: string) => heldFor(renamed, name) ?? name;
   const columns = [
     ...data.columns.map((n, c) => (c < lead ? to(n) : to(seriesKeyOf(n)) + n.slice(n.indexOf(":")))),
     ...final.slice(slots.length),
@@ -338,7 +343,7 @@ export function pasteNames(
         columns.length > data.columns.length
           ? data.rows.map((row) => [...row, ...Array<Cell>(Math.max(0, columns.length - row.length)).fill(null)])
           : data.rows,
-      widths: data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [newName.get(n) ?? n, w])),
+      widths: renamedWidths(data.widths, (n) => newName.get(n) ?? n),
     },
     renamed,
     unplaced,
@@ -351,12 +356,7 @@ export function renameGroup(data: TableData, oldKey: string, newKey: string): Ta
     return data;
   }
   const rename = (n: string) => (seriesKeyOf(n) === oldKey && n.includes(":") ? newKey + n.slice(n.indexOf(":")) : n);
-  const widths = data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [rename(n), w]));
-  return {
-    ...data,
-    columns: data.columns.map(rename),
-    widths,
-  };
+  return { ...data, columns: data.columns.map(rename), widths: renamedWidths(data.widths, rename) };
 }
 
 /** Changes how many groups and sub-columns a grouped table has. Every value stays
@@ -437,16 +437,8 @@ export function replicateXY(data: TableData, replicates: number): { data: TableD
   return { data: regroupTable(single, names.length, replicates, "xy"), renamed };
 }
 
-/** Whether regrouping to these counts deletes a value (a group or sub-column beyond them holding one). */
-export function regroupLoses(
-  data: TableData,
-  groups: number,
-  replicates: number,
-  type: "grouped" | "xy" = "grouped",
-): boolean {
-  const kept = new Set(regroupTable(data, groups, replicates, type).columns);
-  return data.columns.some((name, c) => !kept.has(name) && data.rows.some((row) => row[c]));
-}
+/** How many values a table holds: fewer once regrouped, and some would be deleted. */
+export const valuesIn = (data: TableData) => data.rows.reduce((n, row) => n + row.slice(1).filter((c) => c).length, 0);
 
 /** Sets the width of columns `cs`, each the one `widthOf` gives it. */
 export function setColumnWidths(data: TableData, cs: number[], widthOf: (c: number) => number): TableData {
@@ -458,12 +450,14 @@ export function setColumnWidths(data: TableData, cs: number[], widthOf: (c: numb
 
 /**
  * Where ⌘+arrow lands from (r, c), as in Excel: along the data, to the last filled
- * cell before a gap, or across a gap to the next filled cell — never past the
+ * cell before a gap, or across a gap to the next filled cell — never further than the
  * stored rows and columns.
  */
 export function dataEdge(data: TableData, r: number, c: number, dr: number, dc: number): { r: number; c: number } {
   const filled = (r: number, c: number) => data.rows[r]?.[c] != null;
-  const inside = (r: number, c: number) => r >= 0 && c >= 0 && r < data.rows.length && c < data.columns.length;
+  // From an empty cell beyond the data, the way back to it is open.
+  const inside = (r: number, c: number) =>
+    r >= 0 && c >= 0 && (dr <= 0 || r < data.rows.length) && (dc <= 0 || c < data.columns.length);
   if (!inside(r + dr, c + dc)) return { r, c };
   const alongData = filled(r, c) && filled(r + dr, c + dc);
   do {
@@ -473,28 +467,88 @@ export function dataEdge(data: TableData, r: number, c: number, dr: number, dc: 
   return { r, c };
 }
 
+/** The lines of `b` put in `a` before its last ones (none, taken out: the one now there), if any. */
+function spliced(a: unknown[], b: unknown[]): [number, number] | null {
+  if (a.length === b.length || a.at(-1) !== b.at(-1)) return null;
+  const from = b.findIndex((line, i) => line !== a[i]);
+  let end = 1;
+  while (end < Math.min(a.length, b.length) - from && a.at(-1 - end) === b.at(-1 - end)) end++;
+  return from < 0 ? null : [from, Math.max(from, b.length - end - 1)];
+}
+
+/** The cells changed from `a` to `b`, if any, for Undo to show: rows or columns put in or taken
+ *  out are whole, as is a column renamed. */
+export function changedRange(a: TableData, b: TableData): Range | null {
+  const cols = spliced(a.columns, b.columns);
+  if (cols) return { r0: 0, r1: Infinity, c0: cols[0], c1: cols[1] };
+  const rows = spliced(a.rows, b.rows);
+  if (rows) return { r0: rows[0], r1: rows[1], c0: 0, c1: Infinity };
+  const g: Range = { r0: Infinity, r1: -1, c0: Infinity, c1: -1 };
+  const add = (r0: number, c: number, r1 = r0) => {
+    g.r0 = Math.min(g.r0, r0);
+    g.r1 = Math.max(g.r1, r1);
+    g.c0 = Math.min(g.c0, c);
+    g.c1 = Math.max(g.c1, c);
+  };
+  const width = Math.max(a.columns.length, b.columns.length);
+  for (let c = 0; c < width; c++) if (a.columns[c] !== b.columns[c]) add(0, c, Infinity);
+  for (let r = 0; r < Math.max(a.rows.length, b.rows.length); r++) {
+    if (a.rows[r] === b.rows[r]) continue;
+    for (let c = 0; c < width; c++) if ((a.rows[r]?.[c] ?? null) !== (b.rows[r]?.[c] ?? null)) add(r, c);
+  }
+  const [was, now] = [new Set(a.excluded), new Set(b.excluded)];
+  for (const key of new Set([...was, ...now])) {
+    if (was.has(key) === now.has(key)) continue;
+    const [r, c] = key.split(",").map(Number);
+    add(r, c);
+  }
+  return g.r1 < 0 ? null : g;
+}
+
 // A number written with separators R doesn't read: a decimal comma ("1,5"), thousands
-// separators ("11,316,000.0", "1.234.567,5": copied from Excel as shown), text to Helix until
-// converted. Certain ones decide the others: "1,234" (a thousand and more, or one and a bit)
-// is a thousand only in a table holding certain thousands, one and a bit only in a table
-// holding certain decimal commas, else left as it is: never a value a thousand times off.
-// So is "2.500", a number already, in a table whose thousands are certainly points.
+// separators ("11,316,000.0", "1.234.567,5", "12 500", "12'500": copied from Excel as shown), a
+// typographic minus ("−5"), text to Helix until converted. Certain ones decide the others:
+// "1,234" (a thousand and more, or one and a bit) is a thousand only in a table holding certain
+// thousands, one and a bit only in a table holding certain decimal commas, else left as it is:
+// never a value a thousand times off. So is "2.500", a number already, in a table whose
+// thousands are certainly points (none of its points a decimal's, as "0.125").
 const COMMA_DECIMAL = /^[+-]?\d+,\d+$/;
 const EITHER = /^[+-]?[1-9]\d{0,2},\d{3}$/;
 const THOUSANDS = /^[+-]?\d{1,3}(,\d{3}){2,}$|^[+-]?\d{1,3}(,\d{3})+\.\d*$/;
 const POINT_THOUSAND = /^[+-]?[1-9]\d{0,2}\.\d{3}$/;
 const EUROPEAN = /^[+-]?\d{1,3}(\.\d{3}){2,}$|^[+-]?\d{1,3}(\.\d{3})+,\d+$/;
+const SPACED = /^[+-]?\d{1,3}([ \u00a0\u2009\u202f'’]\d{3})+([.,]\d*)?$/;
+
+/** A cell with a plain minus, and no space or apostrophe between its thousands. */
+function bare(cell: string): string {
+  const s = cell.trim().replace(/^[−–](?=[\d.])/, "-");
+  return SPACED.test(s) ? s.replace(/[^\d.,+-]/g, "") : s;
+}
 
 /** A cell as a plain number ("11316000.0", "1.5"), or null when it is none of these; `comma`:
  *  what a "1,234" is in its table (true a decimal comma, false thousands, undefined unknown),
  *  `points`: whether its thousands are points. */
 function plain(cell: string, comma: boolean | undefined, points: boolean): string | null {
-  const s = cell.trim();
+  const s = bare(cell);
   if (points && POINT_THOUSAND.test(s)) return s.replace(".", "");
   if (THOUSANDS.test(s)) return s.replaceAll(",", "");
   if (EUROPEAN.test(s)) return s.replaceAll(".", "").replace(",", ".");
   if (EITHER.test(s)) return comma === undefined ? null : comma ? s.replace(",", ".") : s.replace(",", "");
-  return COMMA_DECIMAL.test(s) ? s.replace(",", ".") : null;
+  if (COMMA_DECIMAL.test(s)) return s.replace(",", ".");
+  return s !== cell.trim() && parseCell(s) !== null ? s : null;
+}
+
+// The few cells that can say so (a comma, two points, a space…), row by row: an edit leaves the
+// other rows as they are, so only those it wrote are read again.
+const MARK = /,|\..*\.|^\s*[−–]|\d[ \u00a0\u2009\u202f'’]\d/;
+const markedCells = new WeakMap<Cell[], string[]>();
+function markedIn(row: Cell[]): string[] {
+  let marked = markedCells.get(row);
+  if (!marked) {
+    marked = row.flatMap((c) => (c !== null && MARK.test(c) ? [c] : []));
+    markedCells.set(row, marked);
+  }
+  return marked;
 }
 
 const separatorCounts = new WeakMap<TableData, { count: number; comma: boolean | undefined; points: boolean }>();
@@ -503,15 +557,16 @@ const separatorCounts = new WeakMap<TableData, { count: number; comma: boolean |
 function separatorsOf(data: TableData) {
   let found = separatorCounts.get(data);
   if (!found) {
-    const cells = data.rows.flat().filter((c): c is string => c !== null);
-    // The few that can say so (a comma, or two points), as each edit reads the table again.
-    const marked = cells.filter((c) => /,|\..*\./.test(c)).map((c) => c.trim());
-    const thousands = marked.some((c) => THOUSANDS.test(c));
-    const european = marked.some((c) => EUROPEAN.test(c));
-    const commas = european || marked.some((c) => COMMA_DECIMAL.test(c) && !EITHER.test(c));
+    const marked = data.rows.flatMap(markedIn);
+    const texts = marked.map(bare);
+    const thousands = texts.some((c) => THOUSANDS.test(c));
+    const european = texts.some((c) => EUROPEAN.test(c));
+    const commas = european || texts.some((c) => COMMA_DECIMAL.test(c) && !EITHER.test(c));
     const comma = thousands === commas ? undefined : commas;
-    const points = !thousands && european;
-    const count = (points ? cells : marked).filter((c) => plain(c, comma, points) !== null).length;
+    const cells = european ? data.rows.flat() : marked;
+    const decimal = (c: Cell) => c?.includes(".") && parseCell(c) !== null && !POINT_THOUSAND.test(c.trim());
+    const points = european && !thousands && !cells.some(decimal);
+    const count = cells.filter((c) => c !== null && plain(c, comma, points) !== null).length;
     found = { count, comma, points };
     separatorCounts.set(data, found);
   }
@@ -530,6 +585,13 @@ export function convertSeparators(data: TableData): TableData {
 
 // ── Clipboard ──────────────────────────────────────────────────────────
 
+/** Where the excluded values of `range` are in it, as "row,col" (its copy keeps them so). */
+export const excludedIn = (data: TableData, range: Range) =>
+  valueKeys(data, range).flatMap((key) => {
+    const [r, c] = key.split(",").map(Number);
+    return data.excluded?.includes(key) ? [`${r - range.r0},${c - range.c0}`] : [];
+  });
+
 /** Stored cells of `range` as tab-separated text, the format Excel and Numbers exchange. */
 export function toTSV(data: TableData, range: Range): string {
   const lines: string[] = [];
@@ -541,40 +603,22 @@ export function toTSV(data: TableData, range: Range): string {
     }
     lines.push(cells.join("\t"));
   }
-  return lines.join("\n");
+  // A last row empty is a row still: its line ends too.
+  return lines.join("\n") + (lines.length > 1 && !lines.at(-1) ? "\n" : "");
 }
+
+// A cell and what ends it: quoted as Excel does (a quote never closed is the text's own), or bare.
+const TSV_CELL = /(?:"([^"]*(?:""[^"]*)*)"|([^\t\n]*))(\t|\n|$)/y;
 
 /** Parses tab-separated text, including Excel's quoted cells (with tabs or line breaks inside). */
 export function parseTSV(text: string): Cell[][] {
   const s = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
-  const rows: Cell[][] = [];
-  let row: Cell[] = [];
-  let cell = "";
-  let quoted = false;
-  const endCell = () => {
-    row.push(cell.trim() || null);
-    cell = "";
-  };
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (quoted) {
-      if (ch !== '"') cell += ch;
-      else if (s[i + 1] === '"')
-        cell += s[++i]; // "" is an escaped quote
-      else quoted = false;
-    } else if (ch === '"' && cell === "") {
-      quoted = true;
-    } else if (ch === "\t") {
-      endCell();
-    } else if (ch === "\n") {
-      endCell();
-      rows.push(row);
-      row = [];
-    } else {
-      cell += ch;
-    }
+  const rows: Cell[][] = [[]];
+  TSV_CELL.lastIndex = 0;
+  for (;;) {
+    const [, quoted, plain, end] = TSV_CELL.exec(s)!;
+    rows.at(-1)!.push((quoted?.replaceAll('""', '"') ?? plain).trim() || null);
+    if (!end) return rows;
+    if (end === "\n") rows.push([]);
   }
-  endCell();
-  rows.push(row);
-  return rows;
 }

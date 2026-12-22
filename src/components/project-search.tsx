@@ -75,8 +75,17 @@ export const SectionTitle = ({ children }: { children: string }) => (
 );
 
 /** The search field, then the results while it holds text, else `children` (the items).
- *  `done`: the search is closed, the keyboard back to the items. */
-export function ProjectSearch({ done, children }: { done: () => void; children: React.ReactNode }) {
+ *  `button`: what stands beside the field, their line then as high as a toolbar; `done`: the
+ *  search is closed, the keyboard back to the items. */
+export function ProjectSearch({
+  button,
+  done,
+  children,
+}: {
+  button: React.ReactNode;
+  done: () => void;
+  children: React.ReactNode;
+}) {
   const { nodes, setActiveNode } = useProjectStore();
   const { tables, figures } = useOutline();
   const { sidebar, setLayout } = useLayout();
@@ -160,8 +169,8 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
 
   return (
     <>
-      <div className="shrink-0 px-2 pb-2">
-        <div className="flex h-7 items-center gap-1.5 rounded-md bg-control px-2 text-secondary">
+      <div className={cn("flex shrink-0 items-center gap-1 pl-2", button ? "h-13 pr-3" : "pr-2 pb-2")}>
+        <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-control px-2 text-secondary">
           <MagnifyingGlassIcon className="size-4 shrink-0" />
           <input
             ref={field}
@@ -201,6 +210,7 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
             </button>
           )}
         </div>
+        {button}
       </div>
       {/* The field stays in sight: only what is under it scrolls. */}
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto">

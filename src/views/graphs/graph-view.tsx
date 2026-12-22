@@ -89,13 +89,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     lack,
     hasData,
   } = useGraphFigure(node, nodes);
-  // A setting chosen again (a choice already on) changes nothing, and leaves no Undo step.
-  const set = (patch: Partial<GraphOptions>) => {
-    const same = (Object.keys(patch) as (keyof GraphOptions)[]).every(
-      (k) => JSON.stringify(patch[k]) === JSON.stringify(options[k]),
-    );
-    if (!same) updateGraph(node.id, { ...options, ...patch });
-  };
+  const set = (patch: Partial<GraphOptions>) => updateGraph(node.id, { ...options, ...patch });
   // A series styled by hand (the Series section's Reset puts them all back).
   const setSeriesStyle = (key: string, style: SeriesStyle) =>
     set({ series: { ...options.series, [key]: { ...options.series?.[key], ...style } } });
@@ -314,7 +308,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     const el = containerRef.current;
     if (!el || !hasData) return;
     let current = true;
-    void loadPlotly().then(async () => {
+    void loadPlotly().then(async (Plotly) => {
       if (!current) return;
       const fig = figure();
       const titles = Object.fromEntries(
@@ -343,6 +337,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         doubleClick: false,
         edits: MOVABLE,
       });
+      if (!containerRef.current) return Plotly.purge(el); // left meanwhile
       if (plottedRef.current !== el) plot.listen(el as PlotElement);
       plottedRef.current = el;
       if (!current) return;
@@ -480,7 +475,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     <TitleField
                       typing={titleTyping}
                       style={options[titleStyleKey(titleTyping.of)]}
-                      onStyle={(style) => set({ [titleStyleKey(titleTyping.of)]: style })}
+                      onStyle={(style) => {
+                        const key = titleStyleKey(titleTyping.of);
+                        set({ [key]: style });
+                      }}
                       onSettings={() =>
                         titleTyping.of === "plot" ? reveal("Title and font") : showAxis(AXIS_GROUPS[titleTyping.of])
                       }

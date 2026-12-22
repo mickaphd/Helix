@@ -36,8 +36,9 @@ export function parseQuery(query: string): { text: string; filters: Filter[] } {
   return { text: words.join(" "), filters };
 }
 
-/** What a result shows once its item is open: a cell (or a whole column), or a drawing. */
-export type Target = { cell: { r: number; c: number }; column?: boolean } | { drawing: number };
+type Cell = { r: number; c: number };
+/** What a result shows once its item is open: a cell (or the cells up to `to`), or a drawing. */
+export type Target = { cell: Cell; to?: Cell } | { drawing: number };
 
 export interface Hit {
   nodeId: string;
@@ -86,7 +87,7 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
       const groups = new Set<string>();
       if (any)
         data.columns.forEach((name, c) => {
-          const target = { cell: { r: 0, c }, column: true };
+          const target = { cell: { r: 0, c }, to: { r: Infinity, c } };
           if (c === 0) return; // the row titles' column
           if (c < lead) add(id, "Column", name, target);
           else if (!groups.has(seriesKeyOf(name))) {

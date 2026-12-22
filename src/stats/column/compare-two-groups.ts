@@ -15,12 +15,13 @@ import {
   pRow,
   R_DIFF,
   R_HEDGES,
+  R_RANKS,
   rAlt,
   sameDifferences,
   rBool,
   type ColumnTestSpec,
   type Group,
-} from "./base";
+} from "../shared";
 
 const DEFAULTS: CompareTwoGroupsParams = {
   paired: false,
@@ -41,7 +42,7 @@ function notes(p: CompareTwoGroupsParams): string {
   const tail = p.tails === "two-sided" ? "Two-tailed P value." : "One-tailed P value.";
   if (!p.gaussian) {
     return p.paired
-      ? `Non-parametric: no normality assumption on the paired differences. ${tail}`
+      ? `Non-parametric: no normality assumption on the paired differences. Pairs with no difference are left out. ${tail}`
       : `Non-parametric: no normality assumption. ${tail}`;
   }
   if (p.paired) {
@@ -66,13 +67,10 @@ function rCode(groups: Group[], p: CompareTwoGroupsParams): string {
   const alt = `alternative="${rAlt(p.tails)}"`;
   if (!p.gaussian) {
     return (
-      `${decl};${R_DIFF};w<-suppressWarnings(${p.paired ? "wilcox.test(dif(g0,g1)" : "wilcox.test(g0,g1"},${alt},conf.int=TRUE));` +
-      // Too few values for a 95% CI: R gives a narrower one, left out.
-      `ci<-if(attr(w$conf.int,"conf.level")<0.95)c(NA,NA) else w$conf.int;` +
-      (p.paired
-        ? `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),ci_lo=ci[1],ci_hi=ci[2],ci=!is.na(ci[1]),mdn=median(g0)-median(g1))`
-        : `ra<-rank(c(g0,g1));sa<-sum(ra[seq_along(g0)]);` +
-          `c(W=unname(w$statistic),p=w$p.value,hl=unname(w$estimate),ci_lo=ci[1],ci_hi=ci[2],ci=!is.na(ci[1]),mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`)
+      `${decl};${R_DIFF}\n${R_RANKS}\nr<-ranks(${p.paired ? "dif(g0,g1),NULL" : "g0,g1"},"${rAlt(p.tails)}");` +
+      `ra<-rank(c(g0,g1));sa<-sum(ra[seq_along(g0)]);` +
+      `c(W=unname(r$w$statistic),p=r$w$p.value,hl=unname(r$hl),ci_lo=r$ci[1],ci_hi=r$ci[2],ci=!is.na(r$ci[1]),` +
+      `mdn=median(g0)-median(g1),sa=sa,sb=sum(ra)-sa)`
     );
   }
   if (p.paired && p.ratio) {

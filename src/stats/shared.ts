@@ -3,8 +3,9 @@
 // resulting numbers. Every number an analysis shows comes from R, its groups'
 // descriptives too (`describe`): the same for every test.
 
-import { maxOf } from "../../lib/summary";
-import { pairKey } from "../../lib/columns";
+import { plural } from "../lib/format";
+import { maxOf } from "../lib/summary";
+import { pairKey } from "../lib/columns";
 import type {
   CORRECTIONS,
   TAILS,
@@ -15,8 +16,8 @@ import type {
   ComparisonRow,
   GroupDescriptives,
   StatRow,
-} from "../types";
-import { evalNamedVector } from "../webr";
+} from "./types";
+import { evalNamedVector } from "./webr";
 
 /** A group as a test sees it: a name and its numbers. */
 export interface Group {
@@ -52,7 +53,7 @@ export function incompleteRows(columns: Column[]): number {
 /** What a matched test says of its rows: complete ones only, and how many it left out. */
 export function matchedRowsNote(columns: Column[]): string {
   const left = incompleteRows(columns);
-  const leftOut = left ? ` ${left} row${left === 1 ? "" : "s"} left out for missing data.` : "";
+  const leftOut = left ? ` ${plural(left, "row")} left out for missing data.` : "";
   return `Uses complete rows only (every subject measured in every group).${leftOut}`;
 }
 
@@ -97,7 +98,7 @@ export const describedBy = (v: Record<string, number | null>, groups: { name: st
   }));
 
 /** Render an R numeric vector literal from values. */
-export const rVec = (values: number[]) => `c(${values.join(",")})`;
+export const rVec = (values: (number | "NA")[]) => `c(${values.join(",")})`;
 
 /** Escape a string for safe embedding in an R double-quoted literal, so a group
  *  or column name containing `"` or `\` can't break (or inject into) the R code. */
@@ -198,31 +199,13 @@ export const ciOf = (key: string, diff: string, se: string, f: string) => ciAt(k
 export const ciAt = (key: string, diff: string, se: string, h: string) =>
   `setNames({d<-${diff};h<-(${h})*(${se});c(d-h,d+h)},c("lo_${key}","hi_${key}"))`;
 
-/** R's `c()` only names an element from an explicit `name = value` tag — a bare
- *  variable reference like `c(p_0_1)` comes back unnamed, so `evalNamedVector`
- *  can't recover it under that key. Post-hoc helpers below return `assign`,
- *  the same keys rewritten as `p_0_1=p_0_1, …`, for embedding in the final `c(...)`. */
-const asNamedArgs = (keys: string[]) => keys.map((k) => `${k}=${k}`).join(",");
-
-/** Dunn's test: pairwise z-tests between each group's mean rank, Bonferroni-corrected
- *  across all `k*(k-1)/2` comparisons — the standard rank-based post-hoc for both
- *  Kruskal-Wallis (global ranks across all groups) and Friedman (within-block ranks).
- *  `rbarSetup` must assign a `Rbar` vector named "G1".."Gk" (each group's mean rank);
- *  `seExpr(i, j)` is the R expression for that pair's standard error. */
-export function dunnPosthocStatements(
-  k: number,
-  rbarSetup: string,
-  seExpr: (i: number, j: number) => string,
-): { setup: string; keys: string[]; assign: string } {
-  const pairs = pairIndices(k);
-  const m = pairs.length;
-  const keys = pairs.map(([i, j]) => `p_${i}_${j}`);
-  const assigns = pairs.map(([i, j], idx) => {
-    const z = `((Rbar[["G${i + 1}"]]-Rbar[["G${j + 1}"]])/(${seExpr(i, j)}))`;
-    return `${keys[idx]}<-pmin(1,2*(1-pnorm(abs(${z})))*${m})`;
-  });
-  return { setup: `${rbarSetup};${assigns.join(";")}`, keys, assign: asNamedArgs(keys) };
-}
+/** R: Dunn's test of every pair of `k` groups, `p_i_j`: a z test between their mean ranks
+ *  (`Rbar`, in the groups' order), Bonferroni-corrected, the standard post-hoc of both
+ *  Kruskal-Wallis (ranks across all groups) and Friedman (ranks within each row). `se`: the
+ *  standard error, R of the pairs' places `i` and `j`. */
+export const rDunn = (k: number, se: string) =>
+  `{ij<-combn(${k},2);i<-ij[1,];j<-ij[2,];` +
+  `setNames(pmin(1,ncol(ij)*2*pnorm(-abs(Rbar[i]-Rbar[j])/(${se}))),paste0("p_",i-1,"_",j-1))}`;
 
 /** The comparisons table: each pair's names, its difference of means and its P value. */
 function buildComparisons(
@@ -319,7 +302,7 @@ export async function runColumnTest<P>(
   const available = (spec.parseGroups ?? dataGroups)(columns, params);
   if (available.length < spec.minGroups) {
     return {
-      error: `This test needs at least ${spec.minGroups} column${spec.minGroups > 1 ? "s" : ""} containing numeric data.`,
+      error: `This test needs at least ${plural(spec.minGroups, "column")} containing numeric data.`,
     };
   }
   // Only the columns the test actually consumes are run and described.
@@ -331,7 +314,7 @@ export async function runColumnTest<P>(
     return {
       error: spec.matched?.(params)
         ? `This test needs at least ${need} rows holding a value in every group; the table has ${n}.`
-        : `“${few.name}” holds ${n} value${n === 1 ? "" : "s"}; this test needs at least ${need} in each group.`,
+        : `“${few.name}” holds ${plural(n, "value")}; this test needs at least ${need} in each group.`,
     };
   }
   const lack = spec.checkGroups?.(groups, params);
@@ -423,11 +406,26 @@ export function noScatter(groups: Group[], test: string): string | undefined {
 /** R: `a − b` as the decimals typed give it. A computer's 13.2 − 12.5 is 0.69999999999999929
  *  and its 1.3 − 0.6 is 0.70000000000000007: the signed-rank test would rank them apart. So
  *  sizes within 1e-13 of the values' scale of the next smaller one are made one (a tie), and
- *  differences within it of 0 are 0; grouped, not rounded, so no two land either side of a
- *  rounding edge. */
+ *  differences within it of 0 are left out, as the test does; grouped, not rounded, so no two
+ *  land either side of a rounding edge. */
 export const R_DIFF =
-  "dif<-function(a,b){d<-a-b;t<-1e-13*max(abs(c(a,b)));d[abs(d)<=t]<-0;m<-abs(d);o<-order(m);" +
+  "dif<-function(a,b){d<-a-b;t<-1e-13*max(abs(c(a,b)));d<-d[abs(d)>t];m<-abs(d);o<-order(m);" +
   "k<-cumsum(c(TRUE,diff(m[o])>t));m[o]<-m[o][match(k,k)];sign(d)*m}";
+
+/** R: `ranks(x, y, alt)`, the rank test of `x` against `y` (the signed-rank test of `x` alone,
+ *  `y` NULL): `w`, R's; `hl`, its Hodges-Lehmann estimate; `ci`, its 95% CI (none when the
+ *  values are too few to reach 95%). Exact (under 50 values), the CI is found from the test's
+ *  own P, by bisection: from each difference (or mean of two) that a shift can cross, `low`
+ *  keeps the lowest the one-sided test doesn't reject. R's own CI takes the signed-rank test
+ *  for symmetric when values are tied (it isn't), and 20 s on two groups of 49 with ties. */
+export const R_RANKS = `shifts<-function(x,y)if(is.null(y)){w<-outer(x,x,"+")/2;w[!lower.tri(w)]}else as.vector(outer(x,y,"-"))
+low<-function(x,y,a){u<-sort(unique(shifts(x,y)));p<-function(m)suppressWarnings(wilcox.test(x-m,y,alternative="greater")$p.value)
+if(p(u[1]-1)>a+1e-14)return(NA);m<-(u[-1]+u[-length(u)])/2;i<-0;j<-length(u)
+while(j-i>1){k<-(i+j)%/%2;if(p(m[k])>a+1e-14)j<-k else i<-k};u[j]}
+ranks<-function(x,y,alt){exact<-length(x)<50&&length(y)<50;w<-suppressWarnings(wilcox.test(x,y,alternative=alt,conf.int=!exact))
+if(!exact)return(list(w=w,hl=w$estimate,ci=w$conf.int));a<-if(alt=="two.sided")0.025 else 0.05
+ci<-c(if(alt=="less")-Inf else low(x,y,a),if(alt=="greater")Inf else -low(-x,if(!is.null(y))-y,a))
+list(w=w,hl=median(shifts(x,y)),ci=if(anyNA(ci))c(NA,NA) else ci)}`;
 
 /** R: Hedges' correction of a Cohen's d with `df` degrees of freedom, exact (none under 2 df). */
 export const R_HEDGES = "J<-function(df)if(df<2)NA else exp(lgamma(df/2)-lgamma((df-1)/2))/sqrt(df/2)";

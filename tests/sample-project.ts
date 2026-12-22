@@ -1,6 +1,6 @@
 /// <reference types="node" />
-// The sample project: HLX-101, a made-up compound against pancreatic cancer, told in eleven
-// tables as a paper tells it (cells, mice, omics, patients), each drawn in several graphs
+// The sample project: HLX-101, a made-up compound against pancreatic cancer, told in twelve
+// tables as a paper tells it (cells; mice, omics, patients, each a folder), each drawn in several graphs
 // sized as a paper's panels, then laid out in two figures. Every graph takes Okabe-Ito's
 // colors (the heatmap, a gradient, Viridis), each arm the same color throughout; every bar
 // shows its points. Realistic data from a fixed seed. A showcase, not the test base: every
@@ -9,7 +9,7 @@
 // draws and every star it shows is a comparison of its analysis.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { serializeProjectFile, type ProjectFilePayload } from "../src/lib/project-file";
+import { serializeProjectFile, type ProjectFilePayload } from "../src/store/project-file";
 import {
   TAG_COLORS,
   type Drawing,
@@ -18,6 +18,7 @@ import {
   type GraphType,
   type ProjectNode,
   type TableData,
+  type TableFolder,
   type TableType,
   type TagColor,
 } from "../src/store/types";
@@ -180,7 +181,7 @@ const text = (x0: number, y0: number, words: string, fontSize?: number): Drawing
       ),
       excluded: ["6,1", "2,4"],
     },
-    "Orthotopic MIA PaCa-2 tumors, 10 mice per arm, caliper volume at day 21. Excluded (⌘E): vehicle mouse 7 " +
+    "Orthotopic MIA PaCa-2 tumors, 10 mice per arm, caliper volume at day 21. Excluded: vehicle mouse 7 " +
       "(measured with the skin fold) and combination mouse 3 (missed two doses). They stay in the table, in blue.",
   );
   analysis("t-volume", "a-volume-desc", "Descriptive statistics", "descriptive-statistics");
@@ -213,6 +214,43 @@ const text = (x0: number, y0: number, words: string, fontSize?: number): Drawing
     sigPairs: [pairKey(VEHICLE, COMBO), pairKey(DRUG, COMBO)],
   });
   note("g-volume-bars", "Mean ± SEM, each dot a mouse. Tukey's test against the vehicle.");
+  // The two cells excluded for a reason of their own: none left that ROUT would call an outlier.
+  analysis("t-volume", "a-volume-rout", "Outliers (ROUT, Q = 1%)", "outliers", { q: 1 });
+  note("a-volume-rout", "Run after the two exclusions: the other mice hold no outlier.");
+}
+
+{
+  // HLX-101's mice weighed before and after dosing: no weight lost, the drug is tolerated.
+  const before = range(10).map(() => normal(22.4, 1.3));
+  const weights = [before, before.map((w) => w + normal(0.4, 0.6))].map((day) => day.map((w) => fixed(w, 1)));
+  table(
+    "t-weight",
+    "Body weight, HLX-101 (g)",
+    "column",
+    {
+      columns: ["Title", "Day 0", "Day 21"],
+      rows: rows(
+        weights,
+        range(10).map((i) => `Mouse ${i + 1}`),
+      ),
+    },
+    "The ten HLX-101 mice weighed before the first dose and at day 21: each row a mouse, so the test is paired.",
+  );
+  analysis("t-weight", "a-weight", "Paired t test", "compare-two-groups", {
+    paired: true,
+    gaussian: true,
+    equalVariance: true,
+    ratio: false,
+    tails: "two-sided",
+  });
+  graph("t-weight", "g-weight", "Before and after", "individual", [200, 340], {
+    ...BARS,
+    bars: true,
+    yLabel: "Body weight (g)",
+    series: { "Day 0": { color: OKABE_ITO[1] }, "Day 21": { color: OKABE_ITO[1] } },
+    sigAnalysisId: "a-weight",
+    sigPairs: [pairKey("Day 0", "Day 21")],
+  });
 }
 
 {
@@ -451,8 +489,10 @@ const TOP_GENES = ["CDKN1A", "GADD45A", "BAX", "PMAIP1", "TP53I3", "MYC", "CCND1
       columns: ["Title", ...names],
       rows: patients.map((p, i) => [`P${String(i + 1).padStart(2, "0")}`, ...p]),
     },
-    "Forty patients at inclusion: one row per patient.",
+    "Forty patients of the biomarker cohort at inclusion: one row per patient. The phase 2 trial is another cohort.",
   );
+  analysis("t-markers", "a-markers-normal", "Normality and lognormality test", "shapiro-wilk");
+  note("a-markers-normal", "CA 19-9 is not normal but lognormal, as its QQ plot shows: log it before a t test.");
   analysis("t-markers", "a-markers-cor", "Correlation matrix (Spearman)", "correlation-matrix", {
     method: "spearman",
   });
@@ -512,7 +552,7 @@ const TOP_GENES = ["CDKN1A", "GADD45A", "BAX", "PMAIP1", "TP53I3", "MYC", "CCND1
         ["Placebo", "7", "43"],
       ],
     },
-    "Phase 2, 100 patients: best response by RECIST 1.1 at week 24.",
+    "Phase 2 trial, 100 patients (not the biomarker cohort): best response by RECIST 1.1 at week 24.",
   );
   analysis("t-response", "a-response", "Fisher's exact test", "chi-square");
   graph("t-response", "g-response", "Stacked bars", "grouped-stacked", [280, 340], {
@@ -542,6 +582,8 @@ const MADE_UP: Drawing[] = [
     color: OKABE_ITO[6],
   },
 ];
+/** What a legend says of the stars over a graph's bars, as Helix draws them. */
+const STARS = "* P < 0.05, ** P < 0.01, *** P < 0.001, **** P < 0.0001.";
 /** Panels placed on an A4 page with their letters: [graph, x, y, width]. */
 function page(panels: [string, number, number, number][], legendAt: number, lines: string[]): Figure {
   return {
@@ -554,7 +596,7 @@ function page(panels: [string, number, number, number][], legendAt: number, line
 
 figure(
   "f-mice",
-  "Figure 1, mice",
+  "Figure 1, cells and mice",
   page(
     [
       ["g-viab", 70, 80, 320],
@@ -566,7 +608,8 @@ figure(
     [
       "Figure 1. HLX-101 slows pancreatic tumors.",
       "A, viability of MIA PaCa-2 cells (mean ± SD of three wells) and the 4PL fits. B, tumor growth (mean ± SEM, 5 mice per arm).",
-      "C, tumor volume at day 21 (mean ± SEM, each dot a mouse; Tukey's test, * P < 0.05). D, survival, with the mice at risk.",
+      "C, tumor volume at day 21 (mean ± SEM, each dot a mouse; Tukey's test). D, survival, with the mice at risk.",
+      STARS,
     ],
   ),
   "Drag a graph from the sidebar to add it; the letters and the legend are drawings (Drawings bar).",
@@ -586,6 +629,7 @@ figure(
       "Figure 2. HLX-101 arrests the cell cycle and raises responses.",
       "A, RNA-seq of treated vs. vehicle tumors (FDR < 0.05, |log2 FC| > 1). B, the ten genes changed most (z-scores).",
       "C, plasma IL-6 (mean ± SEM; Šídák's test). D, objective responses in the phase 2 trial (Fisher's exact test).",
+      STARS,
     ],
   ),
   "Two figures of the paper, each graph following its table live: change a value, the figure follows.",
@@ -600,6 +644,17 @@ tag("a-response", "red", "purple");
 for (const g of ["g-viab", "g-growth", "g-volume-bars", "g-surv", "g-rnaseq", "g-genes", "g-il6-hbars", "g-response"])
   tag(g, "green");
 tag("g-markers", "purple");
+
+// ── Folders ──────────────────────────────────────────────────────────────
+
+// The tables in the sidebar's folders, one per part of the paper; the cells' stay in none.
+const folder = (name: string, color: TagColor, ...tables: string[]) => {
+  const into: TableFolder = { id: `folder-${name.toLowerCase()}`, name, color };
+  for (const id of tables) nodes[id].folder = into;
+};
+folder("Mice", "blue", "t-volume", "t-weight", "t-growth", "t-il6", "t-pk", "t-surv");
+folder("Omics", "purple", "t-rnaseq", "t-genes");
+folder("Patients", "orange", "t-markers", "t-subtypes", "t-response");
 
 // ── Output ───────────────────────────────────────────────────────────────
 

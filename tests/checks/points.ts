@@ -1,13 +1,14 @@
 /// <reference types="node" />
 // Checks of points picked on a graph and styled one by one, and of the volcano plot.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { SAME_AS_FILL, type GraphOptions, type TableData } from "../../src/store/types";
+import { SAME_AS_FILL, type GraphOptions, type GraphType, type TableData, type TableType } from "../../src/store/types";
 import { rowsInserted } from "../../src/views/tables/table-data";
+import { pointKeysIn } from "../../src/views/tables/grid-menu";
 import { followTable } from "../../src/store/references";
 import { GRAPHS, newGraphOptions, plotColumns } from "../../src/views/graphs";
 import { readTable } from "../../src/lib/dataset";
-import { paintOf } from "../../src/views/graphs/plot/paint";
-import { vectorTraces } from "../../src/views/graphs/plot/traces";
+import { paintOf, seriesMarker, seriesPoints } from "../../src/views/graphs/plot/paint";
+import { legendOfSeries, vectorTraces } from "../../src/views/graphs/plot/traces";
 import {
   drawnKeys,
   drawnStyle,
@@ -43,6 +44,53 @@ check("the selection ring circles exactly the selected points, and is never expo
   deepStrictEqual([rings.length, ring.x, ring.y, ring.yaxis], [1, [points.x[2]], [5], "y"]);
   deepStrictEqual(withoutSelection([...fig, ...rings]), fig);
   deepStrictEqual([...drawnKeys(fig)], ["A#0", "A#1", "A#2"]);
+});
+
+check("a table's cells style every point its graphs draw, centers of replicates included", () => {
+  const data: TableData = {
+    columns: ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    groups: 2,
+    replicates: 2,
+    rows: [
+      ["r1", "1", "2", "3", "5", "7"],
+      ["r2", "2", "4", "4", "6", "9"],
+      ["r3", "3", "7", "6", "8", "8"],
+    ],
+  };
+  const drawn = (type: GraphType, tableType: TableType, given: TableData, own: Partial<GraphOptions> = {}) => {
+    const options = { ...newGraphOptions(type), ...own };
+    const columns = plotColumns(readTable(given), type, options, tableType);
+    const cells = new Set(pointKeysIn(given, tableType, { r0: 0, r1: 2, c0: 0, c1: 9 }));
+    const keys = drawnKeys(GRAPHS[type].build(columns, options, paintOf(options, 2), ["r1", "r2", "r3"]).data);
+    ok(keys.size && [...keys].every((key) => cells.has(key)), `${type}: ${[...keys]}`);
+    return keys.size;
+  };
+  strictEqual(drawn("xy-scatter", "xy", data), 6); // three centers of each
+  strictEqual(drawn("xy-scatter", "xy", data, { xyReplicates: "each" }), 12);
+  strictEqual(drawn("residuals", "xy", data), 12);
+  strictEqual(drawn("residuals", "xy", data, { residualsAs: "qq" }), 12);
+  const grouped = { ...data, columns: data.columns.toSpliced(1, 1), rows: data.rows.map((r) => r.toSpliced(1, 1)) };
+  strictEqual(drawn("grouped-lines", "grouped", grouped), 6);
+  strictEqual(drawn("grouped-lines", "grouped", grouped, { axisHolds: "groups" }), 6);
+  strictEqual(drawn("grouped-scatter", "grouped", grouped), 12);
+  const column = { columns: ["Title", "A", "B"], rows: data.rows.map((r) => [r[0], r[2], r[4]]) };
+  strictEqual(drawn("qq-plot", "column", column), 6);
+  strictEqual(drawn("individual", "column", column), 6);
+});
+
+check("a first point styled on its own leaves its series' legend as it was", () => {
+  const options = { ...newGraphOptions("xy-scatter"), points: { "A#0": { color: "#ff0000" } } };
+  const paint = paintOf(options, 2, ["A", "B"]);
+  const of = (name: string) => ({
+    name,
+    x: [1, 2],
+    y: [3, 4],
+    ...seriesPoints(paint, name, 0, [`${name}#0`, `${name}#1`]),
+  });
+  const [a, entry, b] = legendOfSeries([of("A"), of("B")], ["A", "B"], options, paint) as Record<string, unknown>[];
+  deepStrictEqual([a.showlegend, a.legendgroup, entry.legendgroup, entry.x], [false, "A", "A", [null]]);
+  deepStrictEqual(entry.marker, seriesMarker(paint, "A", 0));
+  deepStrictEqual(b, of("B"));
 });
 
 check("a drag picks the points it covers, alone or added to the selection", () => {
@@ -175,6 +223,8 @@ check("genes are found by their whole name, in any case, several at once", () =>
 check("a grouped volcano's genes keep their table rows, and follow them", () => {
   const data = {
     columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    groups: 2,
+    replicates: 2,
     rows: [
       ["g1", "1", "", "2", "3"],
       ["g2", "1", "2", "3", "4"],

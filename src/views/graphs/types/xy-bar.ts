@@ -2,9 +2,10 @@
 // side-by-side at each X value when there's more than one data set (replicates as each
 // X's center with its error bars, `xyDrawn`).
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import { splitXY, type Column } from "../../../lib/dataset";
 import { emptyXY, withRightAxis, XY_AXES, xyLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { xyDrawn } from "../plot/traces";
 import { seriesColors, type Paint } from "../plot/paint";
 

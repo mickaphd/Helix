@@ -3,5 +3,5 @@
   "identifier": "engine",
   "description": "The hidden window running R, which also sets the menu bar while no project window is open.",
   "windows": ["engine"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-message"]
 }

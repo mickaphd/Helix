@@ -4,7 +4,7 @@
 // same, only that the data don't show they differ, and how far apart they could truly be
 // when the test gives it (its 95% CI). "Significant" is said beside the heading, not here.
 import type { Dataset } from "../../lib/dataset";
-import { andList, isSignificant, num as plainNum, pText } from "../../lib/format";
+import { andList, isSignificant, num as plainNum, plural, pText } from "../../lib/format";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, ComparisonRow } from "../types";
 import { factorNames, factorWords, rowName } from "../grouped/base";
 
@@ -29,6 +29,10 @@ const more = (ratio: number) => (ratio > 1 ? "more" : "less");
 
 /** How far a difference could truly be, from its 95% CI, its signs said in words. */
 function couldBe(lo: number, hi: number): string {
+  if (lo === 0 || hi === 0) {
+    if (!Number.isFinite(lo)) return "as low or lower";
+    if (!Number.isFinite(hi)) return "as high or higher";
+  }
   if (!Number.isFinite(lo)) return hi > 0 ? `up to ${num(hi)} higher` : `at least ${size(hi)} lower`;
   if (!Number.isFinite(hi)) return lo < 0 ? `up to ${size(lo)} lower` : `at least ${num(lo)} higher`;
   if (lo >= 0) return `anywhere from ${num(lo)} to ${num(hi)} higher`;
@@ -81,7 +85,7 @@ export function conclusionOf(
           : ` Their geometric means are ${num(stat(`Geometric mean (${A})`))} and ${num(stat(`Geometric mean (${B})`))}.`;
         return sig(pv)
           ? `${A} is ${higher((r ?? 1) - 1)} than ${B}${over}: ${num(r)} times as high ${inParens("", ci(lo, hi), P(pv))}.${means}`
-          : `${unseen("")}${means} ${A} could truly be anywhere from ${num(lo)} to ${num(hi)} times ${B} (95% CI; 1 means equal).`;
+          : `${unseen("")}${means} ${A} could truly be anywhere from ${num(lo)} to ${num(hi)} times ${B} (${tailed ? "one-sided " : ""}95% CI; 1 means equal).`;
       }
 
       const d = stat(ranks ? "Hodges-Lehmann difference" : p?.paired ? "Mean of differences" : "Mean difference");
@@ -106,15 +110,22 @@ export function conclusionOf(
 
     case "one-sample-t": {
       const value = Number(p?.hypotheticalValue ?? 0);
-      const what = p?.gaussian === false ? "median" : p?.lognormal ? "geometric mean" : "mean";
+      const what = p?.lognormal ? "geometric mean" : "mean";
       return result.groups
         .map((g) => {
           const pv = stat(`${g.name} — P value`);
-          const at = p?.gaussian === false ? g.median : p?.lognormal ? stat(`${g.name} — Geometric mean`) : g.mean;
-          const prefix = `${g.name} — ${p?.lognormal ? "Geometric mean " : ""}95% CI`;
+          const asked = tailed ? `is ${p?.tails === "greater" ? "higher" : "lower"} than` : "differs from";
+          if (p?.gaussian === false) {
+            const d = stat(`${g.name} — Hodges-Lehmann difference`);
+            const range = ["lower", "upper"].map((end) => stat(`${g.name} — Hodges-Lehmann 95% CI ${end}`));
+            if (sig(pv) && d)
+              return `${g.name}: its values tend to be ${higher(d)} than ${num(value)}, by about ${size(d)} ${inParens("Hodges-Lehmann estimate", sizeCi(d, range[0], range[1]), P(pv))}.`;
+            return `${g.name}: ${sig(pv) ? "" : "the data don't show that "}its values tend to ${tailed ? `be ${p?.tails === "greater" ? "higher" : "lower"} than` : "differ from"} ${num(value)} (${P(pv)}).`;
+          }
+          const at = p?.lognormal ? stat(`${g.name} — Geometric mean`) : g.mean;
+          const prefix = `${g.name} — ${p?.lognormal ? "Geometric mean" : "Mean"} 95% CI`;
           const how = inParens("", ci(stat(`${prefix} lower`), stat(`${prefix} upper`)), P(pv));
           const apart = (at ?? value) === value ? "differs from" : `is ${higher((at ?? 0) - value)} than`;
-          const asked = tailed ? `is ${p?.tails === "greater" ? "higher" : "lower"} than` : "differs from";
           return sig(pv)
             ? `${g.name}: its ${what}, ${num(at)}, ${apart} ${num(value)} ${how}.`
             : `${g.name}: the data don't show that its ${what}, ${num(at)}, ${asked} ${num(value)} ${how}.`;
@@ -168,8 +179,8 @@ export function conclusionOf(
             ? ` Each row is tested on its own, without correction: with ${rows} rows, some can differ by chance.`
             : ` Each P value is corrected for testing ${rows} rows.`;
       return differ.length
-        ? `${A} and ${B} differ in ${differ.length} of ${rows} rows${differ.length <= NAMED ? `: ${andList(named)}` : ""}.${each}`
-        : `The data don't show a difference between ${A} and ${B} in any of the ${rows} rows.${each}`;
+        ? `${A} and ${B} differ in ${differ.length} of ${plural(rows, "row")}${differ.length <= NAMED ? `: ${andList(named)}` : ""}.${each}`
+        : `The data don't show a difference between ${A} and ${B} in ${rows > 1 ? `any of the ${rows} rows` : "the row compared"}.${each}`;
     }
 
     case "correlation":
@@ -298,7 +309,6 @@ export function conclusionOf(
     case "multiple-regression": {
       const pv = stat("P value (model)");
       const Y = A ?? "Y";
-      if (!sig(pv)) return `The data don't show that the predictors, together, explain ${Y} (${P(pv)}).`;
       const terms = (result.coefficients ?? []).filter((c) => c.term !== "Intercept");
       const yes = terms.filter((c) => sig(c.p));
       const no = terms.filter((c) => !sig(c.p));
@@ -310,9 +320,17 @@ export function conclusionOf(
           : [];
       };
       const held = terms.length > 1 ? "With the others held constant, " : "";
+      const effects = `${Y} ${[...moves("rises", true), ...moves("falls", false)].join("; it ")}.`;
+      if (!sig(pv))
+        return (
+          `The data don't show that the predictors, together, explain ${Y} (${P(pv)}).` +
+          (yes.length
+            ? ` Yet, with the others held constant, ${effects} Among several, one can come out by chance.`
+            : "")
+        );
       return [
         `Together, the predictors account for ${percent(stat("R squared"))} of ${Y}'s variation (R²; ${P(pv)}).`,
-        ...(yes.length ? [`${held}${Y} ${[...moves("rises", true), ...moves("falls", false)].join("; it ")}.`] : []),
+        ...(yes.length ? [held + effects] : []),
         ...(no.length
           ? [
               yes.length
@@ -409,7 +427,14 @@ export function conclusionOf(
       return (result.hazardRatios ?? [])
         .map((h) => {
           const [g, ref] = h.comparison.split(" vs. ");
-          if (sig(h.p) && h.ratio != null)
+          if (h.ratio == null)
+            return (
+              `How much more frequent the event is in ${g} or in ${ref} can't be said: one's events all come before the other's.` +
+              (result.hazardRatios!.length > 1
+                ? ""
+                : ` ${sig(stat("P value (likelihood ratio test)")) ? "Their survival differs" : "The data don't show that their survival differs"} (likelihood ratio test, ${P(stat("P value (likelihood ratio test)"))}).`)
+            );
+          if (sig(h.p))
             return `The event is ${more(h.ratio)} frequent in ${g} than in ${ref}: at any time, ${num(h.ratio)} times as frequent ${inParens("hazard ratio", ci(h.low, h.high), P(h.p))}.`;
           return (
             `The data don't show that the event is more or less frequent in ${g} than in ${ref} (${P(h.p)}).` +
@@ -491,37 +516,60 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
     return [num(c?.estimate), c ? ci(c.low, c.high) : ""];
   };
   const [Y, X] = [set, xName];
+  const at0 = (term: string) =>
+    result.coefficients?.find((k) => k.term === term || k.term === `${set} — ${term}`)?.estimate ?? 0;
+  /** A time (a half-life, a doubling time) without its sign, which its sentence says in words. */
+  const time = (label: string): [string, string] => {
+    const at = row(label);
+    const t = rows[at]?.values?.[i];
+    const [lo, hi] = rows[at + 1]?.ranges?.[i] ?? [];
+    return [size(t), sizeCi(t, lo, hi)];
+  };
+  const toward = at0("Y0") > at0("Plateau") ? "falls toward" : "rises toward";
   const logX = model.endsWith("logx");
-  let what: string;
+  let what: string | undefined;
   switch (model) {
     case "michaelis-menten":
     case "hyperbola": {
       const [top, low] = model === "hyperbola" ? ["Bmax", "Kd"] : ["Vmax", "Km"];
       const [max, maxCi] = param(top);
       const [half, halfCi] = param(low);
-      what = `${Y} rises toward a maximum of ${max} ${inParens(`the ${top}`, maxCi, "")}, and reaches half of it when ${X} is ${half} ${inParens(`the ${low}`, halfCi, "")}.`;
+      what =
+        at0(low) > 0
+          ? `${Y} ${at0(top) > 0 ? "rises toward a maximum" : "falls toward a minimum"} of ${max} ${inParens(`the ${top}`, maxCi, "")}, and reaches half of it when ${X} is ${half} ${inParens(`the ${low}`, halfCi, "")}.`
+          : undefined;
+      if (!what) return `The ${low} fitted, ${half}, is below 0, which means nothing: ${Y} doesn't follow this curve.`;
       break;
     }
     case "exponential-growth": {
-      const [time, range] = best("Doubling time");
-      what = `${Y} doubles every ${time} units of ${X} ${inParens("its doubling time", range, "")}.`;
+      const [t, range] = time("Doubling time");
+      const [doubles, name] = at0("K") > 0 ? ["doubles", "doubling time"] : ["halves", "half-life"];
+      what = `${Y} ${doubles} every ${t} units of ${X} ${inParens(`its ${name}`, range, "")}.`;
       break;
     }
     case "logistic-growth":
     case "gompertz-growth": {
       const [max, maxCi] = param("YM");
-      what = `${Y} grows from ${param("Y0")[0]} toward a maximum of ${max} ${inParens("YM", maxCi, "")}, in an S shape${model === "gompertz-growth" ? " whose steepest point comes early, at about 37% of the maximum" : ""}.`;
+      const [up, below] = [at0("K") > 0, at0("Y0") < at0("YM")];
+      what = !up
+        ? `${Y} ${below ? "falls" : "rises"} from ${param("Y0")[0]}, away from the curve's maximum of ${max} ${inParens("YM", maxCi, "")}: it doesn't grow with ${X}.`
+        : !below
+          ? `${Y} falls from ${param("Y0")[0]} toward ${max} ${inParens("YM", maxCi, "")}: it doesn't grow with ${X}.`
+          : `${Y} grows from ${param("Y0")[0]} toward a maximum of ${max} ${inParens("YM", maxCi, "")}, in an S shape${model === "gompertz-growth" ? " whose steepest point comes early, at about 37% of the maximum" : ""}.`;
       break;
     }
     case "two-phase-decay": {
       const [fast, fastCi] = best("Half-life (fast)");
       const [slow, slowCi] = best("Half-life (slow)");
-      what = `${Y} falls toward a plateau of ${param("Plateau")[0]} in two phases: a fast one, ${param("PercentFast")[0]}% of the fall, with a half-life of ${fast} units of ${X}${fastCi && ` (${fastCi})`}, and a slow one with a half-life of ${slow}${slowCi && ` (${slowCi})`}.`;
+      what = `${Y} ${toward} a plateau of ${param("Plateau")[0]} in two phases: a fast one, ${param("PercentFast")[0]}% of the way, with a half-life of ${fast} units of ${X}${fastCi && ` (${fastCi})`}, and a slow one with a half-life of ${slow}${slowCi && ` (${slowCi})`}.`;
       break;
     }
     case "one-phase-decay": {
-      const [time, range] = best("Half-life");
-      what = `${Y} falls toward a plateau of ${param("Plateau")[0]}, halving its distance to it every ${time} units of ${X} ${inParens("its half-life", range, "")}.`;
+      const [t, range] = time("Half-life");
+      what =
+        at0("K") > 0
+          ? `${Y} ${toward} a plateau of ${param("Plateau")[0]}, halving its distance to it every ${t} units of ${X} ${inParens("its half-life", range, "")}.`
+          : `${Y} moves away from ${param("Plateau")[0]}, ever faster, doubling its distance to it every ${t} units of ${X}${range && ` (${range})`}: it doesn't tend to a plateau.`;
       break;
     }
     case "line": {
@@ -549,15 +597,18 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
         `${Y} runs between two plateaus, ${param("Bottom")[0]} and ${param("Top")[0]}, and is halfway between them ` +
         `${logX ? "at a concentration of" : `when ${X} is`} ${at} ${inParens(`the ${mid}`, range, "")}.` +
         (other
-          ? ` It has ${other.startsWith("IC") ? "fallen" : "come"} ${other.slice(2)}% of the way at ${otherAt} ${inParens(`the ${other}`, otherRange, "")}.`
+          ? ` It ${other.startsWith("IC") ? `has fallen ${other.slice(2)}% of the way` : `is ${other.slice(2)}% of the way from the first to the second`} at ${otherAt} ${inParens(`the ${other}`, otherRange, "")}.`
           : "");
     }
   }
   const r2 = rows[row("R squared")]?.values?.[i];
   const left = (result.curveOutliers ?? []).filter((o) => o.set === set).length;
   return (
-    `${what} The curve accounts for ${percent(r2)} of the variation in ${Y} (R²).` +
-    (left ? ` ROUT left out ${left} outlier${left > 1 ? "s" : ""}.` : "")
+    what +
+    (r2 != null && r2 < 0
+      ? ` The curve describes ${Y} worse than a flat line at its mean (R² = ${num(r2)}).`
+      : ` The curve accounts for ${percent(r2)} of the variation in ${Y} (R²).`) +
+    (left ? ` ROUT left out ${plural(left, "outlier")}.` : "")
   );
 }
 
@@ -574,10 +625,11 @@ function twoWay(result: AnalysisResult, table: Dataset, p: Params, P: (v: number
   const overall = (name: string, p: number | null | undefined, means: AnalysisResult["rowMeans"]) =>
     !isSignificant(p)
       ? `${name}: the data don't show an overall difference (${P(p)}).`
-      : means
+      : means && means.length <= 2 * NAMED
         ? `${name}: the means differ overall (${P(p)}): ${means.map((m) => `${m.name} ${num(m.mean)}`).join(", ")}.`
-        : `${name}: the values differ overall (${P(p)}).`;
+        : `${name}: the ${means ? "means" : "values"} differ overall (${P(p)}).`;
 
+  const compared = (result.comparisons ?? []).filter((c) => c.cells && c.p != null);
   const pg = pOf("g");
   const [a, b, more] = result.groupMeans ?? [];
   const lines = [
@@ -591,11 +643,10 @@ function twoWay(result: AnalysisResult, table: Dataset, p: Params, P: (v: number
   if (pi !== undefined)
     lines.push(
       isSignificant(pi)
-        ? `Interaction: the effect of ${groupsWord} depends on ${rowsWord} (${P(pi)}): read the comparisons, not only the overall effects.`
+        ? `Interaction: the effect of ${groupsWord} depends on ${rowsWord} (${P(pi)}): ${compared.length ? "read the comparisons, not only the overall effects" : "the overall effects alone don't say it all"}.`
         : `Interaction: the data don't show that the effect of ${groupsWord} depends on ${rowsWord} (${P(pi)}).`,
     );
 
-  const compared = (result.comparisons ?? []).filter((c) => c.cells);
   if (compared.length) lines.push(comparedIn(compared, table, p, P));
   return lines.join("\n");
 }
@@ -611,7 +662,7 @@ function comparedIn(compared: ComparisonRow[], table: Dataset, p: Params, P: (v:
   if (families.size !== compared.length) {
     const named =
       differ.length && differ.length <= 4 ? `: ${differ.map((c) => `${c.group1} vs. ${c.group2}`).join(", ")}` : "";
-    return `Comparisons: ${differ.length} of ${compared.length} pairs differ significantly${named}.`;
+    return `Comparisons: ${differ.length} of ${compared.length} pairs differ${named}.`;
   }
   // One comparison per family: its two members, named as compared (a group, or a row).
   const [a, b] = byRow

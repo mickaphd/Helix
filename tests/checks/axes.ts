@@ -3,9 +3,10 @@
 // log axes.
 import { deepStrictEqual, strictEqual, ok } from "node:assert/strict";
 import type { GraphOptions, GraphType, TableType, TableData } from "../../src/store/types";
-import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, newGraphOptions, plotColumns, type GraphFigure } from "../../src/views/graphs";
+import { GRAPH_OPTIONS_BY_TABLE, GRAPHS, newGraphOptions, plotColumns } from "../../src/views/graphs";
 import { readTable } from "../../src/lib/dataset";
 import { fitLabels, curveXs } from "../../src/views/graphs/plot/layouts";
+import type { GraphFigure } from "../../src/views/graphs/plot/plotly";
 import { paintOf } from "../../src/views/graphs/plot/paint";
 import { matched, type Matched } from "../../src/views/graphs/panel/match-graph";
 import { pairKey } from "../../src/lib/columns";
@@ -51,6 +52,8 @@ const AXIS_TABLES: Record<string, [TableType, TableData]> = {
     "grouped",
     {
       columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+      groups: 2,
+      replicates: 2,
       rows: [
         ["0", "1", "2", "3", "4"],
         ["5", "2", "3", "5", "6"],

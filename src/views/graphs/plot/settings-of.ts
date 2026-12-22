@@ -7,7 +7,7 @@ import { pixelOf, plotPixel, plotSize, textUnder, type PlotElement } from "./plo
 /** How near a reference line is on it, in px. */
 const NEAR = 5;
 
-export interface SettingsPlace {
+interface SettingsPlace {
   section: string;
   group?: string;
   refLine?: number;

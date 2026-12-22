@@ -26,14 +26,14 @@ import {
   type ProjectNode,
 } from "../../store/types";
 import { paletteNamed } from "../../lib/palettes";
-import { DRAG, trackPointer } from "../../ui/pointer";
-import { GuideLines, HandleDot, PickedBox, resizeCursor } from "../../ui/picked";
+import { DRAG, straight, trackPointer } from "../../ui/pointer";
+import { CORNERS, GuideLines, HandleDot, PickedBox, resizeCursor, type Corner } from "../../ui/picked";
 import { GRAPHS } from "../graphs";
 import { useSheetZoom } from "../graphs/plot/sheet";
 import { ZoomPill } from "../graphs/plot/zoom-pill";
-import { loadPlotly, type PlotElement } from "../graphs/plot/plotly";
+import { lifted, loadPlotly, type PlotElement } from "../graphs/plot/plotly";
 import { listenDrawn } from "../graphs/plot/plot-events";
-import { drawingsLayout, drawMode } from "../graphs/drawings/drawings";
+import { drawingName, drawingsLayout, drawMode } from "../graphs/drawings/drawings";
 import { useDrawingClipboard } from "../graphs/drawings/drawing-clipboard";
 import { useDrawings } from "../graphs/drawings/use-drawings";
 import { copyImage, saveImage, type ExportFormat, type Resolution } from "../graphs/plot/graph-export";
@@ -43,6 +43,7 @@ import { alert, chooseImages, popupMenu } from "../../native";
 import { separator } from "../../menus";
 import { chooseGraph, graphsByTable } from "../graphs/graph-menu";
 import { drawingMenu } from "../graphs/panel/drawings-section";
+import { andList } from "../../lib/format";
 import { fileName } from "../../lib/paths";
 import { FigurePanel } from "./figure-panel";
 import { GraphTile, Unshown } from "./graph-tile";
@@ -66,14 +67,8 @@ import {
   type Guides,
   type Rect,
 } from "./figure";
+import { FILES, withCommand } from "../../lib/platform";
 
-// Each corner, by its direction from the center.
-const CORNERS = [
-  { x: -1, y: -1 },
-  { x: 1, y: -1 },
-  { x: -1, y: 1 },
-  { x: 1, y: 1 },
-] as const;
 // The page's drawings take a new graph's text size and palette.
 const { fontSize } = DEFAULT_GRAPH_OPTIONS;
 const PALETTE = paletteNamed("okabe-ito")!;
@@ -122,7 +117,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     void loadPlotly().then(async (Plotly) => {
       if (!current) return;
       const config = { staticPlot: !drawing, displayModeBar: false, doubleClick: false, scrollZoom: false };
-      await Plotly.react(el, [], drawingsLayout(page, drawings, fontSize, draw.tool), config);
+      await Plotly.newPlot(el, [], drawingsLayout(page, drawings, fontSize, draw.tool), config);
       if (!current) return;
       listenDrawn(el as PlotElement, onDrawn);
       setLayer(el as PlotElement);
@@ -173,7 +168,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
       panels: figure.panels.map((p, i) =>
         at[i] ? { ...p, x: Math.round(at[i].x), y: Math.round(at[i].y), width: Math.round(at[i].width) } : p,
       ),
-      ...(drawings.length > 0 && { drawings: drawings.map((d, i) => marks[i] ?? d) }),
+      ...(ks.some((k) => k < 0) && { drawings: drawings.map((d, i) => marks[i] ?? d) }),
     });
   };
   const center = { x: page.width / 2, y: page.height / 2 };
@@ -294,14 +289,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
 
   // A drag of `ks` (or of a corner of what surrounds them): they follow the pointer together,
   // and are kept on release (drawings alone, with ⌥: copies of them); `clicked`: what a press that never went `DRAG` px does.
-  const drag = (e: React.MouseEvent, ks: number[], corner?: (typeof CORNERS)[number], clicked?: () => void) => {
-    const start = { x: e.clientX, y: e.clientY };
+  const drag = (e: React.MouseEvent, ks: number[], corner?: Corner, clicked?: () => void) => {
+    const start = onPage(e); // the page scrolled meanwhile, what is dragged stays under the pointer
     const from = Object.fromEntries(ks.map((k) => [k, rects[k]]));
     const box = around(ks.map((k) => rects[k]));
     // Drawings line up on the texts too.
     const toTexts = ks.every((k) => k < 0);
     const copying = e.altKey && !corner && toTexts;
-    const copies = (to: Rect) => ks.map((k) => carried(drawings[~k], box, to, fontSize));
     const others = keys
       .filter((k) => (copying || !ks.includes(k)) && (k >= 0 || (toTexts && drawings[~k].kind === "text")))
       .map((k) => rects[k]);
@@ -316,45 +310,46 @@ export function FigureView({ node }: { node: ProjectNode }) {
       min: box.width * Math.max(...scales.map((s) => s.min)),
       max: box.width * Math.min(...scales.map((s) => s.max)),
     };
+    const marks = ks.flatMap((k) => (k < 0 ? [drawingName(~k)] : []));
+    const lift = !corner && layer ? lifted(layer, marks, copying) : undefined;
     let to: Rect | null = null;
     let frame = 0;
     trackPointer(
       (ev) => {
-        if (!to && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= DRAG) return;
-        const dx = (ev.clientX - start.x) / zoom;
-        const dy = (ev.clientY - start.y) / zoom;
-        let next = box;
-        let guides: Guides;
-        if (corner) ({ rect: next, guides } = resized(box, corner, dx, others, page, MAGNET / zoom, limits));
-        else {
-          const at = snapped({ ...box, x: box.x + dx, y: box.y + dy }, others, page, MAGNET / zoom);
-          next = { ...box, x: at.x, y: at.y };
-          guides = at.guides;
-        }
-        if (copying && !to) draw.previewCopies(copies(box));
+        const at = onPage(ev);
+        const [dx, dy, along] = straight(ev, at.x - start.x, at.y - start.y);
+        if (!to && Math.hypot(dx, dy) * zoom <= DRAG) return;
+        const reach = MAGNET / zoom;
+        const { rect: next, guides } = corner
+          ? resized(box, corner, at.x - start.x, others, page, reach, limits)
+          : snapped({ ...box, x: box.x + dx, y: box.y + dy }, others, page, reach, along);
         to = next;
         setMoving({ rects: fitted(from, box, next), guides });
+        if (lift) return lift.to(next.x - box.x, next.y - box.y);
         cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() =>
-          draw.preview(
-            copying ? Object.fromEntries(copies(next).map((d, i) => [drawings.length + i, d])) : carry(ks, box, next),
-          ),
-        );
+        frame = requestAnimationFrame(() => draw.preview(carry(ks, box, next)));
       },
       (cancelled) => {
         cancelAnimationFrame(frame);
         setMoving(null);
+        lift?.drop();
         if (copying && to) {
-          if (cancelled) return void draw.previewCopies([]);
-          set({ drawings: [...drawings, ...copies(to)] });
+          if (cancelled) return;
+          set({ drawings: [...drawings, ...Object.values(carry(ks, box, to))] });
           select(ks.map((_, i) => ~(drawings.length + i)));
-        } else if (to && !cancelled) place(ks, box, to);
-        else if (to) draw.preview(carry(ks, box, box));
+        } else if (to && !cancelled) {
+          place(ks, box, to);
+          select(ks);
+        } else if (to && corner) draw.preview(carry(ks, box, box));
         else if (!cancelled) clicked?.();
       },
       copying ? "copy" : corner && resizeCursor(corner.x, corner.y),
     );
   };
+
+  /** `k` pressed with ⌘ or ⇧: a click adds it or lets it go, a drag moves it with those picked. */
+  const pressAdding = (e: React.MouseEvent, k: number) =>
+    drag(e, chosen.includes(k) ? chosen : [...chosen, k], undefined, () => pick(k, true));
 
   /** What is under the pointer, the one on top: a drawing, else a graph or an image. */
   const under = (e: React.MouseEvent): number | undefined => {
@@ -374,7 +369,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     if (e.detail === 2) return graph ? setActiveNode(graph) : images[k] === null && void relocate(k);
     e.preventDefault();
     e.stopPropagation();
-    if (e.metaKey || e.shiftKey) return pick(k, true);
+    if (withCommand(e) || e.shiftKey) return pressAdding(e, k);
     select([k]);
     drag(e, [k]);
   };
@@ -385,7 +380,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     e.stopPropagation(); // the desk's own lets go of everything
     if (draw.tool !== "select") return; // a shape being drawn: Plotly's
     e.preventDefault();
-    const kept = e.metaKey || e.shiftKey ? chosen : [];
+    const kept = withCommand(e) || e.shiftKey ? chosen : [];
     const start = onPage(e);
     let met = kept;
     select(kept);
@@ -403,9 +398,9 @@ export function FigureView({ node }: { node: ProjectNode }) {
         draw.choose(null);
         setPicked(new Set(met));
       },
-      () => {
+      (cancelled) => {
         setBand(null);
-        select(met); // a drawing alone gets its handles and its style
+        select(cancelled ? kept : met); // a drawing alone gets its handles and its style
       },
     );
   };
@@ -418,13 +413,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
     // A corner of what surrounds those picked may lie over a drawing; words being typed are their field's.
     if (e.button !== 0 || (e.target as Element).matches("[data-corner], textarea")) return;
     const at = onPage(e);
-    const adds = e.metaKey || e.shiftKey;
+    const adds = withCommand(e) || e.shiftKey;
     const over = under(e);
     const several = draw.tool === "select" && e.detail !== 2 && !adds && chosen.length > 1;
     if ((several && box && within(at, box)) || (adds && over !== undefined && over < 0)) {
       e.preventDefault();
       e.stopPropagation();
-      if (adds) pick(over!, true);
+      if (adds) pressAdding(e, over!);
       else drag(e, chosen, undefined, () => select(over === undefined ? [] : [over]));
       return;
     }
@@ -507,6 +502,15 @@ export function FigureView({ node }: { node: ProjectNode }) {
       }),
       layer,
     );
+  // An image found nowhere is no part of the export: said.
+  const lost = figure.panels.flatMap((p, k) => (p.image && images[k] === null ? [`“${imageName(p.image)}”`] : []));
+  const sayLost = () =>
+    lost.length && alert("Some Images Are Missing", `The export is without ${andList(lost)}, which can't be found.`);
+  // Each graph or image's own, whatever its place in the list: put to the front, none is drawn again.
+  const tileKeys = figure.panels.map(({ graph, image }, k) => {
+    const same = figure.panels.slice(0, k).filter((o) => o.graph === graph && o.image?.path === image?.path);
+    return `${graph ?? image!.path} ${same.length}`;
+  });
   const shown = (k: number) => moving?.rects[k] ?? rects[k];
   const px = 1 / zoom; // a px of the screen, on the page
   // Around those picked (a drawing alone has its own); several: with a little room, so a
@@ -534,10 +538,15 @@ export function FigureView({ node }: { node: ProjectNode }) {
           locate={(k) => void relocate(k)}
           menu={menuOf}
           drawings={section}
-          onSave={(format: ExportFormat, dpi: Resolution) =>
-            saveImage(pageImage(), "Figure", page, format, dpi, node.name)
-          }
-          onCopy={(dpi: Resolution) => copyImage(pageImage(), "Figure", page, dpi)}
+          onSave={async (format: ExportFormat, dpi: Resolution) => {
+            await sayLost();
+            await saveImage(pageImage(), "Figure", page, format, dpi, node.name);
+          }}
+          onCopy={async (dpi: Resolution) => {
+            const copied = await copyImage(pageImage(), "Figure", page, dpi);
+            if (copied) await sayLost();
+            return copied;
+          }}
         />
       }
     >
@@ -575,14 +584,14 @@ export function FigureView({ node }: { node: ProjectNode }) {
                   const image = images[k];
                   return (
                     <div
-                      key={k}
+                      key={tileKeys[k]}
                       className="absolute overflow-hidden"
                       style={{ left: r.x, top: r.y, width: r.width, height: r.height }}
                       onMouseDown={(e) => pressGraph(e, k)}
                     >
                       {p.image ? (
                         image ? (
-                          <img src={image.url} alt="" draggable={false} className="size-full" />
+                          <img src={image.url} alt="" draggable={false} className="size-full object-contain" />
                         ) : (
                           image === null && <Missing text={`“${imageName(p.image)}” can't be found.`} />
                         )
@@ -646,8 +655,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
               {/* Unzoomed, over the empty page. */}
               {!figure.panels.length && (
                 <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-12 text-center text-regular text-secondary">
-                  Drag graphs here from the sidebar and images from the Finder, or choose Add Graph… or Add Image… in
-                  the Inspector.
+                  Drag graphs here from the sidebar and images from {FILES}, or choose Add Graph… or Add Image… in the
+                  Inspector.
                 </p>
               )}
             </div>

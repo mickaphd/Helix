@@ -9,10 +9,12 @@ import {
   openLink,
   openProjects,
   openSample,
+  quit,
   type MenuItems,
   type OpenFailure,
 } from "./native";
 import { fileName } from "./lib/paths";
+import { macMenus } from "./lib/platform";
 import { checkForUpdates } from "./updates";
 import { version } from "../package.json";
 
@@ -22,7 +24,7 @@ export const separator = { item: "Separator" } as const;
 const ABOUT = {
   name: "Helix", // spelled out: in development the process is named "helix"
   version,
-  shortVersion: "", // empty: no "(1.0.0)" after the version
+  ...(macMenus && { shortVersion: "" }), // empty: no "(1.0.0)" after the version
   credits: "Scientific data analysis, simplified.",
   copyright: "Copyright © 2026 mickaphd\nFree and open source. No warranty.",
 };
@@ -72,19 +74,27 @@ export function setMenuBar(menus: MenuItems) {
       { item: { About: ABOUT }, text: "About Helix" },
       { text: "Check for Updates…", action: () => void checkForUpdates() },
       separator,
-      { item: "Services" },
-      separator,
-      { item: "Hide", text: "Hide Helix" },
-      { item: "HideOthers" },
-      { item: "ShowAll" },
-      separator,
-      // The shell closes every project window first: each asks about its unsaved changes.
-      { item: "Quit", text: "Quit Helix" },
+      // Every project window closes first: each asks about its unsaved changes.
+      ...(macMenus
+        ? [
+            { item: "Services" },
+            separator,
+            { item: "Hide", text: "Hide Helix" },
+            { item: "HideOthers" },
+            { item: "ShowAll" },
+            separator,
+            { item: "Quit", text: "Quit Helix" },
+          ]
+        : [{ text: "Quit Helix", accelerator: "CmdOrCtrl+Q", action: quit }]),
     ],
   } as const;
   return installMenuBar(
     [helix, ...menus],
-    [{ item: "Minimize" }, { item: "Maximize" }, separator, { item: "BringAllToFront" }],
+    [
+      { item: "Minimize" },
+      { item: "Maximize" },
+      ...(macMenus ? [separator, { item: "BringAllToFront" } as const] : []),
+    ],
     [
       { text: "Helix Website", action: () => openLink("website") },
       { text: "Helix on GitHub", action: () => openLink("github") },

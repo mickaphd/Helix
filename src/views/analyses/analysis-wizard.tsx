@@ -120,7 +120,10 @@ function Steps({
     if (answer === NOT_SURE.value) {
       setChecking(true);
       const check = q.kind === "choice" && typeof q.normality === "object" ? q.normality : undefined;
-      const gaussian = await (check ? checkResiduals : checkNormality)(data, chosenSets(answers));
+      const matched = answers.paired === "paired";
+      const gaussian = await (check || matched
+        ? checkResiduals(data, chosenSets(answers), matched)
+        : checkNormality(data, chosenSets(answers)));
       setChecking(false);
       if (gaussian == null) return;
       answer = gaussian ? (check?.yes ?? "yes") : (check?.no ?? "no");

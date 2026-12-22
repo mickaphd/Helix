@@ -5,7 +5,7 @@
 import type * as React from "react";
 import { ChartLineIcon, SigmaIcon } from "@phosphor-icons/react";
 import { SUMMARY_TABLES, type Summary, type TableType } from "../../store/types";
-import type { SelectorOption } from "../../components/universal-modal";
+import type { PickerOption } from "../../ui/picker";
 import { Select } from "../../ui/controls";
 import { analysisOptions } from "../analyses";
 import { graphOptions } from "../graphs";
@@ -16,7 +16,7 @@ export type Entry = "values" | Summary;
 /** What a table of summaries holds on each row, as New Table and its toolbar say it. */
 export const SUMMARY_NAMES: Record<Summary, string> = { sd: "Mean, SD and N", sem: "Mean, SEM and N" };
 
-const ENTRIES: SelectorOption<Entry>[] = [
+const ENTRIES: PickerOption<Entry>[] = [
   { value: "values", label: "Individual values" },
   { value: "sd", label: SUMMARY_NAMES.sd },
   { value: "sem", label: SUMMARY_NAMES.sem },
@@ -58,7 +58,7 @@ function Offered({ type, summary }: { type: TableType; summary?: Summary }) {
   );
 }
 
-function Offers({ title, icon, options }: { title: string; icon: React.ReactNode; options: SelectorOption[] }) {
+function Offers({ title, icon, options }: { title: string; icon: React.ReactNode; options: PickerOption[] }) {
   return (
     <div className="flex flex-col gap-1">
       <h3 className="flex items-center gap-1.5 text-strong [&_svg]:size-4 [&_svg]:text-secondary">

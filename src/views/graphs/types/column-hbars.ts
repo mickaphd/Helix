@@ -3,9 +3,10 @@
 // grouped table's rows are. As on the grouped table's, the value axis keeps the y keys and
 // the columns the x keys.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import type { Column } from "../../../lib/dataset";
 import { baseLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { centers, columnPoints, COLUMN_BAR, errors, lying } from "../plot/traces";
 import type { Paint } from "../plot/paint";
 

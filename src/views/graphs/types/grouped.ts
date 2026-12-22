@@ -4,7 +4,7 @@
 // graph plots one series per group across the row categories. The bar variants share one
 // builder; individual values and lines have their own.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphFigure, GraphModule } from "..";
+import type { GraphModule } from "..";
 import { groupsOf, type Column } from "../../../lib/dataset";
 import { rowLabels } from "../../../lib/columns";
 import {
@@ -18,8 +18,9 @@ import {
   arranged,
 } from "../plot/rows";
 import { groupedBarLayout, groupedScatterLayout, CATEGORY_AXES, inTableOrder, withRightAxis } from "../plot/layouts";
-import { seriesColors, seriesMarker, seriesPoints, type Paint } from "../plot/paint";
-import { COLUMN_BAR, lying, withErrors } from "../plot/traces";
+import type { GraphFigure } from "../plot/plotly";
+import { seriesColors, seriesPoints, type Paint } from "../plot/paint";
+import { centerKey, COLUMN_BAR, lying, withErrors } from "../plot/traces";
 
 /** Interleaved / stacked / horizontal bars: one bar trace per group, bar height =
  *  the group's center (mean/median) per row. Stacked bars omit error whiskers
@@ -146,7 +147,13 @@ function buildGroupedLines(
       // Break the line at rows where this group has no data instead of interpolating across.
       connectgaps: false,
       line: paint.line(g.name, i),
-      marker: seriesMarker(paint, g.name, i),
+      ...(options.showPoints &&
+        seriesPoints(
+          paint,
+          g.name,
+          i,
+          labels.map((_, r) => centerKey(g.columns, r)),
+        )),
       hoverinfo: "x+y",
     };
     return withErrors(line, error, options, paint, i);
@@ -206,13 +213,14 @@ function buildGroupedScatter(
       hoverinfo: "y",
     });
 
-    // Center line + optional error whiskers at each row for this group.
+    // Center line + optional error whiskers at each row for this group, never into the next one's.
+    const reach = separated ? 0.1 : Math.min(0.1, groupPlace(total) * 0.4);
     const lineX: (number | null)[] = [];
     const lineY: (number | null)[] = [];
     center.forEach((c, r) => {
       if (c != null) {
         const p = basePos(r);
-        lineX.push(p - 0.1, p + 0.1, null);
+        lineX.push(p - reach, p + reach, null);
         lineY.push(c, c, null);
       }
     });

@@ -1,6 +1,17 @@
 // Keys that tie cells, series, points and compared pairs of a table together.
 // Reading the data itself is lib/dataset.ts.
 
+/** Spreadsheet-style letter for a 0-based index: 0→A, 25→Z, 26→AA… */
+export function columnLetter(index: number): string {
+  let s = "";
+  for (let n = index; n >= 0; n = Math.floor(n / 26) - 1) s = String.fromCharCode(65 + (n % 26)) + s;
+  return s;
+}
+
+/** What `record`, keyed by columns' names, holds for one (any can be: "constructor" too). */
+export const heldFor = <T>(record: Record<string, T> | undefined, name: string): T | undefined =>
+  record && Object.hasOwn(record, name) ? record[name] : undefined;
+
 /** Key of an excluded cell: full-grid coords (col 0 = row titles, never excluded). */
 export function excludedKey(row: number, col: number): string {
   return `${row},${col}`;

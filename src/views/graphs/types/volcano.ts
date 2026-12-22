@@ -16,12 +16,13 @@
 // Genes styled one by one (`points`, by row) are a second trace, over the others.
 // The most significant genes are annotated, and those asked to show their name.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import type { Column } from "../../../lib/dataset";
 import { extent } from "../plot/traces";
 import { GUIDE, type Paint } from "../plot/paint";
 import { pointName, textWidth } from "../plot/texts";
 import { xyLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { withOpacity } from "../../../lib/palettes";
 import { pointKeyOf } from "../../../lib/columns";
 import { num } from "../../../lib/format";

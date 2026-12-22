@@ -1,9 +1,9 @@
 // What the page reads and writes on disk: projects, the images placed on figures and
 // exports (only the types Helix uses, written atomically), and My Palettes in Helix's data folder.
-use crate::macos::replace_file;
+use crate::os::replace_file;
 use std::{
     fs,
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     path::Path,
 };
 use tauri::{
@@ -21,10 +21,22 @@ fn check_extension(path: &str, allowed: &[&str]) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+// Reading and writing are `async`, off the main thread: a file on a slow network disk, or that
+// iCloud must bring back first, never freezes the windows.
+
+/// A project's text; "gone" when there is no such file.
+#[tauri::command(async)]
 pub fn read_text(path: String) -> Result<String, String> {
     check_extension(&path, &["hlx"])?;
-    fs::read_to_string(path).map_err(|e| e.to_string())
+    fs::read_to_string(path).map_err(|e| if e.kind() == ErrorKind::NotFound { "gone".into() } else { e.to_string() })
+}
+
+const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "tif", "tiff"];
+
+/// The first of `paths`, images, there is.
+#[tauri::command(async)]
+pub fn first_found(paths: Vec<String>) -> Option<String> {
+    paths.into_iter().find(|p| check_extension(p, &IMAGES).is_ok() && Path::new(p).is_file())
 }
 
 /// The largest image a figure takes: a file of a project could name anything (a device
@@ -32,9 +44,9 @@ pub fn read_text(path: String) -> Result<String, String> {
 const IMAGE_LIMIT: u64 = 512 << 20;
 
 /// An image placed on a figure: its bytes, raw.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_image(path: String) -> Result<Response, String> {
-    check_extension(&path, &["png", "jpg", "jpeg", "tif", "tiff"])?;
+    check_extension(&path, &IMAGES)?;
     let mut bytes = Vec::new();
     fs::File::open(&path).and_then(|f| f.take(IMAGE_LIMIT + 1).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > IMAGE_LIMIT {
@@ -44,7 +56,7 @@ pub fn read_image(path: String) -> Result<Response, String> {
 }
 
 /// Writes the raw request body to the (URL-encoded) `path` header, atomically.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn write_file(request: Request) -> Result<(), String> {
     let header = request.headers().get("path").and_then(|v| v.to_str().ok()).ok_or("missing path")?;
     let path = percent_encoding::percent_decode_str(header).decode_utf8().map_err(|e| e.to_string())?;
@@ -57,10 +69,14 @@ pub fn write_file(request: Request) -> Result<(), String> {
 /// on the disk (`sync_all`, a full flush on macOS) before the name points at them, so a
 /// power cut right after can't leave an empty file under the old name. macOS replaces a file
 /// already there, keeping its Finder tags, rights and creation date; where it can't (some
-/// network disks), and for a new file, a rename. A link's file is the one written.
+/// network disks), and for a new file, a rename. A link's file is the one written; one that is
+/// read-only is refused, as the swap would go over it.
 pub fn write_atomically(path: &Path, data: &[u8]) -> Result<(), String> {
     let real = fs::canonicalize(path);
     let path = real.as_deref().unwrap_or(path);
+    if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+        return Err("it is read-only".into());
+    }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp"); // beside it: "Data.hlx.tmp"
     let write = || -> std::io::Result<()> {
@@ -97,7 +113,8 @@ pub fn write_my_palettes(app: AppHandle, text: String) -> Result<(), String> {
     write_atomically(&dir.join(PALETTES_FILE), text.as_bytes())
 }
 
-#[cfg(test)]
+// Unix only: links, rights and tags as macOS keeps them.
+#[cfg(all(test, unix))]
 mod tests {
     use super::write_atomically;
     use std::{
@@ -129,6 +146,9 @@ mod tests {
             assert_eq!(tag(&["-p", "com.apple.metadata:_kMDItemUserTags"]), b"red\n");
         }
         assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o440)).unwrap();
+        assert!(write_atomically(&file, b"over a read-only file").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "third");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2); // no temp file left
         fs::remove_dir_all(&dir).unwrap();
     }

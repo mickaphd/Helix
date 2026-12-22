@@ -4,7 +4,7 @@
 // the front. Its project-free parts are in menus.ts.
 import { WIZARDS } from "./views/analyses/wizards";
 import * as React from "react";
-import { isNative, onFocusChange, setTheme, type Theme } from "./native";
+import { isNative, onFocusChange, setTheme, toggleFullScreen, type Theme } from "./native";
 import { readStored, writeStored } from "./lib/stored";
 import { projectItems, separator as sep, setMenuBar } from "./menus";
 import { useProjectStore } from "./store/use-project-store";
@@ -17,6 +17,7 @@ import { graphOptions } from "./views/graphs";
 import { useStartAnalysis } from "./views/analyses/use-analysis-launcher";
 import { SECTIONS } from "./views/graphs/panel/format-panel";
 import { typedIn } from "./lib/typing";
+import { macMenus } from "./lib/platform";
 import { specialCharacters } from "./text-menu";
 
 const THEME_KEY = "helix.theme";
@@ -115,7 +116,7 @@ export function useAppMenu(doc: DocumentActions) {
   const formatShown = activeNode?.type === "graph" && shown === "settings";
 
   React.useEffect(() => {
-    if (!isNative || !focused) return;
+    if (!isNative || (macMenus && !focused)) return;
     const run = (fn: (l: typeof latest.current, tableId: string) => void) => () => {
       const tableId = latest.current.store.activeTableId;
       if (tableId) fn(latest.current, tableId);
@@ -337,12 +338,15 @@ export function useAppMenu(doc: DocumentActions) {
             items: [themeItem("system", "Automatic"), themeItem("light", "Light"), themeItem("dark", "Dark")],
           },
           sep,
-          { item: "Fullscreen" },
+          // macOS's own item; a PC has none.
+          macMenus
+            ? { item: "Fullscreen" }
+            : { text: "Full Screen", accelerator: "F11", action: () => void toggleFullScreen() },
         ],
       },
     ]);
   }, [
-    focused,
+    macMenus && focused,
     tableType,
     summary,
     hasTable,

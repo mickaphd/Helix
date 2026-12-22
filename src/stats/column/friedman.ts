@@ -5,14 +5,14 @@
 import type { FriedmanParams } from "../types";
 import {
   declareGroups,
-  dunnPosthocStatements,
   identical,
   matchedRowsNote,
   pairedGroups,
   posthocOf,
   pRow,
+  rDunn,
   type ColumnTestSpec,
-} from "./base";
+} from "../shared";
 
 const DEFAULTS: FriedmanParams = { posthoc: "none" };
 
@@ -34,9 +34,7 @@ export const friedmanSpec: ColumnTestSpec<FriedmanParams> = {
     const mainNames = "Q=unname(f$statistic),df=unname(f$parameter),p=f$p.value";
     if ((params ?? DEFAULTS).posthoc === "none") return `${setup};c(${mainNames})`;
     // Dunn's test on within-block (row) ranks — constant SE since every block has the same k groups.
-    const rbarSetup = `${setup};Rm<-t(apply(M,1,rank));Rbar<-colMeans(Rm);names(Rbar)<-paste0("G",1:${k})`;
-    const ph = dunnPosthocStatements(k, rbarSetup, () => `sqrt(${k}*(${k}+1)/(6*${n}))`);
-    return `${ph.setup};c(${mainNames},${ph.assign})`;
+    return `${setup};Rbar<-rowMeans(apply(M,1,rank));c(${mainNames},${rDunn(k, `sqrt(${k}*(${k}+1)/(6*${n}))`)})`;
   },
   rows: (v) => [{ label: "Friedman statistic (Q)", value: v.Q }, { label: "df", value: v.df }, pRow("P value", v.p)],
   posthoc: posthocOf,

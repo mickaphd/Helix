@@ -3,16 +3,14 @@
 // the session reopened at the next launch (with what a crash left unsaved: recovery.rs),
 // and quitting, each window asking about its unsaved changes.
 use crate::files::write_atomically;
-use crate::macos::{add_delegate_method, set_title_bar, show_folder, smooth_zoom};
+use crate::os::{self, same_file, set_title_bar, show_folder};
 use crate::recovery::{self, Copies};
-use objc2::runtime::{AnyObject, Imp, Sel};
 use serde::Serialize;
 use std::{
     collections::HashMap,
     fs,
-    os::unix::fs::MetadataExt,
     path::Path,
-    sync::{Mutex, OnceLock},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 use tauri::{
@@ -40,7 +38,6 @@ pub struct Opening {
 #[serde(rename_all = "kebab-case")]
 enum Notice {
     Recovered,
-    FileChanged,
     SetAside,
 }
 
@@ -89,7 +86,6 @@ impl From<recovery::Copy> for Opening {
         let file = copy.file.to_string_lossy().into_owned();
         let (from, notice) = match copy.state {
             recovery::State::Kept => (Some(file), Notice::Recovered),
-            recovery::State::FileChanged => (Some(file), Notice::FileChanged),
             recovery::State::SetAside => (copy.path.clone(), Notice::SetAside),
         };
         Opening { from, path: copy.path, title: Some(copy.title), notice: Some(notice) }
@@ -136,11 +132,6 @@ impl ProjectWindows {
     }
 }
 
-fn same_file(a: &str, b: &str) -> bool {
-    let id = |path| fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
-    a == b || id(a).is_some_and(|a| Some(a) == id(b))
-}
-
 /// New windows cascade down and right from the front one, as in the Finder.
 const CASCADE: f64 = 22.0;
 
@@ -159,6 +150,12 @@ pub fn front_window(app: &AppHandle) -> Option<WebviewWindow> {
     windows.iter().find(|w| w.is_focused().unwrap_or(false)).or(windows.first()).cloned()
 }
 
+/// Brings a window to the front, out of the Dock (the taskbar) if it was put there.
+pub fn bring_forward(window: &WebviewWindow) -> tauri::Result<()> {
+    window.unminimize()?;
+    window.set_focus()
+}
+
 /// Opens a project window; blank unless it has something to open.
 pub fn new_window(app: &AppHandle, opening: Option<Opening>) -> tauri::Result<()> {
     let label = app.state::<Projects>().0.lock().unwrap().reserve(opening);
@@ -174,11 +171,11 @@ fn template(app: &AppHandle) -> &WindowConfig {
 fn build_window(app: &AppHandle, label: String) -> tauri::Result<()> {
     let front = front_window(app);
     // The first window appears where the last one was; the others appear once cascaded.
-    let config = WindowConfig { label, visible: front.is_none(), ..template(app).clone() };
-    // A project window only ever shows Helix: a link in a text a file brought (a graph's
-    // title…) neither takes the window elsewhere nor opens another.
+    let config = os::window_look(WindowConfig { label, visible: front.is_none(), ..template(app).clone() });
+    // A project window only ever shows Helix (`os::is_own_page`): a link in a text a file
+    // brought (a graph's title…) neither takes the window elsewhere nor opens another.
     let window = WebviewWindowBuilder::from_config(app, &config)?
-        .on_navigation(|url| url.scheme() == "tauri" || (cfg!(debug_assertions) && url.host_str() == Some("localhost")))
+        .on_navigation(|url| os::is_own_page(url) || (cfg!(debug_assertions) && url.host_str() == Some("localhost")))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_page_load(|window, page| {
             if page.event() == PageLoadEvent::Started {
@@ -186,13 +183,15 @@ fn build_window(app: &AppHandle, label: String) -> tauri::Result<()> {
             }
         })
         .build()?;
-    smooth_zoom(&window);
+    os::window_built(&window);
     if let Some(front) = front {
         // A front window still being made (Helix launched by opening a file) can't say
         // where it is yet: the new one then keeps the remembered frame.
         if let (Ok(at), Ok(scale), Ok(size)) = (front.outer_position(), front.scale_factor(), front.inner_size()) {
             let at = at.to_logical::<f64>(scale);
-            window.set_size(size)?;
+            if !front.is_fullscreen()? {
+                window.set_size(size)?;
+            }
             window.set_position(LogicalPosition::new(at.x + CASCADE, at.y + CASCADE))?;
         }
         window.show()?;
@@ -201,10 +200,22 @@ fn build_window(app: &AppHandle, label: String) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Whether the window is in full screen, and whether it is maximized (zoomed, on a Mac): asked
+/// at once, each resize of a window asking it.
+#[tauri::command]
+pub fn fills_screen(window: WebviewWindow) -> tauri::Result<(bool, bool)> {
+    Ok((window.is_fullscreen()?, window.is_maximized()?))
+}
+
 /// How narrow a project window can be made, as its panels are shown (use-layout.tsx). One
-/// narrower widens to it, moved left if its screen's edge would cut it.
+/// narrower widens to it, moved left if its screen's edge would cut it. One filling the screen
+/// (full screen, maximized) is left alone, asked again once it no longer does: on Windows, a
+/// minimum set brings a maximized window back to its size.
 #[tauri::command]
 pub fn set_min_width(window: WebviewWindow, width: f64) -> tauri::Result<()> {
+    if window.is_fullscreen()? || window.is_maximized()? {
+        return Ok(());
+    }
     let height = template(window.app_handle()).min_height.unwrap_or_default();
     let scale = window.scale_factor()?;
     let widens = window.inner_size()?.to_logical::<f64>(scale).width < width;
@@ -226,7 +237,7 @@ pub fn open(app: &AppHandle, into: Option<String>, opening: Opening) -> tauri::R
     let mut projects = state.0.lock().unwrap();
     if let Some(label) = opening.path.as_ref().and_then(|path| projects.holding(path)) {
         // Open already: its window comes forward, or, still being made, shows itself.
-        return app.get_webview_window(label).map_or(Ok(()), |window| window.set_focus());
+        return app.get_webview_window(label).map_or(Ok(()), |window| bring_forward(&window));
     }
     let blank = |label: &String| is_project(label) && projects.documents.get(label).is_none_or(|d| d.blank);
     let Some(label) = into.filter(blank) else {
@@ -256,9 +267,7 @@ pub fn set_document(
     edited: bool,
     blank: bool,
 ) {
-    if let Some(at) = &template(&app).traffic_light_position {
-        set_title_bar(&window, &title, edited, (at.x, at.y));
-    }
+    set_title_bar(&window, template(&app), &title, edited);
     let mut projects = projects.0.lock().unwrap();
     if !projects.openings.contains_key(window.label()) {
         projects.documents.insert(window.label().into(), Document { path, edited, typing: false, blank });
@@ -449,39 +458,39 @@ pub fn close_projects(app: &AppHandle, relaunch: bool) -> bool {
 }
 
 /// Starts Helix again, its recovery copies left to the new one.
-pub fn restart(app: &AppHandle) -> ! {
+pub fn restart(app: &AppHandle) {
     app.state::<Projects>().0.lock().unwrap().copies = None;
-    app.restart()
+    os::restart(app);
 }
 
-/// Quitting (Helix ▸ Quit, the Dock, the app switcher, logout) asks the app delegate
-/// `applicationShouldTerminate:`, which tao doesn't answer, so Helix would quit
-/// without asking to save. With nothing to save, this answers "now": a "not now" would
-/// also cancel the logout, restart or shutdown that asks. Else it answers "not now" and
-/// closes the project windows: each asks about its unsaved changes, and once the last one
-/// is closed Helix ends (see `window_closed`).
-pub fn ask_before_quitting(app: &AppHandle) {
-    static APP: OnceLock<AppHandle> = OnceLock::new();
-    extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
-        let Some(app) = APP.get() else { return 1 };
-        let edited = app.state::<Projects>().0.lock().unwrap().documents.values().any(|d| d.edited || d.typing);
-        if !edited {
-            save_session(app);
-            let state = app.state::<Projects>();
-            let mut projects = state.0.lock().unwrap();
-            projects.quitting = true;
-            if let Some(copies) = &projects.copies {
-                projects.documents.keys().for_each(|label| copies.put_back(label));
-            }
-            return 1; // NSTerminateNow
-        }
-        // NSTerminateCancel (0) while windows are closing.
-        usize::from(!close_projects(app, false))
+/// Whether Helix, asked to quit, can end at once. With nothing to save, it can: a "not now"
+/// would also cancel the logout, restart or shutdown that asks. Else the project windows
+/// close: each asks about its unsaved changes, and once the last one is closed Helix ends
+/// (see `window_closed`).
+pub fn may_quit(app: &AppHandle) -> bool {
+    let state = app.state::<Projects>();
+    if state.0.lock().unwrap().documents.values().any(|d| d.edited || d.typing) {
+        return !close_projects(app, false);
     }
-    let _ = APP.set(app.clone());
-    unsafe {
-        let imp: Imp = std::mem::transmute(should_terminate as extern "C-unwind" fn(_, _, _) -> _);
-        add_delegate_method(objc2::sel!(applicationShouldTerminate:), imp, c"Q@:@");
+    start_quitting(app);
+    let projects = state.0.lock().unwrap();
+    if let Some(copies) = &projects.copies {
+        projects.documents.keys().for_each(|label| copies.put_back(label));
+    }
+    true
+}
+
+/// The session saved as it is now, then kept: the windows about to close leave it as it was.
+fn start_quitting(app: &AppHandle) {
+    save_session(app);
+    app.state::<Projects>().0.lock().unwrap().quitting = true;
+}
+
+/// Helix ▸ Quit Helix where the system doesn't ask Helix first (macOS does: `os::setup`).
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    if may_quit(&app) {
+        app.exit(0);
     }
 }
 
@@ -502,6 +511,11 @@ pub fn open_files(app: &AppHandle, paths: Vec<std::path::PathBuf>) {
 /// A project window closed: once it was the last, Helix ends if quitting, starts again
 /// after an update, or stays open (the engine window then sets the menu bar).
 pub fn window_closed(app: &AppHandle, label: &str) {
+    let last = !project_windows(app).iter().any(|w| w.label() != label);
+    // Where Helix ends with its last window, closing it is quitting: its project comes back.
+    if last && os::ENDS_WITH_LAST_WINDOW {
+        start_quitting(app);
+    }
     let state = app.state::<Projects>();
     let mut projects = state.0.lock().unwrap();
     let edited = projects.documents.remove(label).is_some_and(|d| d.edited);
@@ -517,7 +531,7 @@ pub fn window_closed(app: &AppHandle, label: &str) {
     let (quitting, relaunch) = (projects.quitting, projects.relaunch);
     drop(projects);
     save_session(app);
-    if !project_windows(app).iter().any(|w| w.label() != label) {
+    if last {
         if relaunch {
             restart(app);
         } else if quitting {
@@ -528,7 +542,8 @@ pub fn window_closed(app: &AppHandle, label: &str) {
     }
 }
 
-#[cfg(test)]
+// Unix only: a link on Windows needs rights a test may not have.
+#[cfg(all(test, unix))]
 mod tests {
     use super::{Opening, ProjectWindows};
     use std::{fs, os::unix::fs::symlink};

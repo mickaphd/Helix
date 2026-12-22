@@ -4,10 +4,11 @@
 // its points are a trace of their own at Interleaved scatter's places, so a point
 // keeps its place and its own style from one graph to the other.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import { groupsOf, type Column } from "../../../lib/dataset";
-import { beyondWhiskers, boxPoints, boxTrace } from "../plot/traces";
+import { beyondWhiskers, boxPoints, shapeTrace } from "../plot/traces";
 import { CATEGORY_AXES, groupedScatterLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { turnable } from "./grouped";
 import { groupOffset, groupPlace, groupPoints, rowCountOf, separatedPositions } from "../plot/rows";
 import { rowLabels } from "../../../lib/columns";
@@ -26,35 +27,19 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   groups.forEach((g, gi) => {
     const basePos = (r: number) => (separated ? separated.posOf(gi, r) : r + groupOffset(gi, total));
     const { at: x, x: px, y, keys } = groupPoints(g, gi, rows, basePos);
-    const shape = {
-      name: g.name,
-      x,
-      y,
-      width,
-      fillcolor: paint.fill(g.name, gi),
-      line: paint.edge(g.name, gi),
-      hoverinfo: "y",
-    };
-    // A box per row: the group's values there, as Helix computes them (`boxTrace`).
-    const at = [...new Set(x)];
+    // A box per row, of the group's values there.
     data.push(
-      options.kind === "violin"
-        ? { type: "violin", ...shape, points: false, meanline: { visible: true }, spanmode: "hard" }
-        : {
-            type: "box",
-            ...shape,
-            ...boxTrace(
-              at,
-              at.map((p) => y.filter((_, k) => x[k] === p)),
-              options.whiskers,
-            ),
-            y: undefined,
-            boxpoints: false,
-            whiskerwidth: options.whiskerWidth,
-          },
+      shapeTrace(options, {
+        name: g.name,
+        x,
+        y,
+        width,
+        fillcolor: paint.fill(g.name, gi),
+        line: paint.edge(g.name, gi),
+      }),
     );
     if (!options.showPoints && boxPoints(options))
-      for (const p of at) {
+      for (const p of new Set(x)) {
         const here = x.flatMap((q, k) => (q === p ? [k] : []));
         data.push(
           ...beyondWhiskers(

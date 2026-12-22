@@ -80,8 +80,9 @@ export function WordsField({
   const at = placeOf(el, d);
   return (
     <div
-      // As wide and tall as its words: the same ones, unseen, under the field (which asks no width).
-      className="absolute z-30 grid whitespace-pre *:col-start-1 *:row-start-1"
+      // As wide and tall as its words: the same ones, unseen, under the field (which asks no width),
+      // never narrowed by the plot's edge near it.
+      className="absolute z-30 grid w-max whitespace-pre *:col-start-1 *:row-start-1"
       style={{
         left: at.x,
         top: at.y,

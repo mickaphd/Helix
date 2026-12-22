@@ -3,7 +3,7 @@ import * as React from "react";
 import { CaretUpDownIcon, PaletteIcon, TextBIcon, TextItalicIcon, TextUnderlineIcon } from "@phosphor-icons/react";
 import { Button, Checkbox, Input, Segmented, Select, Switch, cn } from "../../../ui/controls";
 import { STYLE_NAMES, toggledStyle } from "../../../text-menu";
-import { Row, SETTING_LINE, STEPPER_COLUMNS, Stepper } from "../../../components/inspector";
+import { Row, SETTING_LINE, STEPPER_COLUMNS, Stepper } from "../../../ui/settings";
 import { colorName, paletteBackground, paletteNamed } from "../../../lib/palettes";
 import { TINT, visibleOutline } from "../plot/paint";
 import { PaletteDialog, draftFrom, type PaletteDraft } from "./palette-dialog";
@@ -304,8 +304,8 @@ export function SeriesRow({
   );
 }
 
-/** A color picked from a native menu, or none (or `SAME_AS_FILL`): the color it takes
- *  by default, which `same` names ("Same as Fill"). Shown as a dot of the color. */
+/** A color picked from a native menu, or none (`SAME_AS_FILL` reads as none): the color it
+ *  takes by default, which `same` names ("Same as Fill"). Shown as a dot of the color. */
 export function ColorRow({
   label,
   palette,
@@ -317,7 +317,7 @@ export function ColorRow({
   palette: GraphPalette;
   color: string | undefined;
   same: string;
-  onChange: (color: string) => void;
+  onChange: (color: string | undefined) => void;
 }) {
   const chosen = color && color !== SAME_AS_FILL ? color : undefined;
   return (
@@ -328,7 +328,7 @@ export function ColorRow({
         title={chosen && colorName(palette, chosen)}
         aria-label={label}
         className={cn("flex items-center text-small", chosen && "size-6 justify-center")}
-        onClick={() => void chooseColor(palette, color, same, onChange)}
+        onClick={() => void chooseColor(palette, color, same, (c) => onChange(c === SAME_AS_FILL ? undefined : c))}
       >
         {!chosen ? (
           <>
@@ -405,7 +405,7 @@ export function OutlineRows({
   limits: Limits;
   color: string | undefined;
   onWidth: (width: number) => void;
-  onColor: (color: string, width?: number) => void;
+  onColor: (color: string | undefined, width?: number) => void;
 }) {
   return (
     <>

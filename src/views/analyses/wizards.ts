@@ -2,27 +2,31 @@
 // step, each answer choosing the next question. A wizard only declares its questions
 // and how the answers make the test's params; analysis-wizard.tsx asks them.
 // A test without an entry here runs as soon as it is picked.
-import { DOSE_MODELS, KINETIC_MODELS, NONLINEAR_MODELS, PAIR_CORRECTIONS, ROUT_Q } from "../../stats/types";
-import { incompleteRows, pairIndices } from "../../stats/column/base";
+import {
+  DOSE_MODELS,
+  KINETIC_MODELS,
+  NONLINEAR_MODELS,
+  PAIR_CORRECTIONS,
+  ROUT_Q,
+  type AnalysisParams,
+  type AnalysisPickerValue,
+  type AnalysisType,
+  type CompareTwoGroupsParams,
+  type CorrelationParams,
+  type MultipleTTestsParams,
+  type NonlinearRegressionParams,
+  type OneSampleTParams,
+  type SurvivalParams,
+  type CoxParams,
+  type ChiSquareParams,
+  type TwoWayAnovaParams,
+  type XYCorrelationParams,
+} from "../../stats/types";
+import { incompleteRows, pairIndices } from "../../stats/shared";
 import { pairKey } from "../../lib/columns";
 import { dataRows } from "../../stats/grouped/base";
 import { MODEL_LABEL } from "../../stats/xy/nonlinear-regression";
 
-import type {
-  AnalysisParams,
-  AnalysisPickerValue,
-  AnalysisType,
-  CompareTwoGroupsParams,
-  CorrelationParams,
-  MultipleTTestsParams,
-  NonlinearRegressionParams,
-  OneSampleTParams,
-  SurvivalParams,
-  CoxParams,
-  ChiSquareParams,
-  TwoWayAnovaParams,
-  XYCorrelationParams,
-} from "../../stats/types";
 import { splitXY, type Dataset } from "../../lib/dataset";
 import { hasXColumn, isOneOf, type TableType, type Transform } from "../../store/types";
 
@@ -650,7 +654,10 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             "Which two-way ANOVA? Each compares the groups, the rows and their interaction.",
             [
               ["ordinary", "Ordinary two-way ANOVA (parametric)"],
-              ["repeated-measures", "Repeated-measures (matched by row, parametric)"],
+              [
+                "repeated-measures",
+                "Repeated-measures (each sub-column one subject, measured at every row; parametric)",
+              ],
               ["nonparametric", "Scheirer-Ray-Hare test (non-parametric)"],
             ],
             { yes: "ordinary", no: "nonparametric" },
@@ -663,7 +670,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ]),
         repl &&
           design !== "nonparametric" &&
-          choice("posthoc", "Run multiple comparisons? Only meaningful if the ANOVA is significant.", [
+          choice("posthoc", "Run multiple comparisons?", [
             ["none", "No — just the ANOVA table"],
             ["tukey", "Yes — Tukey's multiple comparisons test"],
             ...(design === "repeated-measures"

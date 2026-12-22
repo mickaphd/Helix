@@ -25,7 +25,7 @@ function measure({ columns }: DataSet, kind: NonNullable<RefLine["band"]>): { va
   const [c] = columns;
   if (!c.spread) {
     const values = columns.flatMap((col) => col.values);
-    return { value: mean(values), error: errorOf(values, kind) };
+    return { value: mean(values), error: errorOf(values, kind) ?? undefined };
   }
   const { sd, n } = c.spread;
   if (c.rows.length === 1) return { value: c.values[0], error: spreadError(c, c.rows[0], kind) ?? undefined };

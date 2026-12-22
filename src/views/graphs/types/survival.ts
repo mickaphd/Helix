@@ -6,10 +6,11 @@
 // - "counts": cells are the number of survivors remaining in that group at that
 //   time; plotted directly as percent-of-initial, no event/censor concept.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import { pairUp, type Column } from "../../../lib/dataset";
 import { INK, type Paint } from "../plot/paint";
 import { inTableOrder, marginsFor, titleOf, XY_AXES, xyLayout } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { atRisk, kaplanMeier } from "../../../lib/kaplan-meier";
 import { pretty } from "../../../lib/histogram";
 import { maxOf } from "../../../lib/summary";

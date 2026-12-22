@@ -5,7 +5,7 @@ import * as React from "react";
 import type { Drawing, GraphPalette } from "../../../store/types";
 import type { Rect } from "../../figures/figure";
 import { useFound } from "../../../store/use-search";
-import type { PlotElement } from "../plot/plotly";
+import { loadPlotly, type PlotElement } from "../plot/plotly";
 import { DrawingStyle, DrawingTools } from "./drawing-bar";
 import { textSizes, useDrawingEdit } from "./drawing-edit";
 import { showWords, WordsField } from "./words-field";
@@ -159,17 +159,20 @@ export function useDrawings({ nodeId, drawings, save, el, log, fontSize, palette
     sizeOf: (k: number) => edit.sizeOf(k, drawings[k]),
     /** Shows drawings as a drag of several has them so far. */
     preview: (changed: Record<number, Drawing>) => el && edit.preview(el, changed),
-    /** Shows copies of drawings as ⌥ drags several; none: takes them away. */
-    previewCopies: (copies: Drawing[]) => el && edit.previewCopies(el, copies),
     choose,
     /** Deletes the drawing picked, if any. */
     erase: () => {
       if (picked) remove([chosen!]);
     },
-    /** A shape Plotly just drew with the tool in hand becomes a drawing; the pointer is in hand again. */
+    /** A shape Plotly just drew with the tool in hand becomes a drawing (Escape pressed meanwhile,
+     *  the tool left: Plotly takes it off); the pointer is in hand again. */
     drawn: (shape: PlotShape) => {
       const d = drawingOf(tool, shape);
       if (d) save([...drawings, d]);
+      else if (el) {
+        const last = `shapes[${el.layout.shapes!.length - 1}]`;
+        void loadPlotly().then((P) => P.relayout(el, { [last]: "remove" }));
+      }
       setTool("select");
     },
     /** With the text tool, a text placed at (x, y), its words to be typed there; false with another tool. */

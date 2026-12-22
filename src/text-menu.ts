@@ -87,7 +87,7 @@ export const styleItems = (style: TextStyle[] | undefined, set: (style: TextStyl
     action: () => set(toggledStyle(style, s)),
   }));
 
-export const ALIGN_NAMES: Record<TextAlign, string> = { left: "Align Left", center: "Center", right: "Align Right" };
+const ALIGN_NAMES: Record<TextAlign, string> = { left: "Align Left", center: "Center", right: "Align Right" };
 
 /** Whether where its words are set shows: a text on one line fills its box. */
 export const canAlign = (d: Drawing) => Boolean(d.text) && (d.kind !== "text" || d.text!.includes("\n"));

@@ -2,7 +2,7 @@
 // Python and any spreadsheet, or an Excel workbook, its numbers real numbers, one sheet per
 // table. Both hold the column names on one line, then the rows as typed.
 import type { TableData } from "../store/types";
-import { excludedKey, seriesKeyOf } from "./columns";
+import { columnLetter, excludedKey, seriesKeyOf } from "./columns";
 import { isGrouped, leadOf } from "./dataset";
 import { parseCell } from "./numeric";
 import { zipped } from "./zip";
@@ -66,15 +66,11 @@ const xml = (text: string) =>
 const [PLAIN, BOLD, EXCLUDED] = [0, 1, 2];
 const STYLES = `${XML}<styleSheet xmlns="${MAIN}"><fonts count="3"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><i/><sz val="11"/><color rgb="FF2563EB"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/><xf xfId="0" fontId="2" applyFont="1"/></cellXfs></styleSheet>`;
 
-/** Column `c`'s letters: A… Z, AA… */
-const letters = (c: number): string =>
-  (c >= 26 ? letters(Math.floor(c / 26) - 1) : "") + String.fromCharCode(65 + (c % 26));
-
 /** A sheet: the names in bold, in sight while scrolling, each column as wide as it needs. */
 function sheetOf(lines: ExportCell[][]): string {
   const cell = ({ text, excluded, title }: ExportCell, r: number, c: number) => {
     if (!text) return "";
-    const at = `r="${letters(c)}${r + 1}" s="${r === 0 ? BOLD : excluded ? EXCLUDED : PLAIN}"`;
+    const at = `r="${columnLetter(c)}${r + 1}" s="${r === 0 ? BOLD : excluded ? EXCLUDED : PLAIN}"`;
     const number = r === 0 ? null : parseCell(text);
     // A row titled "007" keeps its zeros.
     return number === null || (title && String(number) !== text)
@@ -94,16 +90,10 @@ function sheetOf(lines: ExportCell[][]): string {
 export function sheetNames(names: string[]): string[] {
   const taken = new Set(["history"]);
   return names.map((name) => {
-    const plain =
-      name
-        .replace(/[[\]:*?/\\]/g, "-")
-        .replace(/^'+|'+$/g, "")
-        .trim() || "Table";
-    let sheet = plain.slice(0, 31).trim();
-    for (let n = 2; taken.has(sheet.toLowerCase()); n++) {
-      const end = ` (${n})`;
-      sheet = plain.slice(0, 31 - end.length).trim() + end;
-    }
+    const plain = name.replace(/[[\]:*?/\\]/g, "-").replace(/^[\s']+/, "") || "Table";
+    const cut = (end: string) => plain.slice(0, 31 - end.length).replace(/[\s']+$/, "") + end;
+    let sheet = cut("");
+    for (let n = 2; taken.has(sheet.toLowerCase()); n++) sheet = cut(` (${n})`);
     taken.add(sheet.toLowerCase());
     return sheet;
   });

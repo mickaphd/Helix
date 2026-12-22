@@ -6,7 +6,7 @@ import { runAnalysis } from "../../src/stats";
 import type { AnalysisParams } from "../../src/stats/types";
 import type { TableData } from "../../src/store/types";
 import { readTable } from "../../src/lib/dataset";
-import { rVec } from "../../src/stats/column/base";
+import { R_DIFF, R_RANKS, rVec } from "../../src/stats/shared";
 import { R_TWO_WAY } from "../../src/stats/grouped/two-way-anova";
 import { evalNamedVector } from "../../src/stats/webr";
 import { table, column, xy, matched, multiple } from "./tables";
@@ -179,6 +179,19 @@ export async function edgeDisagreements(): Promise<string[]> {
     close(`multiple regression with Height + 1e6, ${term} P`, of(high)?.p, of(base)?.p, 1e-6);
   });
 
+  // Its 95% CIs are confint's.
+  const full = multiple.rows.filter((r) => r.slice(1).every((c) => c != null && c !== "")).map((r) => r.slice(1).map(Number)); // prettier-ignore
+  const placeIn = (name: string) => multiple.columns.indexOf(name) - 1;
+  const [y, ...x] = ["Weight", "Height", "Age", "Dose"].map((name) => rVec(full.map((r) => r[placeIn(name)])));
+  const bounds = await evalNamedVector(
+    `ci<-confint(lm(${y}~cbind(${x.join(",")})));c(${x.map((_, i) => `lo${i}=ci[${i + 2},1],hi${i}=ci[${i + 2},2]`).join(",")},lo3=ci[1,1],hi3=ci[1,2])`,
+  );
+  ["Height", "Age", "Dose", "Intercept"].forEach((term, i) => {
+    const c = "error" in base ? undefined : base.coefficients?.find((c) => c.term === term);
+    close(`multiple regression, ${term}'s 95% CI, lower`, c?.low, bounds[`lo${i}`], 1e-7);
+    close(`multiple regression, ${term}'s 95% CI, upper`, c?.high, bounds[`hi${i}`], 1e-7);
+  });
+
   // The two-way sums of squares from cell means equal aov's and drop1's (Type III) on
   // random unbalanced designs, with and without the interaction (cells missing), and the
   // split-plot's equal aov's strata; the one-way repeated measures' F equals aov's.
@@ -281,6 +294,118 @@ c(worst=worst)`,
     tails: "greater",
   } as AnalysisParams);
   if (P(greater, "95% CI upper") !== Infinity) out.push(`Edge one-tailed CI: upper ${P(greater, "95% CI upper")}`);
+
+  // Rank tests on values with ties and equal pairs: a 95% CI that leaves out 0 has P < 0.05 and
+  // the reverse; without ties, R's own CI. Equal pairs are left out: they change nothing.
+  const ties = await evalNamedVector(
+    `${R_RANKS}\n${R_DIFF};set.seed(5);bad<-0;off<-0
+odd<-function(r){if(anyNA(r$ci))return(0);p<-r$w$p.value;(r$ci[1]>0||r$ci[2]<0)&&p>=0.05||r$ci[1]<0&&r$ci[2]>0&&p<0.05}
+same<-function(r,q)isTRUE(all.equal(c(r$hl,r$ci),c(q$estimate,q$conf.int),check.attributes=FALSE))
+for(k in 1:60){n<-sample(6:12,2,TRUE);x<-rnorm(n[1],1);y<-rnorm(n[2]);d<-rnorm(n[1],1)
+for(a in c("two.sided","less","greater"))off<-off+!same(ranks(x,y,a),wilcox.test(x,y,alternative=a,conf.int=TRUE))+!same(ranks(d,NULL,a),wilcox.test(d,alternative=a,conf.int=TRUE))
+half<-function(v)round(2*v)/2;d<-dif(half(d),0);if(length(d))bad<-bad+odd(ranks(d,NULL,"two.sided"))
+if(length(unique(half(c(x,y))))>1)bad<-bad+odd(ranks(half(x),half(y),"two.sided"))}
+c(bad=bad,off=off)`,
+  );
+  if (ties.bad !== 0 || ties.off !== 0) out.push(`Edge rank tests' CIs: ${JSON.stringify(ties)}`);
+  const evened = await runAnalysis(
+    "compare-two-groups",
+    table(["Title", "A", "B"], cells([...pairs, [5, 5]])),
+    wilcoxon,
+  );
+  close("Wilcoxon with an equal pair", P(evened), P(decimals));
+
+  // A rank test too small to reach P < 0.05 says so, with the lowest P it can give: that of
+  // groups wholly apart, or of pairs that all go one way.
+  const upTo = (n: number, from = 0) => Array.from({ length: n }, (_, i) => from + i + 1);
+  const apart = (m: number, n: number) => {
+    const [a, b] = [upTo(m), upTo(n, 100).map((v, i) => v + i ** 2)];
+    return table(["Title", "A", "B"], upTo(Math.max(m, n)).map((_, i) => ["", a[i], b[i]].map((v) => (v == null ? "" : String(v))))); // prettier-ignore
+  };
+  const nonparametric = {
+    paired: false,
+    gaussian: false,
+    tails: "two-sided",
+    hypotheticalValue: 0,
+    correction: "holm",
+  };
+  const rows = (n: number) =>
+    table(["Title", ...["A", "B"].flatMap((g) => upTo(n).map((k) => `${g}:Y${k}`))], [["r1", ...upTo(2 * n).map(String)]], { groups: 2, replicates: n }); // prettier-ignore
+  for (const [what, type, data, params, says] of [
+    ["Mann-Whitney, 3 and 3", "compare-two-groups", apart(3, 3), {}, "0.1 with 3 and 3 values"],
+    ["Mann-Whitney, 4 and 4", "compare-two-groups", apart(4, 4), {}, null],
+    [
+      "Mann-Whitney, 3 and 3, one tail",
+      "compare-two-groups",
+      apart(3, 3),
+      { tails: "less" },
+      "0.05 with 3 and 3 values",
+    ],
+    ["Wilcoxon, 5 pairs", "compare-two-groups", apart(5, 5), { paired: true }, "0.0625 with so few pairs"],
+    ["Wilcoxon, 6 pairs", "compare-two-groups", apart(6, 6), { paired: true }, null],
+    ["signed-rank", "one-sample-t", apart(4, 6), {}, "0.125 for “A”."],
+    ["rows of 3 and 3", "multiple-t-tests", rows(3), {}, "0.1 in any row"],
+    ["rows of 4 and 4", "multiple-t-tests", rows(4), {}, null],
+  ] as const) {
+    const r = await runAnalysis(type, data, { ...nonparametric, ...params } as AnalysisParams);
+    const said = "error" in r ? r.error : r.checks?.map((c) => c.text).join();
+    if (says ? !said?.includes(says) : said) out.push(`Edge lowest P, ${what}: ${said}`);
+    // The data being wholly apart, their own P is that lowest one.
+    if (type === "compare-two-groups" && says) close(`lowest P, ${what}`, P(r), parseFloat(says));
+  }
+
+  // Repeated measures, sphericity assumed: groups within a row on the mean, over the rows, of
+  // the subjects' variance within groups.
+  const cells2 = [["r1", "10", "14", "20", "16", "21", "25"], ["r2", "12", "15", "22", "19", "23", "28"], ["r3", "11", "16", "21", "17", "24", "27"]]; // prettier-ignore
+  const within = await runAnalysis("two-way-anova", table(lone.columns, cells2, { groups: 2, replicates: 3 }), {
+    design: "repeated-measures",
+    posthoc: "fisher",
+    posthocTarget: "groups",
+  } as AnalysisParams);
+  const byHand = await evalNamedVector(
+    `Y<-rbind(${cells2.map((r) => rVec(r.slice(1).map(Number))).join(",")});a<-Y[,1:3];b<-Y[,4:6];R<-3
+v<-function(m)sum((m-rowMeans(m))^2);sb<-function(m)R*sum((colMeans(m)-mean(m))^2)
+B<-(sb(a)+sb(b))/4;W<-(v(a)+v(b)-sb(a)-sb(b))/4;w<-W/2*(R-1);mse<-(v(a)+v(b))/(R*4)
+c(p=2*pt(-abs(mean(a[1,])-mean(b[1,]))/sqrt(mse*2/3),(B+w)^2/(B^2/4+w^2/8)))`,
+  );
+  close("RM two-way, groups within a row", "error" in within ? within.error : within.comparisons?.[0].p, byHand.p);
+
+  // Curves: data that follow one exactly, however small; a vehicle at X = 0 counts.
+  const drawn = (xs: number[], f: (x: number) => number, model: string) =>
+    runAnalysis("nonlinear-regression", table(["Title", "X", "Y"], cells(xs.map((x) => [x, f(x)]))), {
+      model,
+    } as AnalysisParams);
+  const times = [0, 1, 2, 3, 4, 6, 8, 10];
+  const doses = [0, 0.1, 0.3, 1, 3, 10, 30, 100, 1000];
+  const fourPl = (x: number) => (x ? 2 + 98 / (1 + (5 / x) ** 1.2) : 2);
+  for (const [what, r, k, value] of [
+    ["exact growth", await drawn(times, (x) => 5e-6 * Math.exp(0.3 * x), "exponential-growth"), 1, 0.3],
+    ["exact 4PL on concentrations", await drawn(doses, fourPl, "sigmoidal-4pl-x"), 2, 5],
+    ["exact Michaelis-Menten", await drawn(times, (x) => (90 * x) / (2 + x), "michaelis-menten"), 1, 2],
+  ] as const) {
+    close(what, "error" in r ? r.error : r.coefficients?.[k].estimate, value, 1e-7);
+    close(`${what}, its points`, "error" in r ? r.error : r.analyzed?.sets[0].n, k === 2 ? doses.length : times.length);
+  }
+
+  // An X given twice counts once, its Ys averaged, in whatever order.
+  const twice = (ys: number[]) =>
+    runAnalysis("area-under-curve", table(["Title", "X", "Y"], cells([0, 1, 1, 5].map((x, i) => [x, ys[i]]))), {}); // prettier-ignore
+  for (const ys of [
+    [0, 10, 0, 0],
+    [0, 0, 10, 0],
+  ]) {
+    const r = await twice(ys);
+    close("AUC with an X given twice", "error" in r ? r.error : r.areas?.[0].area, 12.5);
+  }
+
+  // What the data can't answer, said: an X that splits the 0s from the 1s but for a tie, an
+  // outcome no one has, groups never at risk together.
+  for (const [what, r, says] of [
+    ["logistic, quasi-separated", await runAnalysis("logistic-regression", table(["Title", "X", "Y"], cells([[1, 0], [2, 0], [3, 0], [3, 1], [4, 1], [5, 1]])), {}), "an X splits the 0s from the 1s"], // prettier-ignore
+    ["contingency, an empty column", await runAnalysis("chi-square", table(["Title", "Yes", "No"], cells([[0, 5], [0, 4]])), {}), "“Yes” holds no subject"], // prettier-ignore
+    ["survival, one same time", await runAnalysis("survival", table(["Title", "Days", "A", "B"], [["", "3", "1", ""], ["", "3", "1", ""], ["", "3", "", "1"], ["", "3", "", "1"]]), { curveTest: "logrank", correction: "holm" } as AnalysisParams), "can't be compared"], // prettier-ignore
+  ] as const)
+    if (!("error" in r) || !r.error.includes(says)) out.push(`Edge ${what}: ${JSON.stringify(r)}`);
 
   // Every analysis case above, on its table cut short, flattened or emptied: refused in
   // Helix's words (or run), never with R's message.

@@ -1,7 +1,7 @@
 // The graphs' texts: their font and width, the ones moved by hand (legend, note, points'
 // names), and the note.
 import type { GraphOptions, Place, TextStyle } from "../../../store/types";
-import { addToLayout, type GraphFigure } from "..";
+import { addToLayout, type GraphFigure } from "./plotly";
 import { INK, GUIDE } from "./paint";
 import { placed } from "../../../lib/format";
 

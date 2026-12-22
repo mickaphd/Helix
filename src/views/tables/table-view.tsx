@@ -3,14 +3,15 @@
 import { GROUPED_LIMITS, type Factors, type ProjectNode, type TableData, type TableType } from "../../store/types";
 import type { TableMove } from "../../store/references";
 import { useOutline, useProjectActions } from "../../store/use-project-store";
-import { Row, Section, Stepper, useFold, WithInspector } from "../../components/inspector";
+import { useFold, WithInspector } from "../../components/inspector";
+import { Row, Section, Stepper } from "../../ui/settings";
 import { Input } from "../../ui/controls";
 import { STRUCTURE, useLayout } from "../../store/use-layout";
 import { ColumnsIcon } from "@phosphor-icons/react";
 import { ExportSection } from "./export-section";
 import { Grid } from "./grid";
 import { SUMMARY_NAMES } from "./table-detail";
-import { regroupLoses, regroupTable, replicateXY, subColumnNames } from "./table-data";
+import { regroupTable, replicateXY, subColumnNames, valuesIn } from "./table-data";
 import { isGrouped } from "../../lib/dataset";
 import { seriesKeyOf } from "../../lib/columns";
 import { confirmDelete } from "../../native";
@@ -98,14 +99,15 @@ function GroupsPanel({
     type === "grouped" ? ["group", "Groups", "Change Groups"] : ["data set", "Data sets", "Change Data Sets"];
   const lead = type === "xy" ? "xy" : "grouped";
   const regroup = async (g: number, r: number) => {
-    if (regroupLoses(data, g, r, lead)) {
+    const next = regroupTable(data, g, r, lead);
+    if (valuesIn(next) < valuesIn(data)) {
       const [what, its] =
         g < groups
           ? [`${one} “${seriesKeyOf(data.columns.at(-1)!)}”`, "Its"]
           : [`sub-column “${subColumnNames(data).at(-1)}” of each group`, "Their"];
       if (!(await confirmDelete(`Delete ${what}?`, `${its} values will be deleted too. You can undo this.`))) return;
     }
-    update(regroupTable(data, g, r, lead), edit);
+    update(next, edit);
   };
   return (
     <Section title={many} icon={<ColumnsIcon />} {...fold(many)}>
@@ -196,9 +198,6 @@ function FactorRow({
 }
 
 const DELETED = "The values will be deleted too. You can undo this.";
-
-/** How many values a table holds. */
-const valuesIn = (data: TableData) => data.rows.reduce((n, row) => n + row.slice(1).filter((c) => c).length, 0);
 
 /** An XY table's replicates: how many each Y data set holds (1: one column each) and, with
  *  replicates, how many data sets. Taking away one that holds values asks first (Undo

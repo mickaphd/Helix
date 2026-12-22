@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // Checks of .hlx files: opening across versions, never trusted, repaired and said so.
-import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { serializeProjectFile } from "../../src/lib/project-file";
+import { deepStrictEqual, notStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { fileStamp, serializeProjectFile } from "../../src/store/project-file";
 import { DEFAULT_GRAPH_OPTIONS } from "../../src/store/types";
 import { NAMED_COLORS } from "../../src/lib/palettes";
 import { paintOf } from "../../src/views/graphs/plot/paint";
@@ -59,7 +59,7 @@ check("a table that doesn't hold together is put straight", () => {
       { A: 80 },
     ],
   );
-  ok(issues.some((i) => i.message.includes("2 values beyond its last column")));
+  ok(issues.some((i) => i.message.startsWith("2 values were left out of table")));
   ok(updated);
   const grouped = fileOf();
   grouped.project.nodes.t1.tableType = "grouped";
@@ -74,6 +74,9 @@ check("a table that doesn't hold together is put straight", () => {
     groups: 2,
     replicates: 2,
   });
+  // …and when the file says none.
+  Object.assign(grouped.project.nodes.t1.data, { groups: undefined, replicates: undefined });
+  strictEqual(read(JSON.stringify(grouped)).project.nodes.t1.data!.replicates, 2);
 });
 
 check("a saved project reads back identical", () => {
@@ -404,10 +407,34 @@ check("a file's choices and numbers stay within what Helix offers", () => {
 });
 
 check("a recovery copy reads as its project, and says which file it is of", () => {
-  const recovery = { path: "/Users/me/Data.hlx", title: "Data" };
+  const saved = serializeProjectFile(payload, "/Users/me/Data.hlx");
+  const recovery = { path: "/Users/me/Data.hlx", title: "Data", stamp: fileStamp(saved) };
   const text = serializeProjectFile(payload, recovery.path, recovery);
+  // The file's stamp tells it from one saved again, or changed by another program.
+  notStrictEqual(
+    fileStamp(saved.replace(/"savedAt": "[^"]*"/, '"savedAt": "2026-01-01T00:00:00.000Z"')),
+    recovery.stamp,
+  );
+  notStrictEqual(fileStamp(saved.replace('"2.5"', '"12.5"')), recovery.stamp);
   deepStrictEqual(JSON.parse(text).recovery, recovery);
   const { project, issues, updated } = read(text);
   deepStrictEqual([project, issues, updated], [read(serializeProjectFile(payload)).project, [], false]);
   ok(!("recovery" in JSON.parse(serializeProjectFile(project, recovery.path))));
+});
+
+check("a file of a newer Helix says so, one of this version or older doesn't", () => {
+  const issuesBy = (helix?: string) => read(JSON.stringify({ ...fileOf(), helix })).issues.map((i) => i.message);
+  ok(issuesBy("99.0.0")[0].startsWith("Made with Helix 99.0.0"));
+  deepStrictEqual([issuesBy(), issuesBy("1.0.9"), issuesBy(fileOf().helix)], [[], [], []]);
+});
+
+check("every drawing is read back, and a value that can't be read is said", () => {
+  const file = fileOf();
+  const line = { kind: "line", x0: 0, y0: 0, x1: 1, y1: 1 };
+  file.project.nodes.g1.graphOptions.drawings = Array(250).fill(line);
+  strictEqual(read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!.length, 250);
+  file.project.nodes.t1.data.rows = [["a", { v: 1 }, 2.5, "9"], "b"];
+  const { project, issues } = read(JSON.stringify(file));
+  deepStrictEqual(project.nodes.t1.data!.rows, [["a", null, "2.5"], []]);
+  ok(issues[0].message.startsWith("3 values were left out of table “Doses”"));
 });

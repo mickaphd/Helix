@@ -2,9 +2,10 @@
 // column, optional bars behind, and optional error bars.
 // Each column is its own trace so it can carry its own series color.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import type { Column } from "../../../lib/dataset";
 import { baseLayout, CATEGORY_AXES } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { centers, columnPoints, COLUMN_BAR, errors } from "../plot/traces";
 import type { Paint } from "../plot/paint";
 

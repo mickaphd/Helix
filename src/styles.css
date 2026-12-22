@@ -4,7 +4,7 @@
 
 :root {
   --fg: #000;
-  --bg: rgb(255 255 255 / 0.85); /* over the window's native vibrancy */
+  --bg: rgb(255 255 255 / 0.85); /* over macOS's frosted ground (solid on a PC: `fitWindow`) */
   --surface: #fcfcfc; /* dialogs, menus */
   --chosen: #fff; /* a segmented control's chosen segment, over its track */
   --accent: #0a84ff; /* until macOS's own accent color is read (main.tsx) */

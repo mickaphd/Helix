@@ -6,7 +6,7 @@
 // follow, so they keep working on the same data.
 import type { AnalysisParams } from "../stats/types";
 import type { GraphOptions, ProjectNode, TableData, Transform } from "./types";
-import { pairKey, pairOf, parsePointKey, pointKeyOf, rowLabels, seriesKeyOf } from "../lib/columns";
+import { heldFor, pairKey, pairOf, parsePointKey, pointKeyOf, rowLabels, seriesKeyOf } from "../lib/columns";
 
 /** What a table edit moved: the columns or groups it renamed (old → new), and where
  *  each row went (`rows(r)`; null when it was deleted). */
@@ -37,7 +37,7 @@ const OPTION_NAMES = [
 /** `node` following a table edit's `move`; `columns`: the table's columns after it (a
  *  point in a column that is gone loses its style). */
 export function followTable(node: ProjectNode, { renamed = {}, rows }: TableMove, columns: string[]): ProjectNode {
-  const to = (name: string) => renamed[name] ?? name;
+  const to = (name: string) => heldFor(renamed, name) ?? name;
   const rename = (v: unknown) => (typeof v === "string" ? to(v) : Array.isArray(v) ? v.map(to) : v);
   const withNames = <T extends object>(obj: T, keys: readonly string[]) => {
     const out = { ...obj } as Record<string, unknown>;
@@ -94,9 +94,9 @@ export function followRows(node: ProjectNode, before: TableData, after: TableDat
  *  (the line's text too, when it is the data set's name). */
 export function followRefLines(node: ProjectNode, table: string, { renamed = {} }: TableMove): ProjectNode {
   const { refLines } = node.graphOptions ?? {};
-  if (!refLines?.some((l) => l.from?.table === table && renamed[l.from.set])) return node;
+  if (!refLines?.some((l) => l.from?.table === table && heldFor(renamed, l.from.set))) return node;
   const followed = refLines.map((l) => {
-    const set = l.from?.table === table ? renamed[l.from.set] : undefined;
+    const set = l.from?.table === table ? heldFor(renamed, l.from.set) : undefined;
     return set ? { ...l, from: { table, set }, label: l.label === l.from!.set ? set : l.label } : l;
   });
   return { ...node, graphOptions: { ...node.graphOptions!, refLines: followed } };
@@ -104,7 +104,7 @@ export function followRefLines(node: ProjectNode, table: string, { renamed = {} 
 
 /** A computed table's `transform`, the data set its percents are of (`control`) renamed with it. */
 export function followControl(transform: Transform, { renamed = {} }: TableMove = {}): Transform {
-  const control = renamed[transform.control ?? ""];
+  const control = heldFor(renamed, transform.control ?? "");
   return control ? { ...transform, control } : transform;
 }
 
@@ -122,16 +122,14 @@ function movePoints<T>(
   for (const [key, style] of Object.entries(points)) {
     const { column, row } = parsePointKey(key);
     const group = seriesKeyOf(column);
-    // An XY table's column given replicates becomes their first ("Y1" → "Y1:Y1"), and back.
+    // A group's own name: its centers (`centerKey`), as an XY table's column once it is given
+    // replicates; without them again, its first replicate is the column.
     const name =
       column === ""
         ? ""
-        : [
-            to(column),
-            to(group) + column.slice(group.length),
-            `${to(column)}:Y1`,
-            ...(column === `${group}:Y1` ? [to(group)] : []),
-          ].find((n) => columns.includes(n));
+        : [to(column), to(group) + column.slice(group.length), ...(column === `${group}:Y1` ? [to(group)] : [])].find(
+            (n) => columns.some((c) => c === n || c.startsWith(`${n}:`)),
+          );
     const at = rows ? rows(row) : row;
     if (at !== null && name !== undefined) moved[pointKeyOf(name, at)] = style;
   }

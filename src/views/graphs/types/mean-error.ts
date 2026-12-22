@@ -4,9 +4,10 @@
 // the "line" shape's connector between columns is a single trace underneath, gray unless
 // colored (Plotly can't vary a single line's color per segment), its error a band if asked.
 import type { GraphOptions } from "../../../store/types";
-import type { GraphModule, GraphFigure } from "..";
+import type { GraphModule } from "..";
 import type { Column } from "../../../lib/dataset";
 import { baseLayout, CATEGORY_AXES } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import { centers, COLUMN_BAR, errors, withErrors } from "../plot/traces";
 import { GUIDE, seriesMarker, type Paint } from "../plot/paint";
 

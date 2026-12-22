@@ -8,17 +8,17 @@ import { DEFAULT_GRAPH_OPTIONS, type GraphOptions, type ProjectNode } from "../.
 import type { LinearRegressionParams, LogisticRegressionParams, NonlinearRegressionParams } from "../../stats/types";
 import { splitXY } from "../../lib/dataset";
 import { useAnalysis } from "../analyses/use-analysis";
-import { addToLayout, GRAPHS, hasValueAxis, type GraphFigure } from ".";
+import { GRAPHS, hasValueAxis } from ".";
+import { fitLabels, onAxis, pieOnSheet, refLineParts } from "./plot/layouts";
+import { addToLayout, type GraphFigure, drawnLayout, loadPlotly, type PlotElement } from "./plot/plotly";
 import { addFittedCurves, addLogisticCurve } from "./overlays/fitted-curve";
 import { addRegression } from "./overlays/regression-overlay";
-import { addSignificance, deriveComparisons, GROUPED_STARS, starsFit } from "./overlays/significance-overlay";
-import { fitLabels, onAxis, pieOnSheet, refLineParts } from "./plot/layouts";
+import { addSignificance, deriveComparisons, starsFit, takesStars } from "./overlays/significance-overlay";
 import { readRefLine } from "./plot/ref-source";
 import { paintOf } from "./plot/paint";
-import { drawnLayout, loadPlotly, type PlotElement } from "./plot/plotly";
-import { pointsOverAxes, withCaps } from "./plot/traces";
+import { legendOfSeries, pointsOverAxes, withCaps } from "./plot/traces";
 import { pointLabels } from "./plot/selection";
-import { addDrawings, drawingsShown } from "./drawings/drawings";
+import { addDrawings, drawingsShown, rangesOf } from "./drawings/drawings";
 import { useGraphData } from "./use-graph-data";
 
 export function useGraphFigure(node: ProjectNode, nodes: Record<string, ProjectNode>) {
@@ -36,7 +36,7 @@ export function useGraphFigure(node: ProjectNode, nodes: Record<string, ProjectN
   // analysis of other data sets than those the graph shows (`starsFit`).
   const analyses = Object.values(nodes).filter((n) => n.type === "analysis" && n.parentId === node.parentId);
   const sigAnalysis = options.sigAnalysisId ? nodes[options.sigAnalysisId] : undefined;
-  const stars = family === "column" || GROUPED_STARS.has(type);
+  const stars = takesStars(type);
   const sigOutcome = useAnalysis(stars ? sigAnalysis?.analysisType : undefined, data, sigAnalysis?.analysisParams);
   const sigFits =
     sigAnalysis !== undefined && starsFit(sigAnalysis, graph.choosable, graph.shownSets ?? graph.choosable);
@@ -63,6 +63,9 @@ export function useGraphFigure(node: ProjectNode, nodes: Record<string, ProjectN
   // The reference lines, those taken from a data set where it is now.
   const refLines = (options.refLines ?? []).flatMap((l) => readRefLine(l, nodes) ?? []);
 
+  // The data set an analysis that names none ran on, whether the graph shows it or not.
+  const firstY = dataset ? splitXY(dataset.columns).ys[0]?.name : undefined;
+
   const figure = (): GraphFigure => {
     const paint = paintOf(options, allSeries.length, allSeries);
     const fig = GRAPHS[type].build(volcanoColumns, buildOptions, paint, dataset?.titles);
@@ -71,16 +74,17 @@ export function useGraphFigure(node: ProjectNode, nodes: Record<string, ProjectN
       addSignificance(fig, columns, type, options, comparisons ?? [], dataset?.titles);
     if (type === "xy-scatter" && curveParams) {
       const { x, ys } = splitXY(columns);
-      const fitted = curveParams.ys ?? [curveParams.y ?? ys[0]?.name ?? ""];
+      const fitted = curveParams.ys ?? [curveParams.y ?? firstY ?? ""];
       if (curveFit && x && options.regShowLine)
         addFittedCurves(fig, x, fitted, ys, curveParams.model, curveFit, options.regShowEquation, options, paint);
     } else if (type === "xy-scatter" && logistic) {
       const { x, ys } = splitXY(columns);
-      const y = ys.find((s) => s.name === (regNode.analysisParams as LogisticRegressionParams)?.y) ?? ys[0];
+      const y = ys.find((s) => s.name === ((regNode.analysisParams as LogisticRegressionParams)?.y ?? firstY));
       if (curveFit && x && y && options.regShowLine)
         addLogisticCurve(fig, x, y, ys, curveFit, options.regShowEquation, options, paint);
     } else if (type === "xy-scatter" && regNode) addRegression(fig, columns, options, regParams, paint);
     pointsOverAxes(fig);
+    fig.data = legendOfSeries(fig.data, allSeries, options, paint);
     // The points' names (the volcano places its own, among the genes it names).
     const labels =
       family === "volcano"
@@ -146,7 +150,7 @@ export async function drawFigure(
   const drawnNow = drawnLayout(el) ?? {};
   const after = {
     ...fitLabels(fig.layout, drawnNow, options.fontSize),
-    ...drawingsShown((el as PlotElement).layout, { x: drawnNow.xaxis?.range, y: drawnNow.yaxis?.range }),
+    ...drawingsShown((el as PlotElement).layout, rangesOf(drawnNow)),
   };
   if (Object.keys(after).length) await Plotly.relayout(el, after);
   return el as PlotElement;

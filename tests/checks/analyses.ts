@@ -4,7 +4,7 @@ import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { type TableData, DEFAULT_GRAPH_OPTIONS, type TableType } from "../../src/store/types";
 import { newGroupedTable, writeBlock } from "../../src/views/tables/table-data";
 import { readTable, setColumns } from "../../src/lib/dataset";
-import { incompleteRows, missingColumn } from "../../src/stats/column/base";
+import { incompleteRows, missingColumn } from "../../src/stats/shared";
 import { WIZARDS, TRANSFORM_WIZARD, type Answers, toggled } from "../../src/views/analyses/wizards";
 import { deriveComparisons } from "../../src/views/graphs/overlays/significance-overlay";
 import { headline } from "../../src/views/analyses/analysis-results-view";
@@ -13,7 +13,7 @@ import type { AnalysisOutcome, AnalysisParams, LinearRegressionParams, AnovaPara
 import { followTable } from "../../src/store/references";
 import { addRegression } from "../../src/views/graphs/overlays/regression-overlay";
 import { pairKey } from "../../src/lib/columns";
-import type { GraphFigure } from "../../src/views/graphs";
+import type { GraphFigure } from "../../src/views/graphs/plot/plotly";
 import { paintOf } from "../../src/views/graphs/plot/paint";
 import { check, treatments, analysis } from "./shared";
 

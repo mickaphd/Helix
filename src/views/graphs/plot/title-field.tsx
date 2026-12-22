@@ -2,6 +2,7 @@
 // elsewhere keeping its words, Escape leaving them as they were; its right-click menu
 // switches its style, at once. A double-click on the title types it too, its settings shown.
 import * as React from "react";
+import { composing } from "../../../lib/typing";
 import { FONT } from "./texts";
 import { INK } from "./paint";
 import type { TitleOf } from "./plotly";
@@ -67,6 +68,7 @@ export function TitleField({
         }}
         onBlur={() => end(text)}
         onKeyDown={(e) => {
+          if (composing(e)) return;
           if (e.key === "Enter") end(text);
           else if (e.key === "Escape") end(null);
         }}

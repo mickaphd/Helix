@@ -85,7 +85,7 @@ export function perRowStats(
       continue;
     }
     c.push(centerOf(v, center));
-    if (e) e.push(v.length < 2 ? null : errorOf(v, error));
+    if (e) e.push(errorOf(v, error));
   }
   return { center: c, error: e };
 }

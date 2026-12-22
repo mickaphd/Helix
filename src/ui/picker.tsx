@@ -1,9 +1,9 @@
 // The one pick-from-a-list dialog: New Table, New Analysis, New Graph.
 import * as React from "react";
-import { Dialog } from "../ui/dialog";
-import { cn } from "../ui/controls";
+import { Dialog } from "./dialog";
+import { cn } from "./controls";
 
-export interface SelectorOption<T extends string = string> {
+export interface PickerOption<T extends string = string> {
   value: T;
   label: string;
 }
@@ -22,7 +22,7 @@ function moveFocus(e: React.KeyboardEvent<HTMLUListElement>) {
  *  As a macOS list: one row highlighted, the first at opening (the dialog focuses it),
  *  moved by ↑↓ or the pointer; Return or a click picks it. With `detail`, the list sits
  *  on the left and the highlighted row's detail on the right. */
-export function UniversalModal<T extends string>({
+export function Picker<T extends string>({
   open,
   title,
   description,
@@ -34,7 +34,7 @@ export function UniversalModal<T extends string>({
   open: boolean;
   title: string;
   description?: string;
-  options: SelectorOption<T>[];
+  options: PickerOption<T>[];
   detail?: (value: T) => React.ReactNode;
   onSelect: (value: T) => void;
   onClose: () => void;

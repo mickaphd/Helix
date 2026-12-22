@@ -2,7 +2,7 @@
 // R's where the result has one), how they are compared, and the table's data sets it left
 // out. Read from the result and the params, the same for every analysis.
 import type { Dataset } from "../../lib/dataset";
-import { andList } from "../../lib/format";
+import { andList, plural } from "../../lib/format";
 import { dataRows } from "../grouped/base";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed } from "../types";
 
@@ -62,9 +62,9 @@ export function analyzedOf(
       return make(
         described,
         "list",
-        missing === undefined
+        missing == null
           ? `${described[0]?.n ?? 0} subjects, each in every one`
-          : `${stat("Subjects")} subjects, ${missing} value${missing === 1 ? "" : "s"} missing`,
+          : `${stat("Subjects")} subjects, ${plural(missing, "value")} missing`,
       );
     }
     case "descriptive-statistics":

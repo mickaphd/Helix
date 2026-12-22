@@ -66,8 +66,8 @@ const PATTERN_SHAPES: Record<FillPattern, string> = {
 };
 
 /** The thickness an outline of none (0) takes when given a color, so the color shows. */
-export const visibleOutline = (width: number, color: string) =>
-  width === 0 && color !== SAME_AS_FILL ? 1.5 : undefined;
+export const visibleOutline = (width: number, color: string | undefined) =>
+  width === 0 && color && color !== SAME_AS_FILL ? 1.5 : undefined;
 
 /** An outline's color: `chosen`, or with none (or `SAME_AS_FILL`) that of what it outlines. */
 const outlineOf = (chosen: string | undefined, color: string) => (!chosen || chosen === SAME_AS_FILL ? color : chosen);

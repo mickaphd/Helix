@@ -8,7 +8,7 @@ type: software
 authors:
   - alias: "mickaphd"
 abstract: >-
-  Helix is a free, open-source and private macOS app to organize, analyze and
+  Helix is a free, open-source and private macOS app (Windows coming soon) to organize, analyze and
   visualize scientific data, with statistics computed by R.
   This archive holds the source code of one version. To install the app, download
   the DMG from https://www.helix-desktop.com or https://github.com/mickaphd/Helix/releases/latest
@@ -22,6 +22,7 @@ keywords:
   - scientific graphs
   - biostatistics
   - macOS
+  - Windows
   - R
 references:
   - type: software

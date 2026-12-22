@@ -596,7 +596,7 @@
     "n": 7
    }
   ],
-  "notes": "Non-parametric: no normality assumption on the paired differences. One-tailed P value. Uses complete rows only (every subject measured in every group). 1 row left out for missing data. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”.",
+  "notes": "Non-parametric: no normality assumption on the paired differences. Pairs with no difference are left out. One-tailed P value. Uses complete rows only (every subject measured in every group). 1 row left out for missing data. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”.",
   "analyzed": {
    "sets": [
     {
@@ -639,11 +639,11 @@
     "value": 2.3375
    },
    {
-    "label": "Control — 95% CI lower",
+    "label": "Control — Mean 95% CI lower",
     "value": 9.010167935
    },
    {
-    "label": "Control — 95% CI upper",
+    "label": "Control — Mean 95% CI upper",
     "value": 19.66483206
    },
    {
@@ -672,11 +672,11 @@
     "value": 2.842857143
    },
    {
-    "label": "Low — 95% CI lower",
+    "label": "Low — Mean 95% CI lower",
     "value": 14.06200185
    },
    {
-    "label": "Low — 95% CI upper",
+    "label": "Low — Mean 95% CI upper",
     "value": 15.62371243
    },
    {
@@ -705,11 +705,11 @@
     "value": 7.616666667
    },
    {
-    "label": "High — 95% CI lower",
+    "label": "High — Mean 95% CI lower",
     "value": 18.47975115
    },
    {
-    "label": "High — 95% CI upper",
+    "label": "High — Mean 95% CI upper",
     "value": 20.75358218
    },
    {
@@ -738,11 +738,11 @@
     "value": -1.375
    },
    {
-    "label": "Sparse — 95% CI lower",
+    "label": "Sparse — Mean 95% CI lower",
     "value": 8.635971059
    },
    {
-    "label": "Sparse — 95% CI upper",
+    "label": "Sparse — Mean 95% CI upper",
     "value": 12.61402894
    },
    {
@@ -838,6 +838,18 @@
     "value": 0.3
    },
    {
+    "label": "Control — Hodges-Lehmann difference",
+    "value": 0.3
+   },
+   {
+    "label": "Control — Hodges-Lehmann 95% CI lower",
+    "value": -0.6
+   },
+   {
+    "label": "Control — Hodges-Lehmann 95% CI upper",
+    "value": 9.25
+   },
+   {
     "label": "Low — Test statistic (V)",
     "value": 28
    },
@@ -849,6 +861,18 @@
    {
     "label": "Low — Median vs. hypothetical",
     "value": 2.9
+   },
+   {
+    "label": "Low — Hodges-Lehmann difference",
+    "value": 2.85
+   },
+   {
+    "label": "Low — Hodges-Lehmann 95% CI lower",
+    "value": 2.05
+   },
+   {
+    "label": "Low — Hodges-Lehmann 95% CI upper",
+    "value": 3.65
    },
    {
     "label": "High — Test statistic (V)",
@@ -864,6 +888,18 @@
     "value": 7.65
    },
    {
+    "label": "High — Hodges-Lehmann difference",
+    "value": 7.65
+   },
+   {
+    "label": "High — Hodges-Lehmann 95% CI lower",
+    "value": 6.2
+   },
+   {
+    "label": "High — Hodges-Lehmann 95% CI upper",
+    "value": 9.3
+   },
+   {
     "label": "Sparse — Test statistic (V)",
     "value": 0
    },
@@ -875,6 +911,18 @@
    {
     "label": "Sparse — Median vs. hypothetical",
     "value": -1.25
+   },
+   {
+    "label": "Sparse — Hodges-Lehmann difference",
+    "value": -1.75
+   },
+   {
+    "label": "Sparse — Hodges-Lehmann 95% CI lower",
+    "value": null
+   },
+   {
+    "label": "Sparse — Hodges-Lehmann 95% CI upper",
+    "value": null
    }
   ],
   "groups": [
@@ -911,7 +959,7 @@
     "n": 4
    }
   ],
-  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value.",
+  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Values equal to it are left out. Two-tailed P value.",
   "analyzed": {
    "sets": [
     {
@@ -935,7 +983,13 @@
    "detail": "each against 12",
    "left": []
   },
-  "summary": "Control: the data don't show that its median, 12.3, differs from 12 (P = 0.4609).\nLow: its median, 14.9, is higher than 12 (P = 0.01563).\nHigh: its median, 19.65, is higher than 12 (P = 0.03125).\nSparse: the data don't show that its median, 10.75, differs from 12 (P = 0.25)."
+  "summary": "Control: the data don't show that its values tend to differ from 12 (P = 0.4609).\nLow: its values tend to be higher than 12, by about 2.85 (Hodges-Lehmann estimate, 95% CI 2.05 to 3.65; P = 0.01563).\nHigh: its values tend to be higher than 12, by about 7.65 (Hodges-Lehmann estimate, 95% CI 6.2 to 9.3; P = 0.03125).\nSparse: the data don't show that its values tend to differ from 12 (P = 0.25).",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Number of values: too few for this test to reach P < 0.05, however large the difference. The lowest P it can give is 0.25 for “Sparse”."
+   }
+  ]
  },
  "one-sample-t column {\"hypotheticalValue\":12,\"tails\":\"greater\",\"gaussian\":true,\"lognormal\":true}": {
   "testType": "one-sample-t",
@@ -4407,7 +4461,7 @@
  "shapiro-wilk column {}": {
   "testType": "shapiro-wilk",
   "subtitle": "Shapiro-Wilk test",
-  "summary": "Control doesn't follow a normal distribution (P < 0.0001). A nonparametric test suits these data better (Mann-Whitney, Wilcoxon, Kruskal-Wallis or Friedman).",
+  "summary": "Control doesn't follow a normal distribution (P < 0.0001). A non-parametric test suits these data better (Mann-Whitney, Wilcoxon, Kruskal-Wallis or Friedman).",
   "stats": [],
   "groups": [
    {
@@ -4985,8 +5039,8 @@
     "variable": "Y3",
     "r": -1,
     "p": 0.0003968253968,
-    "low": -1,
-    "high": -1
+    "low": null,
+    "high": null
    }
   ],
   "analyzed": {
@@ -5005,7 +5059,7 @@
    "detail": "each with “X”",
    "left": []
   },
-  "summary": "Y1 tends to rise as X rises (Spearman r = 1; P < 0.0001).\nY2 tends to rise as X rises (Spearman r = 1; P = 0.002778).\nY3 tends to fall as X rises (Spearman r = −1, 95% CI −1 to −1; P = 0.0003968).\nr runs from −1 to 1; 0 means no link."
+  "summary": "Y1 tends to rise as X rises (Spearman r = 1; P < 0.0001).\nY2 tends to rise as X rises (Spearman r = 1; P = 0.002778).\nY3 tends to fall as X rises (Spearman r = −1; P = 0.0003968).\nr runs from −1 to 1; 0 means no link."
  },
  "correlation xy {\"method\":\"pearson\",\"mode\":\"two-datasets\",\"datasets\":[\"Y1\",\"Y3\"]}": {
   "testType": "correlation",
@@ -5441,7 +5495,7 @@
     "n": 8
    }
   ],
-  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 0. Area below the baseline counts as negative. Points are sorted by X first, replicates as their mean; a data set needs at least 2 points.",
+  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 0. Area below the baseline counts as negative. Points are sorted by X first, replicates and rows of the same X as their mean; a data set needs at least 2 different X.",
   "areas": [
    {
     "variable": "Y1",
@@ -5518,7 +5572,7 @@
     "n": 8
    }
   ],
-  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 2. Area below the baseline counts as negative. Points are sorted by X first, replicates as their mean; a data set needs at least 2 points.",
+  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 2. Area below the baseline counts as negative. Points are sorted by X first, replicates and rows of the same X as their mean; a data set needs at least 2 different X.",
   "areas": [
    {
     "variable": "Y1",
@@ -6204,7 +6258,7 @@
   "error": "“Codes” holds 2: enter 1 for an event, 0 for none."
  },
  "logistic-regression shuttle {\"y\":\"Split\"}": {
-  "error": "In “Split”, an X splits the 0s from the 1s exactly (every 0 below it, every 1 above, or the reverse): the logistic curve is then a step, its slope endless, and can't be estimated."
+  "error": "In “Split”, an X splits the 0s from the 1s (no 0 above it, no 1 below, or the reverse): the logistic curve is then a step, its slope endless, and can't be estimated."
  },
  "nonlinear-regression decayOutlier {\"y\":\"B\",\"model\":\"one-phase-decay\",\"rout\":true}": {
   "testType": "nonlinear-regression",
@@ -6694,7 +6748,7 @@
     "n": 11
    }
   ],
-  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 0. Area below the baseline counts as negative. Points are sorted by X first, replicates as their mean; a data set needs at least 2 points.",
+  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 0. Area below the baseline counts as negative. Points are sorted by X first, replicates and rows of the same X as their mean; a data set needs at least 2 different X.",
   "areas": [
    {
     "variable": "A",
@@ -7414,46 +7468,46 @@
     {
      "label": "Span",
      "values": [
-      98.41239654
+      98.38230119
      ]
     },
     {
      "label": "95% CI",
      "ranges": [
       [
-       95.30660712,
-       101.518186
+       97.27103703,
+       99.49356534
       ]
      ]
     },
     {
      "label": "R squared",
      "values": [
-      0.9999599898
+      0.9999718206
      ]
     },
     {
      "label": "Sy.x",
      "values": [
-      0.3205544508
+      0.2776642348
      ]
     },
     {
      "label": "Sum of squares",
      "values": [
-      0.3082654679
+      0.3083897091
      ]
     },
     {
      "label": "Degrees of freedom",
      "values": [
-      3
+      4
      ]
     },
     {
      "label": "N",
      "values": [
-      7
+      8
      ]
     }
    ]
@@ -7480,53 +7534,53 @@
   "coefficients": [
    {
     "term": "Bottom",
-    "estimate": 0.9712190483,
-    "stdError": 0.760423366,
-    "t": 1.277208318,
-    "p": 0.2914099531,
-    "low": -1.448787483,
-    "high": 3.39122558
+    "estimate": 0.9956803766,
+    "stdError": 0.2558129047,
+    "t": 3.892221066,
+    "p": 0.01765735427,
+    "low": 0.2854298896,
+    "high": 1.705930864
    },
    {
     "term": "Top",
-    "estimate": 99.38361559,
-    "stdError": 0.3347186826,
-    "t": 296.9168461,
-    "p": 8.424584591e-8,
-    "low": 98.31839135,
-    "high": 100.4488398
+    "estimate": 99.37798156,
+    "stdError": 0.2551306438,
+    "t": 389.5180135,
+    "p": 2.60628546e-10,
+    "low": 98.66962533,
+    "high": 100.0863378
    },
    {
     "term": "EC50",
-    "estimate": 1.13316317,
-    "stdError": 0.02392382471,
-    "t": 47.36546868,
-    "p": 0.00002071995365,
-    "low": 1.057026883,
-    "high": 1.209299458
+    "estimate": 1.133780232,
+    "stdError": 0.01385557512,
+    "t": 81.8284497,
+    "p": 1.336908494e-7,
+    "low": 1.095310988,
+    "high": 1.172249476
    },
    {
     "term": "Hill slope",
-    "estimate": 0.9565525395,
-    "stdError": 0.01825043187,
-    "t": 52.41259748,
-    "p": 0.00001529659803,
-    "low": 0.89847152,
-    "high": 1.014633559
+    "estimate": 0.957055228,
+    "stdError": 0.009843873514,
+    "t": 97.22343817,
+    "p": 6.710596232e-8,
+    "low": 0.9297242536,
+    "high": 0.9843862024
    }
   ],
   "analyzed": {
    "sets": [
     {
      "name": "Response",
-     "n": 7
+     "n": 8
     }
    ],
    "how": "list",
    "detail": "on “X”",
    "left": []
   },
-  "summary": "Response runs between two plateaus, 0.9712 and 99.38, and is halfway between them when X is 1.133 (the EC50, 95% CI 1.057 to 1.209). The curve accounts for more than 99.99% of the variation in Response (R²)."
+  "summary": "Response runs between two plateaus, 0.9957 and 99.38, and is halfway between them when X is 1.134 (the EC50, 95% CI 1.095 to 1.172). The curve accounts for more than 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"hyperbola\"}": {
   "testType": "nonlinear-regression",
@@ -7540,31 +7594,31 @@
     {
      "label": "R squared",
      "values": [
-      0.9993778117
+      0.9994705897
      ]
     },
     {
      "label": "Sy.x",
      "values": [
-      0.9791588025
+      0.9826630316
      ]
     },
     {
      "label": "Sum of squares",
      "values": [
-      4.793759802
+      5.793759802
      ]
     },
     {
      "label": "Degrees of freedom",
      "values": [
-      5
+      6
      ]
     },
     {
      "label": "N",
      "values": [
-      7
+      8
      ]
     }
    ]
@@ -7591,35 +7645,35 @@
   "coefficients": [
    {
     "term": "Bmax",
-    "estimate": 98.4301164,
-    "stdError": 0.6482847339,
-    "t": 151.8316123,
-    "p": 2.351207812e-10,
-    "low": 96.76364744,
-    "high": 100.0965854
+    "estimate": 98.43011729,
+    "stdError": 0.6506048349,
+    "t": 151.2901719,
+    "p": 5.625235002e-12,
+    "low": 96.83814461,
+    "high": 100.02209
    },
    {
     "term": "Kd",
-    "estimate": 1.071529382,
-    "stdError": 0.03506663428,
-    "t": 30.55694975,
-    "p": 7.043415608e-7,
-    "low": 0.9813877284,
-    "high": 1.161671035
+    "estimate": 1.071529462,
+    "stdError": 0.03519213444,
+    "t": 30.44798161,
+    "p": 8.329093632e-8,
+    "low": 0.9854174115,
+    "high": 1.157641513
    }
   ],
   "analyzed": {
    "sets": [
     {
      "name": "Response",
-     "n": 7
+     "n": 8
     }
    ],
    "how": "list",
    "detail": "on “X”",
    "left": []
   },
-  "summary": "Response rises toward a maximum of 98.43 (the Bmax, 95% CI 96.76 to 100.1), and reaches half of it when X is 1.072 (the Kd, 95% CI 0.9814 to 1.162). The curve accounts for 99.94% of the variation in Response (R²)."
+  "summary": "Response rises toward a maximum of 98.43 (the Bmax, 95% CI 96.84 to 100), and reaches half of it when X is 1.072 (the Kd, 95% CI 0.9854 to 1.158). The curve accounts for 99.95% of the variation in Response (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"semilog-line\"}": {
   "testType": "nonlinear-regression",
@@ -7680,7 +7734,7 @@
     "n": 8
    }
   ],
-  "notes": "Least-squares fit (\"Semilog line\") of “Response” on “X”. 95% CIs are asymptotic (from each parameter's standard error).",
+  "notes": "Least-squares fit (\"Semilog line\") of “Response” on “X”. 95% CIs are asymptotic (from each parameter's standard error). 1 point left out: this curve needs X > 0.",
   "coefficients": [
    {
     "term": "Intercept",
@@ -8792,7 +8846,7 @@
    "detail": "on “Hour”",
    "left": []
   },
-  "summary": "Level falls toward a plateau of 5.116 in two phases: a fast one, 59.91% of the fall, with a half-life of 0.5737 units of Hour (95% CI 0.5644 to 0.5834), and a slow one with a half-life of 5.711 (95% CI 5.527 to 5.909). The curve accounts for more than 99.99% of the variation in Level (R²)."
+  "summary": "Level falls toward a plateau of 5.116 in two phases: a fast one, 59.91% of the way, with a half-life of 0.5737 units of Hour (95% CI 0.5644 to 0.5834), and a slow one with a half-life of 5.711 (95% CI 5.527 to 5.909). The curve accounts for more than 99.99% of the variation in Level (R²)."
  },
  "nonlinear-regression doseLog {\"model\":\"sigmoidal-4pl-logx\",\"ecx\":80}": {
   "testType": "nonlinear-regression",
@@ -8948,7 +9002,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "Response runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50, 95% CI 0.1378 to 0.1502). It has come 80% of the way at 0.5947 (the EC80, 95% CI 0.5548 to 0.6374). The curve accounts for 99.99% of the variation in Response (R²)."
+  "summary": "Response runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50, 95% CI 0.1378 to 0.1502). It is 80% of the way from the first to the second at 0.5947 (the EC80, 95% CI 0.5548 to 0.6374). The curve accounts for 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"asymmetric-5pl-x\",\"ecx\":20}": {
   "testType": "nonlinear-regression",
@@ -8962,61 +9016,61 @@
     {
      "label": "Span",
      "values": [
-      97.10636601
+      98.43342022
      ]
     },
     {
      "label": "95% CI",
      "ranges": [
       [
-       88.86132414,
-       105.3514079
+       96.91435242,
+       99.95248801
       ]
      ]
     },
     {
      "label": "EC20",
      "values": [
-      0.2921852974
+      0.2674774535
      ]
     },
     {
      "label": "95% CI",
      "ranges": [
       [
-       0.1709755039,
-       0.4993244415
+       0.2477824447,
+       0.2887379218
       ]
      ]
     },
     {
      "label": "R squared",
      "values": [
-      0.9999689275
+      0.9999729236
      ]
     },
     {
      "label": "Sy.x",
      "values": [
-      0.3459792881
+      0.3142813449
      ]
     },
     {
      "label": "Sum of squares",
      "values": [
-      0.2394033356
+      0.2963182913
      ]
     },
     {
      "label": "Degrees of freedom",
      "values": [
-      2
+      3
      ]
     },
     {
      "label": "N",
      "values": [
-      7
+      8
      ]
     }
    ]
@@ -9043,62 +9097,62 @@
   "coefficients": [
    {
     "term": "Bottom",
-    "estimate": 2.527171679,
-    "stdError": 2.120441109,
-    "t": 1.191814132,
-    "p": 0.3555803815,
-    "low": -6.596350045,
-    "high": 11.6506934
+    "estimate": 1.035250115,
+    "stdError": 0.3110164992,
+    "t": 3.328601917,
+    "p": 0.04476583397,
+    "low": 0.04545680679,
+    "high": 2.025043424
    },
    {
     "term": "Top",
-    "estimate": 99.63353769,
-    "stdError": 0.5029228003,
-    "t": 198.1090092,
-    "p": 0.00002547856417,
-    "low": 97.46963553,
-    "high": 101.7974398
+    "estimate": 99.46867033,
+    "stdError": 0.3891675261,
+    "t": 255.5934493,
+    "p": 1.320680172e-7,
+    "low": 98.23016558,
+    "high": 100.7071751
    },
    {
     "term": "EC50",
-    "estimate": 1.171667918,
-    "stdError": 0.05547511694,
-    "t": 21.12060293,
-    "p": 0.002234240903,
-    "low": 0.9329777542,
-    "high": 1.410358081
+    "estimate": 1.134583129,
+    "stdError": 0.01588721194,
+    "t": 71.41486709,
+    "p": 0.000006050599099,
+    "low": 1.08402293,
+    "high": 1.185143328
    },
    {
     "term": "Hill slope",
-    "estimate": 0.9210012104,
-    "stdError": 0.05029526337,
-    "t": 18.31188761,
-    "p": 0.002968905307,
-    "low": 0.7045981582,
-    "high": 1.137404263
+    "estimate": 0.9467200453,
+    "stdError": 0.03137367929,
+    "t": 30.17561429,
+    "p": 0.0000799443969,
+    "low": 0.8468749956,
+    "high": 1.046565095
    },
    {
     "term": "Asymmetry (S)",
-    "estimate": 1.212382038,
-    "stdError": 0.3289548332,
-    "t": 3.685557758,
-    "p": 0.06637385647,
-    "low": 0.3772493409,
-    "high": 3.896283031
+    "estimate": 1.030245521,
+    "stdError": 0.08892282575,
+    "t": 11.58583876,
+    "p": 0.001380898635,
+    "low": 0.782792982,
+    "high": 1.3559215
    }
   ],
   "analyzed": {
    "sets": [
     {
      "name": "Response",
-     "n": 7
+     "n": 8
     }
    ],
    "how": "list",
    "detail": "on “X”",
    "left": []
   },
-  "summary": "Response runs between two plateaus, 2.527 and 99.63, and is halfway between them when X is 1.172 (the EC50, 95% CI 0.933 to 1.41). It has come 20% of the way at 0.2922 (the EC20, 95% CI 0.171 to 0.4993). The curve accounts for more than 99.99% of the variation in Response (R²)."
+  "summary": "Response runs between two plateaus, 1.035 and 99.47, and is halfway between them when X is 1.135 (the EC50, 95% CI 1.084 to 1.185). It is 20% of the way from the first to the second at 0.2675 (the EC20, 95% CI 0.2478 to 0.2887). The curve accounts for more than 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseFall {\"model\":\"inhibitor-3pl-logx\",\"ecx\":90}": {
   "testType": "nonlinear-regression",
@@ -9603,46 +9657,46 @@
     {
      "label": "Span",
      "values": [
-      97.10636601
+      98.43342022
      ]
     },
     {
      "label": "95% CI",
      "ranges": [
       [
-       88.86132414,
-       105.3514079
+       96.91435242,
+       99.95248801
       ]
      ]
     },
     {
      "label": "R squared",
      "values": [
-      0.9999689275
+      0.9999729236
      ]
     },
     {
      "label": "Sy.x",
      "values": [
-      0.3459792881
+      0.3142813449
      ]
     },
     {
      "label": "Sum of squares",
      "values": [
-      0.2394033356
+      0.2963182913
      ]
     },
     {
      "label": "Degrees of freedom",
      "values": [
-      2
+      3
      ]
     },
     {
      "label": "N",
      "values": [
-      7
+      8
      ]
     }
    ]
@@ -9669,62 +9723,62 @@
   "coefficients": [
    {
     "term": "Bottom",
-    "estimate": 2.527171679,
-    "stdError": 2.120441109,
-    "t": 1.191814132,
-    "p": 0.3555803815,
-    "low": -6.596350045,
-    "high": 11.6506934
+    "estimate": 1.035250115,
+    "stdError": 0.3110164992,
+    "t": 3.328601917,
+    "p": 0.04476583397,
+    "low": 0.04545680679,
+    "high": 2.025043424
    },
    {
     "term": "Top",
-    "estimate": 99.63353769,
-    "stdError": 0.5029228003,
-    "t": 198.1090092,
-    "p": 0.00002547856417,
-    "low": 97.46963553,
-    "high": 101.7974398
+    "estimate": 99.46867033,
+    "stdError": 0.3891675261,
+    "t": 255.5934493,
+    "p": 1.320680172e-7,
+    "low": 98.23016558,
+    "high": 100.7071751
    },
    {
     "term": "EC50",
-    "estimate": 1.171667918,
-    "stdError": 0.05547511694,
-    "t": 21.12060293,
-    "p": 0.002234240903,
-    "low": 0.9329777542,
-    "high": 1.410358081
+    "estimate": 1.134583129,
+    "stdError": 0.01588721194,
+    "t": 71.41486709,
+    "p": 0.000006050599099,
+    "low": 1.08402293,
+    "high": 1.185143328
    },
    {
     "term": "Hill slope",
-    "estimate": 0.9210012104,
-    "stdError": 0.05029526337,
-    "t": 18.31188761,
-    "p": 0.002968905307,
-    "low": 0.7045981582,
-    "high": 1.137404263
+    "estimate": 0.9467200453,
+    "stdError": 0.03137367929,
+    "t": 30.17561429,
+    "p": 0.0000799443969,
+    "low": 0.8468749956,
+    "high": 1.046565095
    },
    {
     "term": "Asymmetry (S)",
-    "estimate": 1.212382038,
-    "stdError": 0.3289548332,
-    "t": 3.685557758,
-    "p": 0.06637385647,
-    "low": 0.3772493409,
-    "high": 3.896283031
+    "estimate": 1.030245521,
+    "stdError": 0.08892282575,
+    "t": 11.58583876,
+    "p": 0.001380898635,
+    "low": 0.782792982,
+    "high": 1.3559215
    }
   ],
   "analyzed": {
    "sets": [
     {
      "name": "Response",
-     "n": 7
+     "n": 8
     }
    ],
    "how": "list",
    "detail": "on “X”",
    "left": []
   },
-  "summary": "Response runs between two plateaus, 2.527 and 99.63, and is halfway between them when X is 1.172 (the EC50, 95% CI 0.933 to 1.41). The curve accounts for more than 99.99% of the variation in Response (R²)."
+  "summary": "Response runs between two plateaus, 1.035 and 99.47, and is halfway between them when X is 1.135 (the EC50, 95% CI 1.084 to 1.185). The curve accounts for more than 99.99% of the variation in Response (R²)."
  },
  "nonlinear-regression doseTwo {\"y\":\"Control\",\"model\":\"sigmoidal-4pl-logx\",\"compareWith\":\"Treated\",\"compare\":\"ec50\"}": {
   "testType": "nonlinear-regression",
@@ -10441,7 +10495,7 @@
     "robustMean": 13.30800032
    }
   ],
-  "notes": "No outliers detected at Q = 1%. ROUT (Motulsky & Brown, 2006): each data set's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q. Skipped (fewer than 3 values, or all alike): C (Day 2).",
+  "notes": "No outliers detected at Q = 1%. ROUT (Motulsky & Brown, 2006): each data set's robust mean (its scatter taken as Lorentzian), then, among the 30% of values farthest from it, those too far for a false discovery rate of Q. Skipped (fewer than 3 values, or too many alike to measure their scatter): C (Day 2).",
   "analyzed": {
    "sets": [
     {
@@ -10477,7 +10531,7 @@
    },
    {
     "label": "Outliers detected",
-    "value": 0
+    "value": 1
    }
   ],
   "groups": [
@@ -10789,17 +10843,17 @@
     "group": "C (Day 5)",
     "set": "C",
     "points": 3,
-    "outliers": 0,
-    "percent": 0,
+    "outliers": 1,
+    "percent": 33.33333333,
     "robustMean": null,
     "grubbs": {
      "extreme": 15,
      "g": 1.154700538,
-     "p": null
+     "p": 0
     }
    }
   ],
-  "notes": "No outlier detected at alpha = 0.05. Grubbs' test asks, in each data set, whether the value farthest from the mean is an outlier: it finds one at most, and assumes the other values are sampled from a normal distribution. Two-sided. Skipped (too few values or no variation to test): C (Day 2).",
+  "notes": "Outliers (P < 0.05): C (Day 5), Y3 (value 15). Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs. Grubbs' test asks, in each data set, whether the value farthest from the mean is an outlier: it finds one at most, and assumes the other values are sampled from a normal distribution. Two-sided. Skipped (too few values or no variation to test): C (Day 2).",
   "analyzed": {
    "sets": [
     {
@@ -10819,7 +10873,7 @@
    "detail": "each cell (a group at a row) searched on its own",
    "left": []
   },
-  "summary": "No outlier found among the 44 values."
+  "summary": "1 of 44 values is an outlier, in C (Day 5)."
  },
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -10944,7 +10998,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): the overall effects alone don't say it all.",
   "checks": [
    {
     "ok": false,
@@ -11348,7 +11402,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ.",
   "checks": [
    {
     "ok": false,
@@ -12022,7 +12076,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 20 of 30 pairs differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 20 of 30 pairs differ.",
   "checks": [
    {
     "ok": false,
@@ -12426,7 +12480,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ.",
   "checks": [
    {
     "ok": false,
@@ -12740,7 +12794,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 10 of 10 pairs differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 10 of 10 pairs differ.",
   "checks": [
    {
     "ok": false,
@@ -13090,7 +13144,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 9 of 12 pairs differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 9 of 12 pairs differ.",
   "checks": [
    {
     "ok": false,
@@ -13494,7 +13548,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 12 of 15 pairs differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 12 of 15 pairs differ.",
   "checks": [
    {
     "ok": false,
@@ -13898,7 +13952,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ significantly.",
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.93.\nRows: the means differ overall (P < 0.0001): Day 1 11.67, Day 2 14, Day 3 16.44, Day 4 19.33, Day 5 22.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ.",
   "checks": [
    {
     "ok": false,
@@ -14027,7 +14081,7 @@
     "n": 10
    }
   ],
-  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
+  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row). A P value shown “—” can't be computed on these data.",
   "comparisons": [
    {
     "group1": "Day 1 (A)",
@@ -14043,9 +14097,9 @@
      }
     ],
     "diff": -2,
-    "low": -2,
-    "high": -2,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 1 (A)",
@@ -14097,9 +14151,9 @@
      }
     ],
     "diff": -10,
-    "low": -10,
-    "high": -10,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 2 (A)",
@@ -14151,9 +14205,9 @@
      }
     ],
     "diff": -8,
-    "low": -8,
-    "high": -8,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 3 (A)",
@@ -14223,9 +14277,9 @@
      }
     ],
     "diff": -4,
-    "low": -4,
-    "high": -4,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 1 (B)",
@@ -14403,9 +14457,9 @@
      }
     ],
     "diff": -1,
-    "low": -1,
-    "high": -1,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 1 (C)",
@@ -14421,9 +14475,9 @@
      }
     ],
     "diff": -2,
-    "low": -2,
-    "high": -2,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 1 (C)",
@@ -14457,9 +14511,9 @@
      }
     ],
     "diff": -4,
-    "low": -4,
-    "high": -4,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 2 (C)",
@@ -14475,9 +14529,9 @@
      }
     ],
     "diff": -1,
-    "low": -1,
-    "high": -1,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 2 (C)",
@@ -14511,9 +14565,9 @@
      }
     ],
     "diff": -3,
-    "low": -3,
-    "high": -3,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 3 (C)",
@@ -14547,9 +14601,9 @@
      }
     ],
     "diff": -2,
-    "low": -2,
-    "high": -2,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 4 (C)",
@@ -14590,7 +14644,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 22 of 30 pairs differ significantly."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 12 of 20 pairs differ."
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -14724,9 +14778,9 @@
      }
     ],
     "diff": -3,
-    "low": -7.155731488,
-    "high": 1.155731488,
-    "p": 0.1379876594
+    "low": -5.390089991,
+    "high": -0.6099100086,
+    "p": 0.01238812893
    },
    {
     "group1": "A (Day 1)",
@@ -14742,9 +14796,9 @@
      }
     ],
     "diff": 1,
-    "low": -3.646249051,
-    "high": 5.646249051,
-    "p": 0.7737999395
+    "low": -1.672201847,
+    "high": 3.672201847,
+    "p": 0.6205400365
    },
    {
     "group1": "B (Day 1)",
@@ -14760,9 +14814,9 @@
      }
     ],
     "diff": 4,
-    "low": -0.6462490512,
-    "high": 8.646249051,
-    "p": 0.08220062516
+    "low": 1.327798153,
+    "high": 6.672201847,
+    "p": 0.003024644735
    },
    {
     "group1": "A (Day 2)",
@@ -14778,9 +14832,9 @@
      }
     ],
     "diff": -5,
-    "low": -9.155731488,
-    "high": -0.8442685125,
-    "p": 0.02537397426
+    "low": -7.390089991,
+    "high": -2.609910009,
+    "p": 0.00008579813119
    },
    {
     "group1": "A (Day 2)",
@@ -14796,9 +14850,9 @@
      }
     ],
     "diff": 2,
-    "low": -2.646249051,
-    "high": 6.646249051,
-    "p": 0.4082627427
+    "low": -0.6722018466,
+    "high": 4.672201847,
+    "p": 0.1676995216
    },
    {
     "group1": "B (Day 2)",
@@ -14814,9 +14868,9 @@
      }
     ],
     "diff": 7,
-    "low": 2.353750949,
-    "high": 11.64624905,
-    "p": 0.01026170575
+    "low": 4.327798153,
+    "high": 9.672201847,
+    "p": 0.00000408754477
    },
    {
     "group1": "A (Day 3)",
@@ -14832,9 +14886,9 @@
      }
     ],
     "diff": -7.333333333,
-    "low": -11.48906482,
-    "high": -3.177601846,
-    "p": 0.005206244266
+    "low": -9.723423325,
+    "high": -4.943243342,
+    "p": 3.623157678e-7
    },
    {
     "group1": "A (Day 3)",
@@ -14850,9 +14904,9 @@
      }
     ],
     "diff": 3,
-    "low": -1.646249051,
-    "high": 7.646249051,
-    "p": 0.1842093695
+    "low": 0.3277981534,
+    "high": 5.672201847,
+    "p": 0.02598147789
    },
    {
     "group1": "B (Day 3)",
@@ -14868,9 +14922,9 @@
      }
     ],
     "diff": 10.33333333,
-    "low": 5.687084282,
-    "high": 14.97958238,
-    "p": 0.001839901626
+    "low": 7.661131487,
+    "high": 13.00553518,
+    "p": 7.313620709e-9
    },
    {
     "group1": "A (Day 4)",
@@ -14886,9 +14940,9 @@
      }
     ],
     "diff": -9,
-    "low": -13.15573149,
-    "high": -4.844268512,
-    "p": 0.002078292219
+    "low": -11.39008999,
+    "high": -6.609910009,
+    "p": 1.1668988e-8
    },
    {
     "group1": "A (Day 4)",
@@ -14904,9 +14958,9 @@
      }
     ],
     "diff": 5.5,
-    "low": 0.8537509488,
-    "high": 10.14624905,
-    "p": 0.0270034571
+    "low": 2.827798153,
+    "high": 8.172201847,
+    "p": 0.0001048290847
    },
    {
     "group1": "B (Day 4)",
@@ -14922,9 +14976,9 @@
      }
     ],
     "diff": 14.5,
-    "low": 9.853750949,
-    "high": 19.14624905,
-    "p": 0.0003741971488
+    "low": 11.82779815,
+    "high": 17.17220185,
+    "p": 1.346878165e-11
    },
    {
     "group1": "A (Day 5)",
@@ -14940,9 +14994,9 @@
      }
     ],
     "diff": -10.33333333,
-    "low": -14.48906482,
-    "high": -6.177601846,
-    "p": 0.00109718618
+    "low": -12.72342332,
+    "high": -7.943243342,
+    "p": 9.824993041e-10
    },
    {
     "group1": "A (Day 5)",
@@ -14958,9 +15012,9 @@
      }
     ],
     "diff": 7,
-    "low": 2.353750949,
-    "high": 11.64624905,
-    "p": 0.01026170575
+    "low": 4.327798153,
+    "high": 9.672201847,
+    "p": 0.00000408754477
    },
    {
     "group1": "B (Day 5)",
@@ -14976,9 +15030,9 @@
      }
     ],
     "diff": 17.33333333,
-    "low": 12.68708428,
-    "high": 21.97958238,
-    "p": 0.0001577607759
+    "low": 14.66113149,
+    "high": 20.00553518,
+    "p": 4.53304061e-13
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons test (groups within each row, each row a family)",
@@ -15001,7 +15055,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 10 of 15 pairs differ significantly."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects.\nComparisons: 13 of 15 pairs differ."
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\",\"sphericity\":false}": {
   "testType": "two-way-anova",
@@ -15417,7 +15471,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 12 of 15 pairs differ significantly."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 12 of 15 pairs differ."
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"bonferroni\",\"posthocTarget\":\"rows\",\"sphericity\":false}": {
   "testType": "two-way-anova",
@@ -15540,7 +15594,7 @@
     "n": 10
    }
   ],
-  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row).",
+  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Sphericity not assumed: the Geisser-Greenhouse epsilon corrects the degrees of freedom of the row and interaction effects, and each comparison has its own error (rows within a group: a paired t test; groups within a row: that row's pooled SD). 1 replicate column excluded (missing a value in at least one row). A P value shown “—” can't be computed on these data.",
   "comparisons": [
    {
     "group1": "Day 1 (A)",
@@ -15556,9 +15610,9 @@
      }
     ],
     "diff": -2,
-    "low": -2,
-    "high": -2,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 1 (A)",
@@ -15610,9 +15664,9 @@
      }
     ],
     "diff": -10,
-    "low": -10,
-    "high": -10,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 2 (A)",
@@ -15664,9 +15718,9 @@
      }
     ],
     "diff": -8,
-    "low": -8,
-    "high": -8,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 3 (A)",
@@ -15736,9 +15790,9 @@
      }
     ],
     "diff": -4,
-    "low": -4,
-    "high": -4,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 1 (B)",
@@ -15916,9 +15970,9 @@
      }
     ],
     "diff": -1,
-    "low": -1,
-    "high": -1,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 1 (C)",
@@ -15934,9 +15988,9 @@
      }
     ],
     "diff": -2,
-    "low": -2,
-    "high": -2,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 1 (C)",
@@ -15970,9 +16024,9 @@
      }
     ],
     "diff": -4,
-    "low": -4,
-    "high": -4,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 2 (C)",
@@ -15988,9 +16042,9 @@
      }
     ],
     "diff": -1,
-    "low": -1,
-    "high": -1,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 2 (C)",
@@ -16024,9 +16078,9 @@
      }
     ],
     "diff": -3,
-    "low": -3,
-    "high": -3,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 3 (C)",
@@ -16060,9 +16114,9 @@
      }
     ],
     "diff": -2,
-    "low": -2,
-    "high": -2,
-    "p": 0
+    "low": null,
+    "high": null,
+    "p": null
    },
    {
     "group1": "Day 4 (C)",
@@ -16103,7 +16157,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 11 of 30 pairs differ significantly."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P = 0.0007964): read the comparisons, not only the overall effects.\nComparisons: 1 of 20 pairs differ: Day 1 (B) vs. Day 3 (B)."
  },
  "two-way-anova grouped {\"design\":\"nonparametric\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -16710,7 +16764,13 @@
    "detail": "5 rows, each compared",
    "left": []
   },
-  "summary": "The data don't show a difference between A and B in any of the 5 rows. Each P value is corrected for testing 5 rows."
+  "summary": "The data don't show a difference between A and B in any of the 5 rows. Each P value is corrected for testing 5 rows.",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Number of values: too few for this test to reach P < 0.05, however large the difference. The lowest P it can give is 0.1 in any row, before any correction."
+   }
+  ]
  },
  "multiple-t-tests twoGroups {\"paired\":true,\"gaussian\":false,\"pooledSd\":false,\"correction\":\"fdr\"}": {
   "testType": "multiple-t-tests",
@@ -16842,7 +16902,13 @@
    "detail": "5 rows, each compared",
    "left": []
   },
-  "summary": "The data don't show a difference between A and B in any of the 5 rows. Each P value is corrected for testing 5 rows."
+  "summary": "The data don't show a difference between A and B in any of the 5 rows. Each P value is corrected for testing 5 rows.",
+  "checks": [
+   {
+    "ok": false,
+    "text": "Number of values: too few for this test to reach P < 0.05, however large the difference. The lowest P it can give is 0.25 in any row, before any correction."
+   }
+  ]
  },
  "correlation-matrix multiple {\"method\":\"pearson\"}": {
   "testType": "correlation-matrix",
@@ -17148,35 +17214,43 @@
     "n": 10
    }
   ],
-  "notes": "Ordinary least-squares regression of “Weight” on 3 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed.",
+  "notes": "Ordinary least-squares regression of “Weight” on 3 predictors, fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed.",
   "coefficients": [
    {
     "term": "Intercept",
     "estimate": -83.55523832,
     "stdError": 21.66019095,
     "t": -3.857548555,
-    "p": 0.01190956221
+    "p": 0.01190956221,
+    "low": -139.2345317,
+    "high": -27.87594489
    },
    {
     "term": "Height",
     "estimate": 0.8528435836,
     "stdError": 0.1620901327,
     "t": 5.261539179,
-    "p": 0.003294683329
+    "p": 0.003294683329,
+    "low": 0.4361776328,
+    "high": 1.269509534
    },
    {
     "term": "Age",
     "estimate": -0.07989299586,
     "stdError": 0.2550769974,
     "t": -0.3132112917,
-    "p": 0.7667640417
+    "p": 0.7667640417,
+    "low": -0.7355892921,
+    "high": 0.5758033004
    },
    {
     "term": "Dose",
     "estimate": 7.247267022,
     "stdError": 1.792150905,
     "t": 4.043893292,
-    "p": 0.009884695568
+    "p": 0.009884695568,
+    "low": 2.640396459,
+    "high": 11.85413758
    }
   ],
   "analyzed": {
@@ -17248,28 +17322,34 @@
     "n": 10
    }
   ],
-  "notes": "Ordinary least-squares regression of “Weight” on 2 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed.",
+  "notes": "Ordinary least-squares regression of “Weight” on 2 predictors, fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed.",
   "coefficients": [
    {
     "term": "Intercept",
     "estimate": -31.69295923,
     "stdError": 32.92924729,
     "t": -0.9624562308,
-    "p": 0.3729884714
+    "p": 0.3729884714,
+    "low": -112.2679247,
+    "high": 48.88200622
    },
    {
     "term": "Height",
     "estimate": 0.4226042284,
     "stdError": 0.2306914311,
     "t": 1.831902582,
-    "p": 0.1166801189
+    "p": 0.1166801189,
+    "low": -0.1418773684,
+    "high": 0.9870858252
    },
    {
     "term": "Age",
     "estimate": 0.856194428,
     "stdError": 0.2021317953,
     "t": 4.235822607,
-    "p": 0.005464896356
+    "p": 0.005464896356,
+    "low": 0.3615957426,
+    "high": 1.350793113
    }
   ],
   "analyzed": {
@@ -18793,7 +18873,7 @@
    },
    {
     "label": "Wald chi-square",
-    "value": 14.53
+    "value": 14.53261706
    },
    {
     "label": "Wald test P",
@@ -18869,7 +18949,7 @@
    },
    {
     "label": "Wald chi-square",
-    "value": 11.24
+    "value": 11.24416922
    },
    {
     "label": "Wald test P",
@@ -18955,7 +19035,7 @@
    },
    {
     "label": "Wald chi-square",
-    "value": 11.24
+    "value": 11.24416922
    },
    {
     "label": "Wald test P",
@@ -19158,7 +19238,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P < 0.0001): read the comparisons, not only the overall effects."
+  "summary": "Groups: the means differ overall (P < 0.0001): A 15.6, B 22.53, C 11.9.\nRows: the means differ overall (P < 0.0001): Day 1 11.88, Day 2 14.38, Day 3 17, Day 4 20, Day 5 23.13.\nInteraction: the effect of the groups depends on the row (P < 0.0001): the overall effects alone don't say it all."
  },
  "two-way-anova noReplicates {\"design\":\"ordinary\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -19254,7 +19334,7 @@
   "checks": [
    {
     "ok": true,
-    "text": "Normality of the residuals: not tested (it needs 3 values or more that vary)."
+    "text": "Normality of the residuals (Shapiro-Wilk): consistent with a normal distribution (the residuals P = 0.602)."
    }
   ]
  },
@@ -21003,12 +21083,12 @@
      "color": "#000000",
      "width": 2
     },
-    "hoverinfo": "y",
     "points": false,
     "meanline": {
      "visible": true
     },
-    "spanmode": "hard"
+    "spanmode": "hard",
+    "hoverinfo": "y"
    },
    {
     "type": "scatter",
@@ -21124,12 +21204,12 @@
      "color": "#D55E00",
      "width": 2
     },
-    "hoverinfo": "y",
     "points": false,
     "meanline": {
      "visible": true
     },
-    "spanmode": "hard"
+    "spanmode": "hard",
+    "hoverinfo": "y"
    },
    {
     "type": "scatter",
@@ -21235,12 +21315,12 @@
      "color": "#56B4E9",
      "width": 2
     },
-    "hoverinfo": "y",
     "points": false,
     "meanline": {
      "visible": true
     },
-    "spanmode": "hard"
+    "spanmode": "hard",
+    "hoverinfo": "y"
    },
    {
     "type": "scatter",
@@ -21334,12 +21414,12 @@
      "color": "#009E73",
      "width": 2
     },
-    "hoverinfo": "y",
     "points": false,
     "meanline": {
      "visible": true
     },
-    "spanmode": "hard"
+    "spanmode": "hard",
+    "hoverinfo": "y"
    },
    {
     "type": "scatter",
@@ -22803,13 +22883,50 @@
      6.766666667,
      9.2
     ],
+    "customdata": [
+     "A#0",
+     "A#1",
+     "A#2",
+     "A#3",
+     "A#4"
+    ],
     "marker": {
-     "color": "rgba(0,0,0,1)",
-     "size": 7,
-     "symbol": "circle",
+     "color": [
+      "rgba(0,0,0,1)",
+      "rgba(0,0,0,1)",
+      "rgba(0,0,0,1)",
+      "rgba(0,0,0,1)",
+      "rgba(0,0,0,1)"
+     ],
+     "size": [
+      7,
+      7,
+      7,
+      7,
+      7
+     ],
+     "symbol": [
+      "circle",
+      "circle",
+      "circle",
+      "circle",
+      "circle"
+     ],
      "line": {
-      "color": "#000000",
-      "width": 1.5
+      "color": [
+       "#000000",
+       "#000000",
+       "#000000",
+       "#000000",
+       "#000000"
+      ],
+      "width": [
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5
+      ]
      }
     },
     "hoverinfo": "x+y",
@@ -22843,13 +22960,44 @@
      2.95,
      1.933333333
     ],
+    "customdata": [
+     "B#0",
+     "B#1",
+     "B#2",
+     "B#4"
+    ],
     "marker": {
-     "color": "rgba(230,159,0,1)",
-     "size": 7,
-     "symbol": "circle",
+     "color": [
+      "rgba(230,159,0,1)",
+      "rgba(230,159,0,1)",
+      "rgba(230,159,0,1)",
+      "rgba(230,159,0,1)"
+     ],
+     "size": [
+      7,
+      7,
+      7,
+      7
+     ],
+     "symbol": [
+      "circle",
+      "circle",
+      "circle",
+      "circle"
+     ],
      "line": {
-      "color": "#E69F00",
-      "width": 1.5
+      "color": [
+       "#E69F00",
+       "#E69F00",
+       "#E69F00",
+       "#E69F00"
+      ],
+      "width": [
+       1.5,
+       1.5,
+       1.5,
+       1.5
+      ]
      }
     },
     "hoverinfo": "x+y",
@@ -25105,13 +25253,50 @@
      "width": 2,
      "dash": "solid"
     },
+    "customdata": [
+     "A#0",
+     "A#1",
+     "A#2",
+     "A#3",
+     "A#4"
+    ],
     "marker": {
-     "color": "rgba(0,0,0,1)",
-     "size": 7,
-     "symbol": "circle",
+     "color": [
+      "rgba(0,0,0,1)",
+      "rgba(0,0,0,1)",
+      "rgba(0,0,0,1)",
+      "rgba(0,0,0,1)",
+      "rgba(0,0,0,1)"
+     ],
+     "size": [
+      7,
+      7,
+      7,
+      7,
+      7
+     ],
+     "symbol": [
+      "circle",
+      "circle",
+      "circle",
+      "circle",
+      "circle"
+     ],
      "line": {
-      "color": "#000000",
-      "width": 1.5
+      "color": [
+       "#000000",
+       "#000000",
+       "#000000",
+       "#000000",
+       "#000000"
+      ],
+      "width": [
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5
+      ]
      }
     },
     "hoverinfo": "x+y",
@@ -25153,13 +25338,50 @@
      "width": 2,
      "dash": "solid"
     },
+    "customdata": [
+     "B#0",
+     "B#1",
+     "B#2",
+     "B#3",
+     "B#4"
+    ],
     "marker": {
-     "color": "rgba(230,159,0,1)",
-     "size": 7,
-     "symbol": "circle",
+     "color": [
+      "rgba(230,159,0,1)",
+      "rgba(230,159,0,1)",
+      "rgba(230,159,0,1)",
+      "rgba(230,159,0,1)",
+      "rgba(230,159,0,1)"
+     ],
+     "size": [
+      7,
+      7,
+      7,
+      7,
+      7
+     ],
+     "symbol": [
+      "circle",
+      "circle",
+      "circle",
+      "circle",
+      "circle"
+     ],
      "line": {
-      "color": "#E69F00",
-      "width": 1.5
+      "color": [
+       "#E69F00",
+       "#E69F00",
+       "#E69F00",
+       "#E69F00",
+       "#E69F00"
+      ],
+      "width": [
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5
+      ]
      }
     },
     "hoverinfo": "x+y",
@@ -25201,13 +25423,50 @@
      "width": 2,
      "dash": "solid"
     },
+    "customdata": [
+     "C#0",
+     "C#1",
+     "C#2",
+     "C#3",
+     "C#4"
+    ],
     "marker": {
-     "color": "rgba(86,180,233,1)",
-     "size": 7,
-     "symbol": "circle",
+     "color": [
+      "rgba(86,180,233,1)",
+      "rgba(86,180,233,1)",
+      "rgba(86,180,233,1)",
+      "rgba(86,180,233,1)",
+      "rgba(86,180,233,1)"
+     ],
+     "size": [
+      7,
+      7,
+      7,
+      7,
+      7
+     ],
+     "symbol": [
+      "circle",
+      "circle",
+      "circle",
+      "circle",
+      "circle"
+     ],
      "line": {
-      "color": "#56B4E9",
-      "width": 1.5
+      "color": [
+       "#56B4E9",
+       "#56B4E9",
+       "#56B4E9",
+       "#56B4E9",
+       "#56B4E9"
+      ],
+      "width": [
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5
+      ]
      }
     },
     "hoverinfo": "x+y",
@@ -26687,7 +26946,34 @@
      "exponentformat": "none"
     },
     "hoverongaps": false,
-    "texttemplate": "%{z}",
+    "text": [
+     [
+      "11",
+      "14",
+      "10"
+     ],
+     [
+      "13",
+      "18",
+      "11"
+     ],
+     [
+      "15",
+      "22",
+      "12"
+     ],
+     [
+      "18",
+      "27",
+      "13"
+     ],
+     [
+      "21",
+      "31",
+      "13"
+     ]
+    ],
+    "texttemplate": "%{text}",
     "textfont": {
      "size": 10
     }
@@ -26776,7 +27062,6 @@
      "color": "#000000",
      "width": 2
     },
-    "hoverinfo": "y",
     "q1": [
      10,
      12,
@@ -26813,7 +27098,8 @@
      22
     ],
     "boxpoints": false,
-    "whiskerwidth": 0.5
+    "whiskerwidth": 0.5,
+    "hoverinfo": "y"
    },
    {
     "type": "scatter",
@@ -26977,7 +27263,6 @@
      "color": "#E69F00",
      "width": 2
     },
-    "hoverinfo": "y",
     "q1": [
      13,
      17,
@@ -27014,7 +27299,8 @@
      33
     ],
     "boxpoints": false,
-    "whiskerwidth": 0.5
+    "whiskerwidth": 0.5,
+    "hoverinfo": "y"
    },
    {
     "type": "scatter",
@@ -27178,7 +27464,6 @@
      "color": "#56B4E9",
      "width": 2
     },
-    "hoverinfo": "y",
     "q1": [
      9,
      10,
@@ -27215,7 +27500,8 @@
      15
     ],
     "boxpoints": false,
-    "whiskerwidth": 0.5
+    "whiskerwidth": 0.5,
+    "hoverinfo": "y"
    },
    {
     "type": "scatter",
@@ -27471,12 +27757,12 @@
      "color": "#000000",
      "width": 2
     },
-    "hoverinfo": "y",
     "points": false,
     "meanline": {
      "visible": true
     },
-    "spanmode": "hard"
+    "spanmode": "hard",
+    "hoverinfo": "y"
    },
    {
     "type": "violin",
@@ -27521,12 +27807,12 @@
      "color": "#E69F00",
      "width": 2
     },
-    "hoverinfo": "y",
     "points": false,
     "meanline": {
      "visible": true
     },
-    "spanmode": "hard"
+    "spanmode": "hard",
+    "hoverinfo": "y"
    },
    {
     "type": "violin",
@@ -27569,12 +27855,12 @@
      "color": "#56B4E9",
      "width": 2
     },
-    "hoverinfo": "y",
     "points": false,
     "meanline": {
      "visible": true
     },
-    "spanmode": "hard"
+    "spanmode": "hard",
+    "hoverinfo": "y"
    }
   ],
   "layout": {
@@ -30879,7 +31165,24 @@
      "exponentformat": "none"
     },
     "hoverongaps": false,
-    "texttemplate": "%{z}",
+    "text": [
+     [
+      "20",
+      "15",
+      "10"
+     ],
+     [
+      "12",
+      "18",
+      "25"
+     ],
+     [
+      "14",
+      "16",
+      "15"
+     ]
+    ],
+    "texttemplate": "%{text}",
     "textfont": {
      "size": 10
     }

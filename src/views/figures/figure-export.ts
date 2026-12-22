@@ -37,8 +37,7 @@ export const pageDraw =
       else {
         const image = page.appendChild(document.createElementNS(SVG, "image"));
         const href = await dataUrlOf(tile.image);
-        for (const [k, v] of Object.entries({ ...tile.at, href, preserveAspectRatio: "none" }))
-          image.setAttribute(k, String(v));
+        for (const [k, v] of Object.entries({ ...tile.at, href })) image.setAttribute(k, String(v));
       }
     }
     if (layer) await place(layer, size, { x: 0, y: 0, ...size });

@@ -1,9 +1,9 @@
 // A significance bracket moved by hand, along the value axis only (it stays between its two
 // ends): up or down, or right or left on horizontal bars (`across`);
-// picked by its bar or its text, Plotly redrawing it as it goes, its shift kept on release.
+// picked by its bar or its text, its shift kept on release.
 import type * as React from "react";
-import { trackPointer } from "../../../ui/pointer";
-import { drawnLayout, loadPlotly, pixelOf, plotPixel, type PlotElement } from "../plot/plotly";
+import { DRAG, trackPointer } from "../../../ui/pointer";
+import { drawnLayout, lifted, pixelOf, plotPixel, type PlotElement } from "../plot/plotly";
 import { bracketName } from "./significance-overlay";
 import { placed } from "../../../lib/format";
 
@@ -45,9 +45,9 @@ export function bracketAt(el: PlotElement, clientX: number, clientY: number, acr
   return name?.slice(PREFIX.length);
 }
 
-/** Follows the pointer from a press on bracket `key`: Plotly redraws it as it goes (the value
- *  axis kept as drawn), and on release `commit` takes how far it went, in the brackets'
- *  stacking units (its text's `unit`). A press that doesn't move changes nothing. */
+/** Slides bracket `key` with the pointer from a press on it, along the value axis; on release
+ *  `commit` takes how far it went, in the brackets' stacking units (its text's `unit`). A
+ *  press that doesn't move changes nothing. */
 export function dragBracket(
   el: PlotElement,
   e: React.MouseEvent,
@@ -55,44 +55,26 @@ export function dragBracket(
   across: boolean,
   commit: (shift: number) => void,
 ) {
-  const along = across ? "x" : "y";
-  const axis = drawnLayout(el)?.[`${along}axis`];
-  if (!axis?.range || !axis._length) return;
-  const range = [...axis.range];
-  const perPx = (range[1] - range[0]) / axis._length;
-  const log = axis.type === "log";
+  const axis = drawnLayout(el)?.[across ? "xaxis" : "yaxis"];
+  const start = plotPixel(el, e.clientX, e.clientY, false);
+  if (!axis?.range || !axis._length || !start) return;
   const name = bracketName(key);
-  const { lines, texts } = parts(el);
-  // Where its parts stand as drawn (Plotly changes the layout's own as it redraws them).
-  const from = {
-    lines: lines.flatMap((l, i) => (l.name === name ? [{ i, v0: l[`${along}0`], v1: l[`${along}1`] }] : [])),
-    texts: texts.flatMap((t, i) => (t.name === name ? [{ i, v: t[along] }] : [])),
-  };
-  const unit = texts.find((t) => t.name === name)?.unit ?? 1;
-  const box = el.getBoundingClientRect();
-  // The sheet's zoom: its px on screen per px of the plot.
-  const scale = across
-    ? box.width / (drawnLayout(el)?.width ?? box.width)
-    : box.height / (drawnLayout(el)?.height ?? box.height);
-  const start = across ? e.clientX : e.clientY;
-  let shift = 0;
+  // How far a px of the plot goes on the axis; up the screen is up the Y axis.
+  const perPx = ((axis.range[1] - axis.range[0]) / axis._length) * (across ? 1 : -1);
+  const unit = parts(el).texts.find((t) => t.name === name)?.unit ?? 1;
+  const lift = lifted(el, [name]);
+  let by = 0;
   trackPointer(
     (ev) => {
-      // Up the screen is up the Y axis; right is up the X axis.
-      shift = ((across ? ev.clientX - start : start - ev.clientY) / scale) * perPx;
-      // Lines take values (10^ on a log axis), texts their place on the axis.
-      const at = (v: number) => (log ? v * 10 ** shift : v + shift);
-      const update: Record<string, unknown> = { [`${along}axis.autorange`]: false, [`${along}axis.range`]: range };
-      for (const l of from.lines)
-        Object.assign(update, {
-          [`shapes[${l.i}].${along}0`]: at(l.v0),
-          [`shapes[${l.i}].${along}1`]: at(l.v1),
-        });
-      for (const t of from.texts) update[`annotations[${t.i}].${along}`] = t.v + shift;
-      void loadPlotly().then((Plotly) => Plotly.relayout(el, update));
+      const at = plotPixel(el, ev.clientX, ev.clientY, false);
+      const far = at ? (across ? at.x - start.x : at.y - start.y) : by;
+      if (!by && Math.abs(far) <= DRAG) return;
+      by = far;
+      lift.to(across ? by : 0, across ? 0 : by);
     },
     (cancelled) => {
-      if (!cancelled && shift !== 0) commit(placed(shift / unit));
+      lift.drop();
+      if (by && !cancelled) commit(placed((by * perPx) / unit));
     },
   );
 }

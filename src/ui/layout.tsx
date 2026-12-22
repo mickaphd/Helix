@@ -4,6 +4,7 @@
 import * as React from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { cn } from "./controls";
+import { composing } from "../lib/typing";
 
 /** Top bar of a pane: a title, tags saying what it is (gray pills), a `notice` beside them,
  *  and buttons on the right. Short of room, the tags go and the title stays. Dragging it
@@ -61,7 +62,7 @@ const HAIRLINE = 1;
  *  (right), `width` wide, or folded away. Its inner edge drags to resize, like a native
  *  split view: `onResize` gets the wanted width, and folds the panel when it is dragged
  *  past half its minimum (back to its width before the drag, for when it opens again).
- *  The content keeps its width while folding. The header holds the panel's button, at
+ *  The content keeps its width while folding. The header, if any, holds the panel's button, at
  *  its right end. Its content scrolls, unless it scrolls a part of its own (`scrolls` false). */
 export function SidePanel({
   side,
@@ -131,9 +132,11 @@ export function SidePanel({
     >
       {/* Beside its hairline, never under it: as much room on both sides. */}
       <div ref={inner} style={{ width: width - HAIRLINE }} className="flex h-full shrink-0 flex-col">
-        <div data-tauri-drag-region className="flex h-13 shrink-0 items-center justify-end px-3">
-          {header}
-        </div>
+        {header && (
+          <div data-tauri-drag-region className="flex h-13 shrink-0 items-center justify-end px-3">
+            {header}
+          </div>
+        )}
         {scrolls ? (
           <Scrolled className="min-h-0 flex-1">{children}</Scrolled>
         ) : (
@@ -328,7 +331,9 @@ function NameField({ name, onDone }: { name: string; onDone: (name: string) => v
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Escape") e.currentTarget.value = name;
-        if (e.key === "Escape" || (e.key === "Enter" && !e.nativeEvent.isComposing)) e.currentTarget.blur();
+        // The keyboard goes back to the list; a click away takes it where it goes.
+        if (e.key === "Escape" || (e.key === "Enter" && !composing(e)))
+          e.currentTarget.closest<HTMLElement>("[role=tree]")?.focus();
       }}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}

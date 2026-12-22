@@ -2,8 +2,7 @@
 // P value) between every pair of data-bearing variables, computed pairwise-complete.
 // Bespoke runner (not ColumnTestSpec) — its result is a matrix, not a scalar set.
 import type { AnalysisOutcome, Column, CorrelationParams } from "../types";
-import { dataGroups, describe, identical, pairIndices, rVec } from "../column/base";
-import { pairUp } from "../../lib/dataset";
+import { dataGroups, describe, pairIndices, rVec } from "../shared";
 import { evalNamedVector } from "../webr";
 
 /** Minimum complete pairs before cor.test is meaningful; fewer → leave the cell blank. */
@@ -19,25 +18,17 @@ export async function runCorrelationMatrix(
     return { error: "A correlation matrix needs at least 2 columns containing numeric data." };
   }
 
+  // Each variable once (NA where it has no value), one cor.test per pair in R, on their
+  // complete rows; too few of them, or a variable that doesn't vary there: a blank cell.
+  const v = await evalNamedVector(
+    `M<-cbind(${vars.map((c) => rVec(c.byRow.map((x) => x ?? "NA"))).join(",")});P<-combn(${vars.length},2)\n` +
+      `R<-apply(P,2,function(p){o<-!is.na(M[,p[1]])&!is.na(M[,p[2]]);x<-M[o,p[1]];y<-M[o,p[2]]\n` +
+      `if(length(x)<${MIN_PAIRS}||all(x==x[1])||all(y==y[1]))return(c(NA,NA))\n` +
+      `ct<-suppressWarnings(cor.test(x,y,method="${method}"));c(ct$estimate,ct$p.value)})\n` +
+      `setNames(as.vector(R),paste0(c("r_","p_"),rep(paste0(P[1,]-1,"_",P[2,]-1),each=2)))`,
+  );
   const pairs = pairIndices(vars.length);
-  // One cor.test per pair, keyed by explicit r_i_j / p_i_j names (flat-map rule —
-  // no matrices cross the WebR boundary, only a named vector does).
-  const stmts: string[] = [];
-  const assigns: string[] = [];
-  let blank = false;
-  for (const [i, j] of pairs) {
-    const { x: xs, y: ys } = pairUp(vars[i], vars[j]);
-    // Too few complete pairs, or a variable that doesn't vary on them: a blank cell.
-    if (xs.length < MIN_PAIRS || identical(xs) || identical(ys)) {
-      blank = true;
-      continue;
-    }
-    const ct = `ct_${i}_${j}`;
-    stmts.push(`${ct}<-cor.test(${rVec(xs)},${rVec(ys)},method="${method}")`);
-    assigns.push(`r_${i}_${j}=unname(${ct}$estimate),p_${i}_${j}=${ct}$p.value`);
-  }
-
-  const v = assigns.length ? await evalNamedVector(`${stmts.join(";")};c(${assigns.join(",")})`) : {};
+  const blank = pairs.some(([i, j]) => v[`r_${i}_${j}`] == null);
   const r: (number | null)[][] = vars.map((_, i) => vars.map((__, j) => (i === j ? 1 : null)));
   const p: (number | null)[][] = vars.map(() => vars.map(() => null));
   for (const [i, j] of pairs) {

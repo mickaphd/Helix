@@ -1,7 +1,12 @@
-// What a web page can't do on its own on macOS: the Dock's recent projects, the accent
-// color, the clipboard's text for a command of Helix's own, the spinning wheel, links
-// opened in the browser, Helix's own menu pictures kept visible, the title bar, and the
-// window's zoom.
+// Everything Helix asks of macOS itself, and the only place that does: quitting, files
+// opened from the Finder, the Dock, a file replaced, the accent color, the clipboard's text
+// for a command of Helix's own, the spinning wheel, links opened in the browser, Helix's own
+// menu pictures kept visible, the title bar, the window's zoom, and PDFs (pdf.rs). The rest
+// of the shell calls it `os` (main.rs): another system would be a folder of its own beside
+// this one, offering the same functions.
+pub mod pdf;
+
+use crate::projects;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
@@ -9,11 +14,107 @@ use objc2::Message;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use std::{
     ffi::{CStr, CString},
-    os::unix::ffi::OsStrExt,
+    fs,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt, process::CommandExt},
     path::Path,
+    process::Command,
+    sync::OnceLock,
     time::Instant,
 };
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{utils::config::WindowConfig, AppHandle, Manager, RunEvent, Url, WebviewWindow};
+use tauri_plugin_updater::Update;
+
+/// Helix as Tauri starts it: macOS keeps one Helix by itself.
+pub fn builder() -> tauri::Builder<tauri::Wry> {
+    tauri::Builder::default()
+}
+
+/// Before any window opens.
+pub fn setup(app: &AppHandle) {
+    ask_before_quitting(app);
+    show_menu_pictures();
+}
+
+/// What only macOS tells an app: files opened from the Finder, a click on the Dock icon.
+pub fn on_event(app: &AppHandle, event: RunEvent) {
+    match event {
+        RunEvent::Opened { urls } => {
+            projects::open_files(app, urls.iter().filter_map(|url| url.to_file_path().ok()).collect())
+        }
+        // With every window in the Dock, one comes back; with none open, a new project.
+        RunEvent::Reopen { has_visible_windows: false, .. } => {
+            if let Some(window) = projects::front_window(app) {
+                let _ = projects::bring_forward(&window);
+                return;
+            }
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = projects::new_window(&app, None);
+            });
+        }
+        _ => {}
+    }
+}
+
+/// Quitting (Helix ▸ Quit, the Dock, the app switcher, logout) asks the app delegate
+/// `applicationShouldTerminate:`, which tao doesn't answer, so Helix would quit
+/// without asking to save: it answers as `projects::may_quit` says.
+fn ask_before_quitting(app: &AppHandle) {
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    // NSTerminateNow (1), or NSTerminateCancel (0) while windows are closing.
+    extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
+        APP.get().is_none_or(projects::may_quit).into()
+    }
+    let _ = APP.set(app.clone());
+    unsafe {
+        let imp: Imp = std::mem::transmute(should_terminate as extern "C-unwind" fn(_, _, _) -> _);
+        add_delegate_method(objc2::sel!(applicationShouldTerminate:), imp, c"Q@:@");
+    }
+}
+
+/// Whether `url` is Helix's own page, as macOS serves it.
+pub fn is_own_page(url: &Url) -> bool {
+    url.scheme() == "tauri"
+}
+
+/// A project window as tauri.conf.json makes it: see-through, over macOS's frosted ground.
+pub fn window_look(config: WindowConfig) -> WindowConfig {
+    config
+}
+
+/// Whether Helix ends with its last project window: no, it stays open, as Pages does, its
+/// menu bar the engine's.
+pub const ENDS_WITH_LAST_WINDOW: bool = false;
+
+/// Puts a downloaded update in place of this Helix, which goes on until it is started again.
+pub fn install(update: Update, bytes: Vec<u8>) -> tauri_plugin_updater::Result<()> {
+    update.install(bytes)
+}
+
+/// Starts Helix again once this one has ended. Tauri's own restart opens the new one while
+/// this one still runs: a second icon in the Dock, beside the one kept there.
+pub fn restart(app: &AppHandle) {
+    let this = tauri::process::current_binary(&app.env()).ok();
+    let bundle = this.as_ref().and_then(|file| file.ancestors().find(|dir| dir.extension() == Some("app".as_ref())));
+    let Some(bundle) = bundle else { app.restart() }; // `npm run dev`
+    let wait = r#"while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; sleep 0.2; open "$1""#;
+    // In a group of its own: macOS ends an app's with it.
+    let waiting = Command::new("/bin/sh")
+        .args(["-c", wait, &std::process::id().to_string()])
+        .arg(bundle)
+        .process_group(0)
+        .spawn();
+    match waiting {
+        Ok(_) => app.exit(0),
+        Err(_) => app.restart(),
+    }
+}
+
+/// Whether two paths are one file, however they are written (another case, a link).
+pub fn same_file(a: &str, b: &str) -> bool {
+    let id = |path| fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
+    a == b || id(a).is_some_and(|a| Some(a) == id(b))
+}
 
 /// `text` as an NSString.
 unsafe fn ns_string(text: &CStr) -> *mut AnyObject {
@@ -40,7 +141,7 @@ pub fn replace_file(old: &Path, new: &Path) -> bool {
 
 /// Gives the app delegate the method `selector` (`imp`, of Objective-C `types`): how Helix
 /// answers what tao, which made the delegate, doesn't.
-pub unsafe fn add_delegate_method(selector: Sel, imp: Imp, types: &CStr) {
+unsafe fn add_delegate_method(selector: Sel, imp: Imp, types: &CStr) {
     let ns_app: *mut AnyObject = objc2::msg_send![objc2::class!(NSApplication), sharedApplication];
     add_method(objc2::msg_send![ns_app, delegate], selector, imp, types);
 }
@@ -52,11 +153,11 @@ unsafe fn add_method(object: *mut AnyObject, selector: Sel, imp: Imp, types: &CS
     objc2::ffi::class_addMethod(class, selector, imp, types.as_ptr());
 }
 
-/// Zooms the window (a double-click on its toolbar, Window ▸ Zoom) with its page kept to its
-/// edges. AppKit's own animation keeps the app busy until its end: the page stayed as it was,
+/// A project window just built: it zooms (a double-click on its toolbar, Window ▸ Zoom) with
+/// its page kept to its edges. AppKit's own animation keeps the app busy until its end: the page stayed as it was,
 /// its right panel far from the window's edge, then jumped. So Helix answers for its windows
 /// what AppKit asks (`setFrame:display:animate:`), step by step (`zoom_step`).
-pub fn smooth_zoom(window: &WebviewWindow) {
+pub fn window_built(window: &WebviewWindow) {
     extern "C-unwind" fn set_frame(window: &AnyObject, _: Sel, to: NSRect, display: Bool, animate: Bool) {
         unsafe {
             match page_of(window) {
@@ -245,17 +346,8 @@ pub fn show_folder(path: &Path) {
     }
 }
 
-/// Helix's website, GitHub page, releases or Buy Me a Coffee page, in the default
-/// browser: fixed addresses, so the page can't open anything else.
-#[tauri::command]
-pub fn open_link(link: String) {
-    let url = match link.as_str() {
-        "website" => c"https://www.helix-desktop.com",
-        "github" => c"https://github.com/mickaphd/Helix",
-        "releases" => c"https://github.com/mickaphd/Helix/releases/latest",
-        "coffee" => c"https://buymeacoffee.com/mickaphd",
-        _ => return,
-    };
+/// Opens `url` in the default browser.
+pub fn open_url(url: &CStr) {
     unsafe {
         let url: *mut AnyObject = objc2::msg_send![objc2::class!(NSURL), URLWithString: ns_string(url)];
         let workspace: *mut AnyObject = objc2::msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
@@ -268,7 +360,7 @@ pub fn open_link(link: String) {
 /// system's symbols (template images) keep macOS's choice. A menu of pictures alone
 /// (swatches, shapes) drops the column kept for check marks, so it is no wider than
 /// they are. Set as each item is added, before any menu shows.
-pub fn show_menu_pictures() {
+fn show_menu_pictures() {
     extern "C-unwind" fn item_added(_: &AnyObject, _: Sel, note: &AnyObject) {
         unsafe {
             let menu: *mut AnyObject = objc2::msg_send![note, object];
@@ -311,9 +403,10 @@ pub fn show_menu_pictures() {
 
 /// The window's title and its unsaved-changes dot, each set only when it changes. Either
 /// puts the traffic lights back where AppKit keeps them, and Tauri moves them back only at
-/// the next redraw (they jumped on each ⌘S): so they are placed again at once, `at` (x, y in
-/// points: `trafficLightPosition`), as Tauri places them.
-pub fn set_title_bar(window: &WebviewWindow, title: &str, edited: bool, (x, y): (f64, f64)) {
+/// the next redraw (they jumped on each ⌘S): so they are placed again at once, where `config`
+/// says (`trafficLightPosition`, in points), as Tauri places them.
+pub fn set_title_bar(window: &WebviewWindow, config: &WindowConfig, title: &str, edited: bool) {
+    let Some(at) = &config.traffic_light_position else { return };
     let Ok(ns_window) = window.ns_window() else { return };
     let title = CString::new(title.replace('\0', "")).unwrap_or_default();
     unsafe {
@@ -342,13 +435,13 @@ pub fn set_title_bar(window: &WebviewWindow, title: &str, edited: bool, (x, y): 
         let minimize: NSRect = objc2::msg_send![buttons[1], frame];
         let window_frame: NSRect = objc2::msg_send![ns_window, frame];
         let mut bar_frame: NSRect = objc2::msg_send![bar, frame];
-        bar_frame.size.height = close.size.height + y;
+        bar_frame.size.height = close.size.height + at.y;
         bar_frame.origin.y = window_frame.size.height - bar_frame.size.height;
         let _: () = objc2::msg_send![bar, setFrame: bar_frame];
         let step = minimize.origin.x - close.origin.x;
         for (i, button) in buttons.into_iter().enumerate() {
             let frame: NSRect = objc2::msg_send![button, frame];
-            let _: () = objc2::msg_send![button, setFrameOrigin: NSPoint::new(x + i as f64 * step, frame.origin.y)];
+            let _: () = objc2::msg_send![button, setFrameOrigin: NSPoint::new(at.x + i as f64 * step, frame.origin.y)];
         }
     }
 }

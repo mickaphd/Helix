@@ -1,6 +1,7 @@
 // Whether a newer Helix is out, and installing it: checked quietly at launch (at most
 // once a day) and from Helix ▸ Check for Updates…. The shell does the work (`check_update`,
 // `install_update`): Helix asks, then relaunches with the new version.
+import { UPDATE_HINT } from "./lib/platform";
 import { readStored, writeStored } from "./lib/stored";
 import {
   alert,
@@ -19,7 +20,7 @@ const DAY = 24 * 60 * 60 * 1000;
 /** `quiet`: say something only when a newer version is out (the launch check). */
 export async function checkForUpdates(quiet = false) {
   if (!isNative) return;
-  let latest: string | null;
+  let latest: Awaited<ReturnType<typeof checkUpdate>>;
   const current = await appVersion();
   try {
     latest = await checkUpdate();
@@ -33,17 +34,18 @@ export async function checkForUpdates(quiet = false) {
       );
     return;
   }
+  writeStored(CHECKED_KEY, Date.now()); // offline, the next launch asks again
   if (!latest) {
     if (!quiet) await alert("Helix is up to date", `Version ${current} is the latest.`, "info");
     return;
   }
-  const answer = await askToInstall(latest, current);
-  if (answer === "notes") openLink("releases");
+  const answer = await askToInstall(latest[0], current, latest[1]);
+  if (answer === "page") openLink("releases");
   if (answer !== "install") return;
   try {
     await installUpdate();
   } catch {
-    await alert("Couldn't Install the Update", "Try again later.");
+    await alert("Couldn't Install the Update", UPDATE_HINT);
   }
 }
 
@@ -52,6 +54,5 @@ export async function checkForUpdatesDaily() {
   if (!(await firstLaunchCheck())) return;
   const last = readStored(CHECKED_KEY, (at) => (typeof at === "number" ? at : undefined)) ?? 0;
   if (Date.now() - last < DAY) return;
-  writeStored(CHECKED_KEY, Date.now());
   void checkForUpdates(true);
 }

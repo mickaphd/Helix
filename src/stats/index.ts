@@ -22,7 +22,7 @@ import type {
   TwoWayAnovaParams,
   XYCorrelationParams,
 } from "./types";
-import { missingColumn, runColumnTest, type ColumnTestSpec } from "./column/base";
+import { missingColumn, runColumnTest, type ColumnTestSpec } from "./shared";
 import { runDescriptiveStatistics } from "./column/descriptive-statistics";
 import { runOnSummaries } from "./column/summaries";
 import { compareTwoGroupsSpec } from "./column/compare-two-groups";
@@ -166,7 +166,7 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
     label: "Chi-square or Fisher's exact test",
     minColumns: 2,
     name: (p) => CONTINGENCY_NAMES[(p as ChiSquareParams | undefined)?.test ?? "chi-square"],
-    run: (c, p) => runChiSquare(c, p as ChiSquareParams),
+    run: (c, p, titles) => runChiSquare(c, p as ChiSquareParams, titles),
   },
   survival: { label: "Survival analysis", minColumns: 3, run: (c, p) => runSurvival(c, p as SurvivalParams) },
   cox: { label: "Cox proportional hazards regression", minColumns: 3, run: (c, p) => runCox(c, p as CoxParams) },

@@ -11,6 +11,8 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import type { RVector } from "./stats/webr";
 import { reason } from "./lib/format";
+import { isShortcut, macMenus } from "./lib/platform";
+import { typedIn } from "./lib/typing";
 
 /** False when the UI runs in a plain browser (`npm run web`, for development) or in the tests. */
 export const isNative = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -37,6 +39,23 @@ export async function askToSave(): Promise<"save" | "discard" | "cancel"> {
   return "cancel";
 }
 
+/** What to do of a save over the file `name`, changed (or `gone`) since it was opened. */
+export async function askToOverwrite(name: string, gone: boolean): Promise<"save" | "save as" | "cancel"> {
+  const answer = await message(
+    gone
+      ? "It was moved, renamed or deleted. Saving anyway writes it there again."
+      : "Another computer or app changed it. Saving anyway replaces what it holds now.",
+    {
+      title: gone ? `“${name}” is no longer where it was opened` : `“${name}” has changed since you opened it`,
+      kind: "warning",
+      buttons: { yes: "Save As…", no: "Save Anyway", cancel: "Cancel" },
+    },
+  );
+  if (answer === "Save As…" || answer === "Yes") return "save as";
+  if (answer === "Save Anyway" || answer === "No") return "save";
+  return "cancel";
+}
+
 /** A Delete / Cancel confirmation. */
 export async function confirmDelete(title: string, detail: string): Promise<boolean> {
   if (!isNative) return window.confirm(`${title}\n\n${detail}`);
@@ -44,21 +63,33 @@ export async function confirmDelete(title: string, detail: string): Promise<bool
   return answer === "Delete" || answer === "Ok";
 }
 
-/** What to do about a newer version of Helix. */
-export async function askToInstall(version: string, current: string): Promise<"install" | "notes" | "later"> {
+/** What to do about a newer version of Helix. One that can't install it itself (`installs`
+ *  false: portable) offers its page, where it is downloaded. */
+export async function askToInstall(
+  version: string,
+  current: string,
+  installs: boolean,
+): Promise<"install" | "page" | "later"> {
+  const title = `Helix ${version} is available`;
+  if (!installs) {
+    const detail = `You have ${current}. Download the new portable version to replace it.`;
+    const answer = await message(detail, { title, kind: "info", buttons: { ok: "Download", cancel: "Later" } });
+    return answer === "Download" || answer === "Ok" ? "page" : "later";
+  }
   const answer = await message(`You have ${current}. Helix will reopen your projects.`, {
-    title: `Helix ${version} is available`,
+    title,
     kind: "info",
     buttons: { yes: "Install and Relaunch", no: "Release Notes", cancel: "Later" },
   });
   if (answer === "Install and Relaunch" || answer === "Yes") return "install";
-  if (answer === "Release Notes" || answer === "No") return "notes";
+  if (answer === "Release Notes" || answer === "No") return "page";
   return "later";
 }
 
-/** The newer version of Helix out ("1.0.8"), null when this one is the latest. Rejects with
- *  "offline" (GitHub can't be reached) or "unavailable" (no update details to read). */
-export const checkUpdate = () => invoke<string | null>("check_update");
+/** The newer version of Helix out ("1.0.8") and whether this one can install it, null when
+ *  this one is the latest. Rejects with "offline" (GitHub can't be reached) or "unavailable"
+ *  (no update details to read). */
+export const checkUpdate = () => invoke<[version: string, installs: boolean] | null>("check_update");
 
 /** Downloads and installs the version `checkUpdate` found, then relaunches Helix. */
 export const installUpdate = () => invoke<void>("install_update");
@@ -73,7 +104,12 @@ export function pickSavePath(title: string, defaultPath: string, name: string, e
 
 // ── Files ──────────────────────────────────────────────────────────────
 
+/** A project file's text; rejects with `GONE` when there is no such file, else why. */
 export const readText = (path: string) => invoke<string>("read_text", { path });
+export const GONE = "gone";
+
+/** The first of `paths` (images) there is on the disk. */
+export const firstFound = (paths: string[]) => invoke<string | null>("first_found", { paths });
 
 /** An image's bytes (a figure's: PNG, JPEG or TIFF). */
 export const readImage = (path: string) => invoke<ArrayBuffer>("read_image", { path });
@@ -90,7 +126,7 @@ export function writeFile(path: string, data: string | Uint8Array) {
   return invoke("write_file", bytes, { headers: { path: encodeURIComponent(path) } });
 }
 
-/** A PDF of `svg` made by macOS (pdf.rs): a page of `width` × `height` points. */
+/** A PDF of `svg` made by macOS (macos/pdf.rs): a page of `width` × `height` points. */
 export const pdfOf = (svg: string, width: number, height: number) =>
   invoke<ArrayBuffer>("pdf_of", { svg, width, height });
 
@@ -137,6 +173,10 @@ export function setRecentDocuments(paths: string[]) {
   if (isNative) void invoke("set_recent_documents", { paths });
 }
 
+/** Helix ▸ Quit Helix where the system doesn't ask Helix first (a PC): each project window
+ *  asks about its unsaved changes, then Helix ends. */
+export const quit = () => void invoke("quit");
+
 /** Run `canClose` whenever the window is about to close (red button, ⌘W, ⌘Q). A window
  *  that stays open while Helix quits stops the quitting. */
 export function onCloseRequested(canClose: () => Promise<boolean>) {
@@ -174,20 +214,25 @@ export function setMinWidth(width: number) {
   if (isNative) void invoke("set_min_width", { width });
 }
 
-/** Calls `handler` now and whenever the window enters or leaves full screen. */
-export function onFullscreenChange(handler: (fullscreen: boolean) => void) {
+/** Calls `handler` now and whenever the window enters or leaves full screen, or is maximized
+ *  (zoomed, on a Mac) or brought back. */
+export function onFillChange(handler: (fullscreen: boolean, maximized: boolean) => void) {
   if (!isNative) return () => {};
-  const check = () => void win().isFullscreen().then(handler);
+  const check = () => void invoke<[boolean, boolean]>("fills_screen").then(([f, m]) => handler(f, m));
   check();
   const off = win().onResized(check);
   return () => void off.then((f) => f());
 }
 
+/** View ▸ Full Screen where the system has no such item (a PC). */
+export const toggleFullScreen = async () => win().setFullscreen(!(await win().isFullscreen()));
+
 /** Calls `handler` now and whenever the window comes to the front or goes behind another. */
 export function onFocusChange(handler: (focused: boolean) => void) {
   if (!isNative) return () => {};
-  void win().isFocused().then(handler);
+  // Listening first, then asking: a window focused between the two (Windows) is never missed.
   const off = win().onFocusChanged(({ payload }) => handler(payload));
+  void off.then(() => win().isFocused()).then(handler);
   return () => void off.then((f) => f());
 }
 
@@ -204,12 +249,12 @@ export function setTheme(theme: Theme) {
 
 /** What a window opens: the file to read (`from`; none: a blank project), the project's own
  *  file (`path`; none: a new document, like the sample, under `title` or its file's), and
- *  what to say of a recovery copy (see recovery.rs). */
+ *  what to say of a recovery copy (see recovery.rs); its `path` is then there, maybe changed. */
 export type Opening = {
   from: string | null;
   path: string | null;
   title: string | null;
-  notice: "recovered" | "file-changed" | "set-aside" | null;
+  notice: "recovered" | "set-aside" | null;
 };
 
 /** Keeps `text`, the project with its unsaved changes, as this window's recovery copy. */
@@ -315,10 +360,14 @@ const shape = (s: Spec): string =>
         : "check";
 const sameShapes = (a: Spec[], b: Spec[]) => a.length === b.length && a.every((s, i) => shape(s) === shape(b[i]));
 
+/** A menu's words: "&" said twice, as one alone is taken for a keyboard mark. */
+const words = (text: string) => text.replaceAll("&", "&&");
+
 /** `items` as made, their actions found at `path` when chosen. */
 const routed = (items: Spec[], path: string): Spec[] =>
   items.map((s, i) => {
     const at = `${path}/${i}`;
+    if (s.text) s = { ...s, text: words(s.text) };
     if (s.items) return { ...s, items: routed(s.items, at) };
     return s.action ? { ...s, action: () => actions.get(at)?.() } : s;
   });
@@ -343,7 +392,7 @@ async function update(menu: Menu | Submenu, before: Spec[], after: Spec[], path:
     const was = before[i];
     const item = items[i] as Submenu & CheckMenuItem;
     if (s.item !== undefined) continue;
-    if (s.text !== was.text) await item.setText(s.text ?? "");
+    if (s.text !== was.text) await item.setText(words(s.text ?? ""));
     if ((s.enabled ?? true) !== (was.enabled ?? true)) await item.setEnabled(s.enabled ?? true);
     if (s.items) await update(item, was.items!, s.items, `${path}/${i}`);
     else {
@@ -373,16 +422,30 @@ export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpIte
       return;
     }
     const menu = await Menu.new({ items: routed(specs, "") as never });
-    await menu.setAsAppMenu();
-    const [windows, help] = (await menu.items()).slice(-2) as Submenu[];
-    await windows.setAsWindowsMenuForNSApp();
-    await help.setAsHelpMenuForNSApp();
+    if (macMenus) {
+      await menu.setAsAppMenu();
+      const [windows, help] = (await menu.items()).slice(-2) as Submenu[];
+      await windows.setAsWindowsMenuForNSApp();
+      await help.setAsHelpMenuForNSApp();
+    } else await menu.setAsWindowMenu();
     void live?.menu.close();
     live = { menu, specs, shown: true };
-    void emit(MENU_BAR, win().label);
+    if (macMenus) void emit(MENU_BAR, win().label);
   };
   return inTurn(install);
 }
+
+// On a PC, a page with the keyboard keeps it from its window's menu bar: the shortcuts the page
+// didn't take are run from here (Ctrl+⌫ in a text stays its own).
+if (isNative && !macMenus)
+  window.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || (e.key === "Backspace" && typedIn(e.target))) return;
+    const all = (specs: Spec[]): Spec[] => specs.flatMap((s) => (s.items ? all(s.items) : s));
+    const chosen = all(live?.specs ?? []).find((s) => s.action && s.accelerator && isShortcut(e, s.accelerator));
+    if (!chosen) return;
+    e.preventDefault();
+    if (chosen.enabled !== false) chosen.action!();
+  });
 
 /** A menu item's picture: RGBA pixels, shown 18 points high (36 pixels on Retina). */
 export type Picture = { rgba: Uint8Array; width: number; height: number };
@@ -419,12 +482,13 @@ export async function popupMenu(items: PopupItem[], at?: { x: number; y: number 
     (id: T) =>
       shown ? chosen.push(() => action(id)) : action(id);
   // Each picture becomes an image the menu can show, freed once it has closed; in a menu
-  // of pictures alone (as macos.rs tells them: no text; separators aside), centered.
+  // of pictures alone (as macos/mod.rs tells them: no text; separators aside), centered.
   const withImages = async (list: PopupItem[]): Promise<MenuItems> => {
     const picture = (item: PopupItem) => item.text === "" && "icon" in item && isPicture(item.icon);
     const alone = list.every((item) => !("text" in item) || picture(item));
     return Promise.all(
       list.map(async (item) => {
+        if (typeof item.text === "string") item = { ...item, text: words(item.text) } as PopupItem;
         if ("action" in item && typeof item.action === "function") item = { ...item, action: later(item.action) };
         if ("icon" in item && isPicture(item.icon)) {
           const picture = alone ? shifted(item.icon, CENTERING) : item.icon;

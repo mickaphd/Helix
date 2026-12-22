@@ -36,6 +36,18 @@ const survival = (order: number[]) =>
     LATER.map(([t, g, e]) => ["", String(t), ...order.map((k) => (k === g ? String(e) : ""))]),
   );
 
+/** A curve through X 0 to 10, a little scatter around it. */
+const curve = (f: (x: number) => number) => columns({ X: DAYS, Y: DAYS.map((x) => f(x) + Math.sin(x * 9)) });
+const DAYS = [0, 1, 2, 3, 4, 6, 8, 10];
+// The median is above 10, most of the ranks below.
+const BELOW = [...Array.from({ length: 21 }, (_, i) => 10.1 + i / 10), ...Array.from({ length: 20 }, (_, i) => 7.8 - i / 10)]; // prettier-ignore
+// Every treated subject's event after the controls' last one: no finite hazard ratio.
+const apart = table(
+  ["Title", "Days", "Control", "Treated"],
+  [12, 14, 15, 17, 19, 20, 25, 28, 31, 33, 40, 40].map((t, i) => ["", String(t), i < 6 ? "1" : "", i < 6 ? "" : i < 10 ? "1" : "0"]), // prettier-ignore
+);
+const constant = table(["Title", "A:Y1", "A:Y2", "A:Y3", "B:Y1", "B:Y2", "B:Y3"], [["r1", "1", "2", "3", "4", "6", "9"], ["r2", "3", "4", "5", "5", "8", "8"]], { groups: 2, replicates: 3 }); // prettier-ignore
+
 /** What each says, or part of it. */
 // prettier-ignore
 const CASES: [what: string, type: AnalysisType, data: TableData, params: unknown, says: string][] = [
@@ -53,6 +65,13 @@ const CASES: [what: string, type: AnalysisType, data: TableData, params: unknown
   ["longer survival", "survival", survival([0, 1, 2]), { curveTest: "trend", correction: "holm" }, "Survival tends to get longer from Low to High"],
   ["shorter survival", "survival", survival([2, 1, 0]), { curveTest: "trend", correction: "holm" }, "Survival tends to get shorter from High to Low"],
   ["two not normal", "shapiro-wilk", columns({ A: [1, 1, 1, 1, 1, 1, 1, 50], B: [2, 2, 2, 2, 2, 3, 2, 90] }), {}, "A (P < 0.0001) and B (P < 0.0001) don't follow a normal distribution."],
+  ["ranks below a value, the median above", "one-sample-t", columns({ A: BELOW }), { hypotheticalValue: 10, gaussian: false, tails: "two-sided" }, "A: its values tend to be lower than 10, by about 1 (Hodges-Lehmann estimate, 95% CI 0.5 to 1.45; P = 0.00889)."],
+  ["a hazard ratio without limit", "cox", apart, {}, "can't be said: one's events all come before the other's. Their survival differs (likelihood ratio test, P = 0.0002194)."],
+  ["a rise to a plateau", "nonlinear-regression", curve((x) => 100 - 90 * Math.exp(-0.4 * x)), { model: "one-phase-decay" }, "Y rises toward a plateau of 100.5, halving its distance to it every 1.766 units"],
+  ["a growth that decays", "nonlinear-regression", curve((x) => 100 * Math.exp(-0.3 * x)), { model: "exponential-growth" }, "Y halves every 2.302 units of X (its half-life, 95% CI 2.231 to 2.379)."],
+  ["an S that falls", "nonlinear-regression", curve((x) => 100 / (1 + Math.exp((x - 5) * 1.2))), { model: "logistic-growth" }, "it doesn't grow with X."],
+  ["a fall no enzyme makes", "nonlinear-regression", curve((x) => 90 * Math.exp(-0.3 * x)), { model: "michaelis-menten" }, "is below 0, which means nothing: Y doesn't follow this curve."],
+  ["rows no test can take", "two-way-anova", constant, { design: "repeated-measures", posthoc: "tukey", posthocTarget: "rows", sphericity: false }, "between r1 and r2 in any (B P = 0.5286)."],
 ];
 
 export async function wordsDisagreements(): Promise<string[]> {

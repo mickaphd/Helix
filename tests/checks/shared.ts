@@ -1,10 +1,11 @@
 /// <reference types="node" />
 // What every check shares: the list they join (`check`), reading a file, drawing a graph as
 // the app does, and the project, tables and options several of them start from.
-import { parseProjectFile, serializeProjectFile, type ProjectFilePayload } from "../../src/lib/project-file";
+import { parseProjectFile, serializeProjectFile, type ProjectFilePayload } from "../../src/store/project-file";
 import type { GraphOptions, GraphType, ProjectNode, TableData, TableType } from "../../src/store/types";
 import { newGroupedTable, renameGroup, writeBlock } from "../../src/views/tables/table-data";
-import { GRAPHS, graphSeries, newGraphOptions, plotColumns, type GraphFigure } from "../../src/views/graphs";
+import { GRAPHS, graphSeries, newGraphOptions, plotColumns } from "../../src/views/graphs";
+import type { GraphFigure } from "../../src/views/graphs/plot/plotly";
 import { paintOf } from "../../src/views/graphs/plot/paint";
 import { readTable } from "../../src/lib/dataset";
 

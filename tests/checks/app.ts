@@ -1,13 +1,14 @@
 /// <reference types="node" />
 // Checks of Undo and names, notes and tags, and of the app: its menus and recent projects.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { readPalette, serializeProjectFile } from "../../src/lib/project-file";
+import { globSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { readPalette, serializeProjectFile } from "../../src/store/project-file";
 import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type RefLine, type TableData } from "../../src/store/types";
 import { isHelixPalette, paletteColor } from "../../src/lib/palettes";
 import { deletePalette, keepPalette, loadMyPalettes } from "../../src/store/my-palettes";
 import { fitWidths, minWindowWidth } from "../../src/store/use-layout";
-import { makeInitialState, reducer } from "../../src/store/use-project-store";
+import { isEdited, makeInitialState, reducer } from "../../src/store/project";
 import { num, titleCase } from "../../src/lib/format";
 import { loadRecents } from "../../src/store/recents";
 import { parseQuery, searchProject } from "../../src/lib/search";
@@ -23,6 +24,8 @@ import {
 } from "../../src/lib/folders";
 import { styledRuns } from "../../src/lib/note-runs";
 import { newFigure } from "../../src/views/figures/figure";
+import { isShortcut } from "../../src/lib/platform";
+import { followTable } from "../../src/store/references";
 import { readRefLine } from "../../src/views/graphs/plot/ref-source";
 import { sd } from "../../src/lib/summary";
 import { pointKeysIn } from "../../src/views/tables/grid-menu";
@@ -88,6 +91,43 @@ check("a graph forgets a deleted analysis it drew, and draws it again with Undo"
   strictEqual(s.nodes.g1.graphOptions!.regAnalysisId, undefined);
   s = reducer(s, { type: "undo" });
   strictEqual(s.nodes.g1.graphOptions!.regAnalysisId, "a1");
+});
+
+check("the item shown deleted, its neighbor in the sidebar shows: its table, else one of its kind and folder", () => {
+  const folder = { id: "f", name: "Folder", color: "gray" as const };
+  const table = (id: string, inFolder?: boolean): ProjectNode => ({
+    id,
+    type: "table",
+    name: id,
+    parentId: null,
+    tableType: "column",
+    ...(inFolder && { folder }),
+  });
+  const figure = (id: string): ProjectNode => ({ id, type: "figure", name: id, parentId: null });
+  const nodes = {
+    a: table("a", true),
+    b: table("b", true),
+    c: table("c"),
+    d: table("d", true),
+    g: { ...graph, id: "g", parentId: "c" },
+    f1: figure("f1"),
+    f2: figure("f2"),
+  };
+  const load = (activeNodeId: string) =>
+    reducer(makeInitialState(), {
+      type: "load",
+      nodes,
+      // Listed: a, b, d (their folder, together), c, then f1, f2.
+      rootOrder: ["a", "f1", "b", "c", "f2", "d"],
+      childOrder: { c: ["g"] },
+      activeNodeId,
+      filePath: null,
+    });
+  strictEqual(reducer(load("g"), { type: "remove", id: "g" }).activeNodeId, "c");
+  strictEqual(reducer(load("c"), { type: "remove", id: "c" }).activeNodeId, "d"); // the last table: the one before
+  strictEqual(reducer(load("b"), { type: "remove", id: "b" }).activeNodeId, "d"); // of its folder, listed after it
+  strictEqual(reducer(load("d"), { type: "remove", id: "d" }).activeNodeId, "b"); // of its folder, not "c" after it
+  strictEqual(reducer(load("f1"), { type: "remove", id: "f1" }).activeNodeId, "f2"); // a figure, not a table
 });
 
 check("a deleted table comes back with its analyses and graphs", () => {
@@ -401,7 +441,8 @@ check("THIRD-PARTY-NOTICES names the versions Helix ships", () => {
     ["webR", npm("webr")], ["Plotly.js", npm("plotly.js-dist-min")], ["React", npm("react")],
     ["Phosphor Icons", npm("@phosphor-icons/react")], ["Tailwind CSS", npm("tailwindcss")],
     ["survival", rPackage("survival")], ["Matrix", rPackage("Matrix")], ["lattice", rPackage("lattice")],
-    ["objc2", crate("objc2")], ["percent-encoding", crate("percent-encoding")], ["serde", crate("serde")],
+    ["objc2", crate("objc2")], ["block2", crate("block2")], ["objc2-foundation", crate("objc2-foundation")],
+    ["percent-encoding", crate("percent-encoding")], ["serde", crate("serde")], ["serde_json", crate("serde_json")],
     ["Tauri", crate("tauri")?.split(".").slice(0, 2).join(".")],
   ];
   for (const [name, version] of shipped) strictEqual(listed(name), version, name);
@@ -477,6 +518,14 @@ check("a table's Point Style styles its cells' points in every graph of the tabl
   // A row title's cell stands for its row's points; a value's for its own (X has none).
   deepStrictEqual(pointKeysIn(data, "xy", { r0: 1, r1: 1, c0: 0, c1: 0 }), ["A#1", "B#1"]);
   deepStrictEqual(pointKeysIn(data, "xy", { r0: 0, r1: 1, c0: 3, c1: 3 }), ["B#0", "B#1"]);
+  // A replicate's cell also stands for the center of its replicates, which an XY graph may draw.
+  const replicates = {
+    columns: ["Title", "X", "A:Y1", "A:Y2"],
+    rows: [["m1", "1", "2", "3"]],
+    groups: 1,
+    replicates: 2,
+  };
+  deepStrictEqual(pointKeysIn(replicates, "xy", { r0: 0, r1: 0, c0: 2, c1: 3 }), ["A:Y1#0", "A#0", "A:Y2#0"]);
   for (const id of ["g1", "g2"]) s = reducer(s, { type: "create", node: { ...graph, id, parentId: t } });
   const steps = s.past.length;
   s = reducer(s, { type: "stylePoints", tableId: t, keys: ["A#1"], style: { color: "#0000ff" } });
@@ -526,6 +575,72 @@ check("a graph turned over keeps its rows' styles as they are retitled, moved or
   // The titled one deleted.
   edit(rows(null, null), { rows: (r: number) => (r === 1 ? null : r > 1 ? r - 1 : r) });
   deepStrictEqual(series(), { "2": blue });
+});
+
+check("Undo goes back to the item shown before, and to a project with no changes to save", () => {
+  let s = makeInitialState();
+  const first = s.rootOrder[0];
+  const table = (id: string): ProjectNode => ({
+    id,
+    type: "table",
+    name: "Table",
+    parentId: null,
+    tableType: "column",
+  });
+  s = reducer(s, { type: "create", node: table("b") });
+  s = reducer(s, { type: "markSaved", filePath: "/a.hlx", saved: s });
+  ok(!isEdited(s));
+  s = reducer(s, { type: "create", node: { ...graph, id: "g", parentId: "b" } });
+  ok(isEdited(s));
+  s = reducer(s, { type: "undo" });
+  deepStrictEqual([s.activeNodeId, isEdited(s)], ["b", false]); // not the first table
+  s = reducer(s, { type: "redo" });
+  s = reducer(s, { type: "setActive", id: "g" });
+  s = reducer(s, { type: "remove", id: "b" });
+  s = reducer(s, { type: "undo" });
+  s = reducer(s, { type: "setActive", id: "b" });
+  s = reducer(s, { type: "redo" });
+  strictEqual(s.activeNodeId === null || !!s.nodes[s.activeNodeId], true);
+  // Settings chosen again as they are: nothing to undo, nor to save.
+  s = reducer(s, { type: "markSaved", filePath: "/a.hlx", saved: s });
+  const before = s;
+  s = reducer(s, { type: "setTags", id: first, tags: [] });
+  s = reducer(s, { type: "updateTable", id: first, data: s.nodes[first].data!, label: "Edit" });
+  strictEqual(s, before);
+  // An edit made while the file is written isn't in it; what a new change replaces can't be redone.
+  const written = s;
+  s = reducer(s, { type: "rename", id: first, name: "Doses" });
+  s = reducer(s, { type: "markSaved", filePath: "/a.hlx", saved: written });
+  ok(isEdited(s));
+  s = reducer(s, { type: "undo" });
+  ok(!isEdited(s) && s.future.length === 1);
+  s = reducer(s, { type: "rename", id: first, name: "Weights" });
+  strictEqual(s.future.length, 0);
+  // Opened edited (repaired as it was read), it stays so until it is saved.
+  s = reducer(s, { type: "load", ...s, edited: true });
+  ok(isEdited(s) && !s.past.length);
+});
+
+check("a column can have any name, “constructor” too, when another is renamed", () => {
+  const node = { ...graph, graphOptions: { ...graph.graphOptions!, sets: ["constructor", "A"] } };
+  deepStrictEqual(followTable(node, { renamed: { A: "B" } }, ["Title", "constructor", "B"]).graphOptions!.sets, [
+    "constructor",
+    "B",
+  ]);
+});
+
+check("on a PC, a menu's shortcut is known from its keys, and never from what AltGr types", () => {
+  const keys = (key: string, held = "", altGraph = false) => ({
+    key,
+    ctrlKey: held.includes("C"),
+    shiftKey: held.includes("S"),
+    altKey: held.includes("A"),
+    getModifierState: () => altGraph,
+  });
+  ok(isShortcut(keys("s", "C"), "CmdOrCtrl+S"));
+  ok(!isShortcut(keys("S", "CS"), "CmdOrCtrl+S") && isShortcut(keys("S", "CS"), "CmdOrCtrl+Shift+S"));
+  ok(isShortcut(keys("t", "CA"), "CmdOrCtrl+Alt+T") && !isShortcut(keys("t", "CA", true), "CmdOrCtrl+Alt+T"));
+  ok(isShortcut(keys("F11"), "F11") && !isShortcut(keys("s"), "CmdOrCtrl+S"));
 });
 
 // ── Folders of the sidebar ───────────────────────────────────────────────
@@ -645,4 +760,31 @@ check("a note's words keep their style while it is of that very text, plain in a
     const { notes, noteRuns } = opened("ab", wrong);
     deepStrictEqual([notes, noteRuns], ["ab", undefined]);
   }
+});
+
+// ── One code for every system ────────────────────────────────────────────
+
+check("React Compiler compiles every view and hook", async () => {
+  const { transformAsync } = createRequire(import.meta.url)("@babel/core"); // no types of its own
+  const skipped = new Set<string>();
+  for (const file of globSync("src/**/{*.tsx,use-*.ts}")) {
+    const logEvent = (_: unknown, e: { kind: string }) => e.kind !== "CompileSuccess" && skipped.add(file);
+    await transformAsync(readFileSync(file, "utf8"), {
+      filename: file,
+      configFile: false,
+      parserOpts: { plugins: ["typescript", "jsx"] },
+      plugins: [["babel-plugin-react-compiler", { logger: { logEvent } }]],
+    });
+  }
+  // What one hook keeps by hand (`usePlotted`): the compiler would take all of a graph's options.
+  deepStrictEqual([...skipped], ["src/views/graphs/use-graph-data.ts"]);
+});
+
+check("what only the Mac has stays in its place", () => {
+  const found = (files: string[], own: RegExp) =>
+    files.filter((f) => own.test(readFileSync(f, "utf8").split(/#\[cfg\((all\()?test/)[0]));
+  deepStrictEqual(found(globSync("src-tauri/src/*.rs"), /objc2|std::os::|os::unix|NSString/), []);
+  // Asking whether ⌘ alone is held, or which system this is.
+  const page = globSync("src/**/*.{ts,tsx}").filter((f) => !f.endsWith("platform.ts"));
+  deepStrictEqual(found(page, /metaKey(?! \|\| e\.(alt|ctrl)Key| && !e\.ctrlKey)|navigator\.(userAgent|platform)/), []);
 });

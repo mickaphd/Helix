@@ -2,7 +2,9 @@
 // `dist-min` build includes WebGL traces (`scattergl`) for large scatter plots (volcano).
 // The only file that knows Plotly's own shapes: its functions, the element it draws into
 // and its events, and what it resolved once drawn (fields it doesn't document, read here alone).
+import { straight } from "../../../ui/pointer";
 type Plotly = {
+  newPlot: (el: HTMLElement, data: unknown[], layout: object, config: object) => Promise<unknown>;
   react: (el: HTMLElement, data: unknown[], layout: object, config: object) => Promise<unknown>;
   purge: (el: HTMLElement) => void;
   relayout: (el: HTMLElement, update: object) => Promise<unknown>;
@@ -51,6 +53,7 @@ export interface DrawnLayout {
   _size?: { l: number; r: number; t: number; b: number };
   xaxis?: DrawnAxis;
   yaxis?: DrawnAxis;
+  yaxis2?: DrawnAxis;
 }
 /** What Plotly resolved when it last drew in `el` (none before). */
 export const drawnLayout = (el: HTMLElement): DrawnLayout | undefined =>
@@ -67,7 +70,11 @@ export function aroundAxes(el: HTMLElement): { l: number; r: number; t: number; 
 }
 
 /** A place on the plot area, in its px (the graph's own, unzoomed). */
-type Px = { x: number; y: number };
+export type Px = { x: number; y: number };
+
+/** The px of the screen a px of `el`'s plot takes (the view's zoom). */
+const zoomOf = (el: HTMLElement) =>
+  el.getBoundingClientRect().width / (drawnLayout(el)?.width ?? el.getBoundingClientRect().width);
 
 /** Where a point of the screen falls on the plot area `el` drew, in its px (a zoomed view's
  *  scale taken out); with `inside`, none outside the plot area. */
@@ -76,7 +83,7 @@ export function plotPixel(el: HTMLElement, clientX: number, clientY: number, ins
   const { xaxis: xa, yaxis: ya } = drawn ?? {};
   if (!drawn?.width || xa?._offset == null || ya?._offset == null) return undefined;
   const box = el.getBoundingClientRect();
-  const scale = box.width / drawn.width;
+  const scale = zoomOf(el);
   const p = { x: (clientX - box.left) / scale - xa._offset, y: (clientY - box.top) / scale - ya._offset };
   const out = p.x < 0 || p.y < 0 || p.x > (xa._length ?? 0) || p.y > (ya._length ?? 0);
   return inside && out ? undefined : p;
@@ -136,6 +143,60 @@ export const setTitleGap = (el: HTMLElement, axis: "x" | "y" | "y2", gap: number
     Plotly.relayout(el, { [`${axis === "y2" ? "yaxis2" : `${axis}axis`}.title.standoff`]: gap }),
   );
 
+/** Plotly moves a text itself (the legend, the note, a point's name), by the px of the screen:
+ *  pressed (`e`), it is told where the pointer would be on an unzoomed sheet, on a straight way with
+ *  ⇧, and, with Escape, back where it was pressed and released there (`cancelled` said first). */
+export function followText(el: HTMLElement, e: { clientX: number; clientY: number }, cancelled: () => void) {
+  const zoom = zoomOf(el);
+  let over: EventTarget | null = null;
+  let telling = false;
+  const tell = (type: "mousemove" | "mouseup", dx: number, dy: number) => {
+    telling = true;
+    const at = { clientX: e.clientX + dx / zoom, clientY: e.clientY + dy / zoom };
+    over!.dispatchEvent(new MouseEvent(type, { bubbles: true, buttons: type === "mouseup" ? 0 : 1, ...at }));
+    telling = false;
+  };
+  const move = (ev: MouseEvent) => {
+    if (telling) return;
+    ev.stopImmediatePropagation();
+    over = ev.target;
+    const [dx, dy] = straight(ev, ev.clientX - e.clientX, ev.clientY - e.clientY);
+    tell("mousemove", dx, dy);
+  };
+  const key = (ev: KeyboardEvent) => {
+    if (ev.key !== "Escape" || !over) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    cancelled();
+    tell("mousemove", 0, 0);
+    tell("mouseup", 0, 0);
+  };
+  const stop = () => {
+    window.removeEventListener("mousemove", move, true);
+    window.removeEventListener("keydown", key, true);
+  };
+  window.addEventListener("mousemove", move, true);
+  window.addEventListener("keydown", key, true);
+  window.addEventListener("mouseup", stop, { capture: true, once: true });
+}
+
+/** What Plotly drew in `el` under `names`, lifted by a drag: slid by px of the plot (`to`), Plotly
+ *  redrawing nothing, a copy left in place with `leaving` (⌥); put back by `drop`. */
+export function lifted(el: PlotElement, names: string[], leaving = false) {
+  const drawn = (list: "shapes" | "annotations", under: (i: number) => string) =>
+    (el.layout[list] ?? []).flatMap(({ name }, i) =>
+      name && names.includes(name) ? [...el.querySelectorAll<SVGElement>(under(i))] : [],
+    );
+  // A shape slides under its clip (the plot area's), which stays.
+  const parts = [
+    ...drawn("shapes", (i) => `.shape-group[data-index="${i}"] > *`),
+    ...drawn("annotations", (i) => `.annotation[data-index="${i}"]`),
+  ];
+  const left = leaving ? parts.map((p) => p.parentNode!.insertBefore(p.cloneNode(true), p) as SVGElement) : [];
+  const to = (x: number, y: number) => parts.forEach((p) => (p.style.translate = `${x}px ${y}px`));
+  return { to, drop: () => (to(0, 0), left.forEach((p) => p.remove())) };
+}
+
 /** The box of the text named `name` as Plotly drew it in `el`, its corners in px of the plot
  *  area (none if it isn't drawn). */
 export function textBox(el: PlotElement, name: string): [number, number, number, number] | undefined {
@@ -144,4 +205,18 @@ export function textBox(el: PlotElement, name: string): [number, number, number,
   const a = box && plotPixel(el, box.left, box.top, false);
   const b = box && plotPixel(el, box.right, box.bottom, false);
   return a && b ? [a.x, a.y, b.x, b.y] : undefined;
+}
+
+/** A Plotly figure (untyped traces/layout — built as plain objects per module). */
+export interface GraphFigure {
+  data: unknown[];
+  layout: Record<string, unknown>;
+}
+
+/** Adds shapes and texts (annotations) to `fig`, over those it has. */
+export function addToLayout(fig: GraphFigure, parts: { shapes?: unknown[]; annotations?: unknown[] }) {
+  for (const key of ["shapes", "annotations"] as const) {
+    const more = parts[key];
+    if (more?.length) fig.layout[key] = [...((fig.layout[key] as unknown[]) ?? []), ...more];
+  }
 }

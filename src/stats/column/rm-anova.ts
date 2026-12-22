@@ -21,7 +21,7 @@ import {
   R_CRIT,
   R_PTUKEY,
   type ColumnTestSpec,
-} from "./base";
+} from "../shared";
 
 /** Tukey's or a correction of chosen pairs, else none (a file may name another). */
 export const posthocIn = (params: RmAnovaParams | undefined) =>
@@ -69,7 +69,7 @@ export const rmAnovaSpec: ColumnTestSpec<RmAnovaParams> = {
     const pairs = posthoc === "tukey" ? pairIndices(k) : comparedPairs(groups, params?.compared);
     const t = (i: number, j: number) =>
       corrected(params)
-        ? `{d<-M[,${i + 1}]-M[,${j + 1}];s<-sd(d)/sqrt(${n});c(abs(mean(d))/s,${n - 1},s)}`
+        ? `{d<-M[,${i + 1}]-M[,${j + 1}];s<-sd(d)/sqrt(${n});if(s<=1e-13*max(abs(M)))s<-NA;c(abs(mean(d))/s,${n - 1},s)}`
         : `{s<-sqrt(2*mse/${n});c(abs(m[[${i + 1}]]-m[[${j + 1}]])/s,dfr,s)}`;
     const f = (x: string) =>
       posthoc === "tukey" ? `ptk(${x}*sqrt(2),${k},w[2])` : `pa(${x},w[2],"${posthoc}",${pairs.length})`;

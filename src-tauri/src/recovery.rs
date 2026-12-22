@@ -40,9 +40,8 @@ pub struct Copy {
 
 #[derive(Debug, PartialEq)]
 pub enum State {
+    /// To open; its page looks whether the project's file has changed since (use-document.ts).
     Kept,
-    /// Its project's file has changed, moved or gone since: saving must ask where.
-    FileChanged,
     /// Helix already stopped as it opened this copy: it is left in `SET_ASIDE`.
     SetAside,
 }
@@ -103,7 +102,6 @@ impl Copies {
         }
         let Source { path, title } = source(&opened)?;
         let title = if title.is_empty() { "Untitled".into() } else { title };
-        let saved_once = path.is_some();
         let path = path.filter(|p| Path::new(p).is_file());
         if retried {
             let aside = self.set_aside();
@@ -119,10 +117,7 @@ impl Copies {
             fs::rename(&opened, &file).ok()?;
             return Some(Copy { file, path, title, state: State::SetAside });
         }
-        let date = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-        let unchanged = path.as_ref().is_some_and(|p| date(Path::new(p)) <= date(&opened));
-        let state = if saved_once && !unchanged { State::FileChanged } else { State::Kept };
-        Some(Copy { file: opened, path: path.filter(|_| unchanged), title, state })
+        Some(Copy { file: opened, path, title, state: State::Kept })
     }
 
     pub fn set_aside(&self) -> PathBuf {
@@ -143,7 +138,7 @@ fn source(file: &Path) -> Option<Source> {
 #[cfg(test)]
 mod tests {
     use super::{Copies, State};
-    use std::{fs, path::PathBuf, thread::sleep, time::Duration};
+    use std::{fs, path::PathBuf};
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("helix-{name}-{}", std::process::id()));
@@ -163,6 +158,9 @@ mod tests {
         let copies = Copies::open(dir.join("Recovery")).unwrap();
         assert!(Copies::open(dir.join("Recovery")).is_none()); // one Helix at a time
         assert!(copies.take("project-3").is_none());
+        copies.write("project-1", &copy_of(Some("/gone/Data.hlx"), "Data")).unwrap();
+        assert_eq!(copies.take("project-1").unwrap().path, None);
+        copies.delete("project-1");
         copies.write("project-3", &copy_of(Some(&project), "Data")).unwrap();
         copies.write("project-3", &copy_of(Some(&project), "Data")).unwrap(); // over the last
         assert_eq!(copies.left(), [3]);
@@ -187,28 +185,7 @@ mod tests {
         copies.take("project-6");
         copies.put_back("project-6");
         assert_eq!(copies.take("project-6").unwrap().state, State::Kept);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_copy_never_goes_over_a_file_changed_since() {
-        let dir = folder("changed");
-        let project = dir.join("Data.hlx").to_string_lossy().into_owned();
-        let copies = Copies::open(dir.join("Recovery")).unwrap();
-        copies.write("project-1", &copy_of(Some(&project), "Data")).unwrap();
-        sleep(Duration::from_millis(20));
-        fs::write(&project, "a colleague's").unwrap();
-        let copy = copies.take("project-1").unwrap();
-        assert_eq!((copy.state, copy.path), (State::FileChanged, None));
-        copies.write("project-2", &copy_of(Some("/gone/Data.hlx"), "Data")).unwrap();
-        let copy = copies.take("project-2").unwrap();
-        assert_eq!((copy.state, copy.path), (State::FileChanged, None));
-        copies.write("project-4", &copy_of(None, "Untitled")).unwrap();
-        assert_eq!(copies.take("project-4").unwrap().state, State::Kept);
-        copies.delete("project-1");
-        copies.delete("project-2");
-        copies.delete("project-4");
-        assert!(copies.left().is_empty());
+        drop(copies); // Windows removes no file still held
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -11,7 +11,7 @@ import {
   type TableData,
   type TableType,
 } from "../../store/types";
-import type { SelectorOption } from "../../components/universal-modal";
+import type { PickerOption } from "../../ui/picker";
 import { groupsOf, readTable, seriesOf, splitXY, type Column, type Dataset } from "../../lib/dataset";
 import { paletteNamed, savedPalette } from "../../lib/palettes";
 import { titleCase } from "../../lib/format";
@@ -29,24 +29,11 @@ import { groupedBox } from "./types/grouped-box";
 import { pie, donut } from "./types/pie";
 import { heatmap } from "./types/heatmap";
 import { survival } from "./types/survival";
+import type { GraphFigure } from "./plot/plotly";
 import { volcano, VOLCANO_SERIES } from "./types/volcano";
 import { histogram } from "./types/histogram";
 import { qqPlot } from "./types/qq-plot";
 import { residuals } from "./types/residuals";
-
-/** A Plotly figure (untyped traces/layout — built as plain objects per module). */
-export interface GraphFigure {
-  data: unknown[];
-  layout: Record<string, unknown>;
-}
-
-/** Adds shapes and texts (annotations) to `fig`, over those it has. */
-export function addToLayout(fig: GraphFigure, parts: { shapes?: unknown[]; annotations?: unknown[] }) {
-  for (const key of ["shapes", "annotations"] as const) {
-    const more = parts[key];
-    if (more?.length) fig.layout[key] = [...((fig.layout[key] as unknown[]) ?? []), ...more];
-  }
-}
 
 /** What a graph's columns and axes mean — decides its data and its Format sections. */
 type GraphFamily = "column" | "xy" | "grouped" | "pie" | "heatmap" | "volcano" | "histogram";
@@ -214,7 +201,7 @@ export function newGraphOptions(type: GraphType): GraphOptions {
   return { ...DEFAULT_GRAPH_OPTIONS, palette: savedPalette(paletteNamed(palette ?? "okabe-ito")!), ...defaults };
 }
 
-const optionsFor = (types: GraphType[]): SelectorOption<GraphType>[] =>
+const optionsFor = (types: GraphType[]): PickerOption<GraphType>[] =>
   types.map((value) => ({ value, label: titleCase(GRAPHS[value].label) }));
 
 /** Graph types scoped per table type — a Column table's columns are independent
@@ -226,7 +213,7 @@ const optionsFor = (types: GraphType[]): SelectorOption<GraphType>[] =>
  *  Grouped (one cell per group and row), Multiple Variables (rows = subjects, columns =
  *  variables) and Contingency (counts) plot as a heatmap too.
  *  Mirrors `ANALYSIS_OPTIONS_BY_TABLE`. */
-export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>[]> = {
+export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, PickerOption<GraphType>[]> = {
   column: optionsFor([
     "individual",
     "box-violin",
@@ -255,7 +242,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
 };
 
 /** The graphs of a table of summaries: those that draw each data set's mean and its error. */
-const SUMMARY_GRAPHS: Partial<Record<TableType, SelectorOption<GraphType>[]>> = {
+const SUMMARY_GRAPHS: Partial<Record<TableType, PickerOption<GraphType>[]>> = {
   // No median: the mean typed.
   column: [{ value: "mean-error", label: "Mean and Error" }, ...optionsFor(["column-hbars"])],
   xy: optionsFor(["xy-scatter", "xy-bar", "xy-area"]),

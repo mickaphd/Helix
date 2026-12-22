@@ -1,24 +1,34 @@
 // Helix's native shell: the project windows showing the web app (src/), a hidden
 // window running R (src/engine.ts), and the few things a web page can't do on its
 // own. See src/native.ts for the other side. One module per part: the project windows
-// and quitting (projects), the copies of unsaved ones (recovery), files, macOS's own features (macos), PDFs, updates, the R engine.
+// and quitting (projects), the copies of unsaved ones (recovery), files, links, updates, the
+// R engine, and the system's own features (os): a folder per system: macos/, windows/.
+
+// On Windows, no console window beside Helix's (nothing on other systems).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod files;
-mod macos;
-mod pdf;
+mod links;
+#[cfg_attr(target_os = "macos", path = "macos/mod.rs")]
+#[cfg_attr(target_os = "windows", path = "windows/mod.rs")]
+mod os;
 mod projects;
 mod r_engine;
 mod recovery;
 mod updates;
 
 use tauri::{RunEvent, WindowEvent};
+use tauri_plugin_window_state::StateFlags;
 
 fn main() {
-    tauri::Builder::default()
+    os::builder()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
-            // All project windows share one remembered frame, which the first one opens in.
+            // All project windows share one remembered frame, which the first one opens in. A
+            // new window shows itself once in its place (`build_window`).
             tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all() - StateFlags::VISIBLE - StateFlags::DECORATIONS)
                 .with_denylist(&["engine"])
                 .map_label(|label| if projects::is_project(label) { "project" } else { label })
                 .build(),
@@ -27,8 +37,7 @@ fn main() {
         .manage(r_engine::REngine::default())
         .manage(updates::Found::default())
         .setup(|app| {
-            projects::ask_before_quitting(app.handle());
-            macos::show_menu_pictures();
+            os::setup(app.handle());
             projects::restore_session(app.handle());
             Ok(())
         })
@@ -38,6 +47,7 @@ fn main() {
             projects::open_projects,
             projects::open_elsewhere,
             projects::set_typing,
+            projects::fills_screen,
             projects::set_min_width,
             projects::write_copy,
             projects::show_set_aside,
@@ -45,17 +55,19 @@ fn main() {
             projects::new_project,
             projects::choose_project,
             projects::cancel_quit,
+            projects::quit,
             files::read_text,
+            files::first_found,
             files::read_image,
             files::write_file,
             files::read_my_palettes,
             files::write_my_palettes,
-            macos::set_recent_documents,
-            macos::accent_color,
-            macos::clipboard_text,
-            macos::open_link,
-            macos::set_spinner,
-            pdf::pdf_of,
+            links::open_link,
+            os::set_recent_documents,
+            os::accent_color,
+            os::clipboard_text,
+            os::set_spinner,
+            os::pdf::pdf_of,
             updates::first_launch_check,
             updates::check_update,
             updates::install_update,
@@ -66,19 +78,9 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("failed to start Helix")
         .run(|app, event| match event {
-            RunEvent::Opened { urls } => {
-                projects::open_files(app, urls.iter().filter_map(|url| url.to_file_path().ok()).collect())
-            }
             RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if projects::is_project(&label) => {
                 projects::window_closed(app, &label)
             }
-            // A click on the Dock icon while no window is open: a new project.
-            RunEvent::Reopen { has_visible_windows: false, .. } => {
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = projects::new_window(&app, None);
-                });
-            }
-            _ => {}
+            event => os::on_event(app, event),
         });
 }

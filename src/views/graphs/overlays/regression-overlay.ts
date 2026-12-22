@@ -6,11 +6,11 @@
 import type { GraphOptions } from "../../../store/types";
 import type { LinearRegressionParams } from "../../../stats/types";
 import { splitXY, xyPoints, type Column } from "../../../lib/dataset";
-import type { GraphFigure } from "..";
 import { lineEquation, num, pText } from "../../../lib/format";
 import { tCrit95, tTwoSidedP } from "../../../lib/student-t";
 import { addNote } from "../plot/texts";
 import { curveXs, onRight } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import type { Paint } from "../plot/paint";
 import { weightsOf, type Weights } from "../../../stats/xy/summaries";
 import { curveTrace } from "../plot/traces";

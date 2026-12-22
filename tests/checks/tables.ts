@@ -2,7 +2,7 @@
 // Checks of tables: edits keeping every value where it belongs, renamed columns and moved
 // rows followed by analyses and graphs, names pasted, tables computed from another.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { serializeProjectFile } from "../../src/lib/project-file";
+import { serializeProjectFile } from "../../src/store/project-file";
 import {
   DEFAULT_GRAPH_OPTIONS,
   type GraphOptions,
@@ -23,7 +23,12 @@ import {
   fillRange,
   freshColumnNames,
   newGroupedTable,
-  regroupLoses,
+  valuesIn,
+  changedRange,
+  dataEdge,
+  parseTSV,
+  toTSV,
+  excludedIn,
   regroupTable,
   setColumnWidths,
   renameSubColumn,
@@ -37,7 +42,7 @@ import {
 import { followTable } from "../../src/store/references";
 import { pairKey } from "../../src/lib/columns";
 import { readTable, splitXY, xyPoints } from "../../src/lib/dataset";
-import { makeInitialState, reducer } from "../../src/store/use-project-store";
+import { makeInitialState, reducer } from "../../src/store/project";
 import { transformTable } from "../../src/lib/transform";
 import { check, read, table, analysis, graph, fileOf, figureOf, grouped, treatments } from "./shared";
 
@@ -104,11 +109,11 @@ check("a sub-column renamed is renamed in every group, and keeps its name and va
 
 check("fewer groups or sub-columns ask first only when they hold values", () => {
   const t = regroupTable(grouped(), 3, 4); // C and every Y4 are empty
-  ok(!regroupLoses(t, 2, 4));
-  ok(!regroupLoses(t, 3, 3));
-  ok(regroupLoses(t, 1, 4)); // Treated
-  ok(regroupLoses(t, 3, 2)); // A:Y3, Treated:Y3
-  ok(!regroupLoses(t, 3, 5));
+  ok(valuesIn(regroupTable(t, 2, 4)) === valuesIn(t));
+  ok(valuesIn(regroupTable(t, 3, 3)) === valuesIn(t));
+  ok(valuesIn(regroupTable(t, 1, 4)) < valuesIn(t)); // Treated
+  ok(valuesIn(regroupTable(t, 3, 2)) < valuesIn(t)); // A:Y3, Treated:Y3
+  ok(valuesIn(regroupTable(t, 3, 5)) === valuesIn(t));
 });
 
 check("a column gone takes its width with it: a new one of its name starts at the default", () => {
@@ -277,6 +282,12 @@ check("styled points follow moved rows, renamed columns and groups, and leave wi
     "Ctrl:Y1#1": { size: 3 },
   });
   strictEqual(styled(points, ["Title", "Y2"], {}), undefined); // its column was deleted
+  // A center of replicates ("A#1") follows its group; a column given replicates styles their center.
+  deepStrictEqual(styled({ "A#1": { size: 3 } }, ["Title", "Ctrl:Y1"], { renamed: { A: "Ctrl" } }), {
+    "Ctrl#1": { size: 3 },
+  });
+  deepStrictEqual(styled(points, ["Title", "Y1:Y1", "Y1:Y2"], {}), points);
+  deepStrictEqual(styled({ "Y1:Y1#0": { size: 1 } }, ["Title", "Y1"], {}), { "Y1#0": { size: 1 } });
 });
 
 check("deleting a column drops its points' styles, even with no move given", () => {
@@ -740,6 +751,86 @@ check("numbers written with separators are counted, then made plain numbers", ()
     [separatedNumbers(both), convertSeparators(both).rows.flat()],
     [2, [null, "1234567", null, "2.5", null, "1,234"]],
   );
+});
+
+check("numbers with spaces or apostrophes between thousands, or a typographic minus, are seen", () => {
+  const one = (...cells: string[]): TableData => ({ columns: ["Title", "A"], rows: cells.map((c) => [null, c]) });
+  const convert = (...cells: string[]) => convertSeparators(one(...cells)).rows.map((r) => r[1]);
+  deepStrictEqual(convert("1 020", "12\u202f500,5", "1\u00a0234,567", "1'020.5", "−5.2", "–.5"), [
+    "1020",
+    "12500.5",
+    "1234.567",
+    "1020.5",
+    "-5.2",
+    "-.5",
+  ]);
+  // Not numbers: a range, a phone, a date.
+  for (const text of ["5–6", "06 12 34", "12 May", "1 20"]) strictEqual(separatedNumbers(one(text)), 0);
+  // "0.125" says that its table's points are decimal: "1.250" stays one and a quarter.
+  deepStrictEqual(convert("1.234.567", "1.250", "0.125"), ["1234567", "1.250", "0.125"]);
+});
+
+check("cells copied are pasted as they were: a last blank, quotes, excluded values", () => {
+  const data: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["x", "1", "2"],
+      ["y", 'say "a\tb"', null],
+      ["z", null, null],
+    ],
+    excluded: ["0,2"],
+  };
+  const range = { r0: 0, r1: 2, c0: 1, c1: 1 };
+  deepStrictEqual(parseTSV(toTSV(data, range)), [["1"], ['say "a\tb"'], [null]]);
+  // A quote never closed is the text's own: the rows after it stay rows.
+  deepStrictEqual(parseTSV('"open\t1\nb\t"two\nlines"\n'), [
+    ['"open', "1"],
+    ["b", "two\nlines"],
+  ]);
+  const whole = { r0: 0, r1: 0, c0: 1, c1: 2 };
+  const block = parseTSV(toTSV(data, whole));
+  const pasted = writeBlock(data, 1, 1, block, "column", excludedIn(data, whole));
+  deepStrictEqual(
+    [pasted.rows[1], pasted.excluded],
+    [
+      ["y", "1", "2"],
+      ["0,2", "1,2"],
+    ],
+  );
+});
+
+check("⌘ and an arrow come back to the data from beyond it", () => {
+  const data: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      [null, "1"],
+      [null, "2"],
+    ],
+  };
+  deepStrictEqual(dataEdge(data, 40, 1, -1, 0), { r: 1, c: 1 });
+  deepStrictEqual(dataEdge(data, 0, 9, 0, -1), { r: 0, c: 1 });
+  deepStrictEqual(dataEdge(data, 1, 1, 1, 0), { r: 1, c: 1 });
+});
+
+check("Undo knows the cells a change touched", () => {
+  const row = (...cells: (string | null)[]) => cells;
+  const [a, b, c] = [row(null, "1", "2"), row(null, "3", "4"), row(null, "5", "6")];
+  const t: TableData = { columns: ["Title", "A", "B"], rows: [a, b, c] };
+  strictEqual(changedRange(t, { ...t, widths: { A: 200 } }), null);
+  deepStrictEqual(changedRange(t, { ...t, rows: [a, row(null, "3", "9"), c] }), { r0: 1, r1: 1, c0: 2, c1: 2 });
+  deepStrictEqual(changedRange(t, { ...t, excluded: ["0,1", "2,2"] }), { r0: 0, r1: 2, c0: 1, c1: 2 });
+  // A blank cell beyond the stored rows is the same blank.
+  deepStrictEqual(changedRange(t, { ...t, rows: [a, b, c, row(null, null, "7")] }), { r0: 3, r1: 3, c0: 2, c1: 2 });
+  deepStrictEqual(changedRange(t, { ...t, rows: [a, c] }), { r0: 1, r1: 1, c0: 0, c1: Infinity });
+  deepStrictEqual(changedRange({ ...t, rows: [a, c] }, t), { r0: 1, r1: 1, c0: 0, c1: Infinity });
+  deepStrictEqual(changedRange({ ...t, rows: [a, a] }, { ...t, rows: [a, a, a] }), {
+    r0: 2,
+    r1: 2,
+    c0: 0,
+    c1: Infinity,
+  });
+  deepStrictEqual(changedRange(t, { ...t, columns: ["Title", "B"] }), { r0: 0, r1: Infinity, c0: 1, c1: 1 });
+  deepStrictEqual(changedRange(t, { ...t, columns: ["Title", "Z", "B"] }), { r0: 0, r1: Infinity, c0: 1, c1: 1 });
 });
 
 check("columns are resized together, each to its own width or all to one", () => {

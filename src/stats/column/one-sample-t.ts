@@ -3,7 +3,17 @@
 // lognormal form (the geometric mean: a t test of the logarithms against the value's),
 // or a Wilcoxon signed-rank test (non-parametric), Prism-wizard style.
 import type { OneSampleTParams } from "../types";
-import { ciRows, declareGroups, identical, pRow, R_DIFF, R_HEDGES, rAlt, type ColumnTestSpec } from "./base";
+import {
+  ciRows,
+  declareGroups,
+  identical,
+  pRow,
+  R_DIFF,
+  R_HEDGES,
+  R_RANKS,
+  rAlt,
+  type ColumnTestSpec,
+} from "../shared";
 
 const DEFAULTS: OneSampleTParams = { hypotheticalValue: 0, tails: "two-sided", gaussian: true };
 
@@ -33,13 +43,13 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
     const alt = rAlt(p.tails);
     const decl = declareGroups(groups);
     if (!p.gaussian) {
-      const stmts = groups.map(
-        (_, i) => `wt${i}<-suppressWarnings(wilcox.test(dif(g${i},${p.hypotheticalValue}),alternative="${alt}"))`,
-      );
+      const stmts = groups.map((_, i) => `r${i}<-ranks(dif(g${i},${p.hypotheticalValue}),NULL,"${alt}")`);
       const vals = groups.map(
-        (_, i) => `V${i}=unname(wt${i}$statistic),p${i}=wt${i}$p.value,mh${i}=median(g${i})-${p.hypotheticalValue}`,
+        (_, i) =>
+          `V${i}=unname(r${i}$w$statistic),p${i}=r${i}$w$p.value,mh${i}=median(g${i})-${p.hypotheticalValue},` +
+          `hl${i}=unname(r${i}$hl),ci_lo${i}=r${i}$ci[1],ci_hi${i}=r${i}$ci[2],ci${i}=!is.na(r${i}$ci[1])`,
       );
-      return `${decl};${R_DIFF};${stmts.join(";")};c(${vals.join(",")})`;
+      return `${decl};${R_DIFF}\n${R_RANKS}\n${stmts.join(";")};c(${vals.join(",")})`;
     }
     if (p.lognormal) {
       const stmts = groups.map(
@@ -70,6 +80,8 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         { label: `${g.name} — Test statistic (V)`, value: v[`V${i}`] },
         pRow(`${g.name} — P value`, v[`p${i}`]),
         { label: `${g.name} — Median vs. hypothetical`, value: v[`mh${i}`] },
+        { label: `${g.name} — Hodges-Lehmann difference`, value: v[`hl${i}`] },
+        ...ciRows(v[`ci${i}`] ? p.tails : "two-sided", v[`ci_lo${i}`], v[`ci_hi${i}`], `${g.name} — Hodges-Lehmann `),
       ]);
     }
     if (p.lognormal)
@@ -85,7 +97,7 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
       { label: `${g.name} — df`, value: v[`df${i}`] },
       pRow(`${g.name} — P value`, v[`p${i}`]),
       { label: `${g.name} — Mean vs. hypothetical`, value: v[`md${i}`] },
-      ...ciRows(p.tails, v[`ci_lo${i}`], v[`ci_hi${i}`], `${g.name} — `),
+      ...ciRows(p.tails, v[`ci_lo${i}`], v[`ci_hi${i}`], `${g.name} — Mean `),
       { label: `${g.name} — Cohen's d`, value: v[`d${i}`] },
       { label: `${g.name} — Hedges' g`, value: v[`g${i}`] },
     ]);
@@ -94,7 +106,7 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
     const p = { ...DEFAULTS, ...params };
     const tail = p.tails === "two-sided" ? "Two-tailed P value." : "One-tailed P value.";
     if (!p.gaussian) {
-      return `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. ${tail}`;
+      return `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. Values equal to it are left out. ${tail}`;
     }
     if (p.lognormal)
       return `Tests whether each column's geometric mean differs from the hypothetical value ${p.hypotheticalValue}: a t test of the logarithms against log(${p.hypotheticalValue}). Assumes lognormally distributed data. ${tail}`;

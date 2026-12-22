@@ -17,18 +17,28 @@ import {
   TextTIcon,
 } from "@phosphor-icons/react";
 import { Button } from "../../../ui/controls";
-import { Section, Stepper, useFold } from "../../../components/inspector";
+import { useFold } from "../../../components/inspector";
+import { Section, Stepper } from "../../../ui/settings";
 import { paletteColor, paletteOf, reversedPalette, savedPalette, withoutColors } from "../../../lib/palettes";
-import { GRAPH_LIMITS, type GraphOptions, type PointStyle, type SeriesStyle } from "../../../store/types";
+import { GRAPH_LIMITS, SAME_AS_FILL, type GraphOptions, type PointStyle, type SeriesStyle } from "../../../store/types";
 import { GRAPHS, hasValueAxis, newGraphOptions } from "..";
 import type { ExportFormat, Resolution } from "../plot/graph-export";
 import { ExportRows } from "./export-rows";
-import { Choice, OutlineRows, PercentRow, PaletteRow, SeriesRow, SizeRow, TextRow, Toggle } from "./panel-controls";
+import {
+  Choice,
+  OutlineRows,
+  PercentRow,
+  PaletteRow,
+  SeriesRow,
+  SizeRow,
+  TextRow,
+  Toggle,
+  type SectionContext,
+} from "./panel-controls";
 import { statisticsControls } from "./statistics-section";
 import { dataControls } from "./data-section";
 import { styleControls } from "./style-section";
 import { axesControls } from "./axes-section";
-import type { SectionContext } from "./panel-controls";
 import { NOT_SIGNIFICANT, NS, VOLCANO_SERIES } from "../types/volcano";
 import { ReferenceSection } from "./reference-section";
 import { MatchSection } from "./match-graph";
@@ -126,6 +136,7 @@ const AXES_OPTIONS: (keyof GraphOptions)[] = [
   "y2Min",
   "y2Max",
   "y2Step",
+  "rowsAt",
 ];
 
 /** The sections, in their one order (each shown only when it has something for the graph). */
@@ -285,7 +296,10 @@ export function FormatPanel(props: Props) {
             limits={GRAPH_LIMITS.pointOutline}
             color={selection.style.outlineColor}
             onWidth={(outline) => selection.set({ outline })}
-            onColor={(outlineColor, outline) => selection.set({ outlineColor, ...(outline && { outline }) })}
+            onColor={(color, outline) =>
+              // Its fill's even where the graph's outlines have a color.
+              selection.set({ outlineColor: color ?? SAME_AS_FILL, ...(outline && { outline }) })
+            }
           />
           <Toggle
             label="Show label"

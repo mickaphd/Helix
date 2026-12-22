@@ -3,9 +3,9 @@
 // exported as a data URL made then (PNG or JPEG as they are, a TIFF as a PNG: what an SVG
 // anywhere shows).
 import * as React from "react";
-import { alert, chooseImages, readImage } from "../../native";
+import { alert, chooseImages, firstFound, readImage } from "../../native";
 import { fileName, folderOf } from "../../lib/paths";
-import { IMAGE_TYPES, type PanelImage } from "../../store/types";
+import { IMAGE_TYPES, type PanelImage, type ProjectNode } from "../../store/types";
 
 /** Images dropped from the Finder: `detail` their paths and where (px of the window). A
  *  figure in sight takes them (and says so: `preventDefault`). */
@@ -20,6 +20,21 @@ const placesOf = (image: PanelImage, project: string | null) =>
   [...new Set([image.relative && project && `${folderOf(project)}/${image.relative}`, image.path])].filter(
     (p): p is string => Boolean(p),
   );
+
+/** The items of the project just read at `project`, each image where it is now (its folder may
+ *  have moved with the project), so a save writes that; one found nowhere is left as it is. */
+export async function located(nodes: Record<string, ProjectNode>, project: string) {
+  const out = { ...nodes };
+  for (const node of Object.values(nodes)) {
+    if (!node.figure?.panels.some((p) => p.image)) continue;
+    const panels = node.figure.panels.map(async (p) => {
+      const path = p.image && (await firstFound(placesOf(p.image, project)));
+      return path ? { ...p, image: { ...p.image!, path, relative: undefined } } : p;
+    });
+    out[node.id] = { ...node, figure: { ...node.figure, panels: await Promise.all(panels) } };
+  }
+  return out;
+}
 
 // Each image read (null: found nowhere), by its places, a new map each time (what React
 // redraws with); and who to tell when one is.

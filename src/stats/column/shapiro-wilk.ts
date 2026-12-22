@@ -5,7 +5,7 @@
 // the data depart from the distribution.
 import { andList, pText } from "../../lib/format";
 import type { AnalysisOutcome, Column, NormalityRow } from "../types";
-import { dataGroups, describe, rVec } from "./base";
+import { dataGroups, describe, rVec } from "../shared";
 import { evalNamedVector } from "../webr";
 
 /** Whether a test's P says the data are consistent with the distribution (none: not tested):
@@ -24,8 +24,8 @@ function conclusion(rows: NormalityRow[]): string {
       ? `${andList(failing.map((r) => `${r.group} (${pText(r.p)})`))} don't follow a normal distribution.`
       : `${failing[0].group} doesn't follow a normal distribution (${pText(failing[0].p)}).`;
   return tested.every((r) => passes(r.logP))
-    ? `${departs} The data don't show a departure from a lognormal distribution: a lognormal t test can be used, or a nonparametric test.`
-    : `${departs} A nonparametric test suits these data better (Mann-Whitney, Wilcoxon, Kruskal-Wallis or Friedman).`;
+    ? `${departs} The data don't show a departure from a lognormal distribution: a lognormal t test can be used, or a non-parametric test.`
+    : `${departs} A non-parametric test suits these data better (Mann-Whitney, Wilcoxon, Kruskal-Wallis or Friedman).`;
 }
 
 export async function runNormality(columns: Column[]): Promise<AnalysisOutcome> {

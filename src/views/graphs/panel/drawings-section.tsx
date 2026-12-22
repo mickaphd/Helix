@@ -7,7 +7,7 @@
 // Italic, Underline), Delete and Delete All Drawings…. Left out while there are none.
 import type * as React from "react";
 import { ShapesIcon } from "@phosphor-icons/react";
-import { ItemRow, Section } from "../../../components/inspector";
+import { ItemRow, Section } from "../../../ui/settings";
 import { separator } from "../../../menus";
 import { confirmDelete, popupMenu } from "../../../native";
 import type { Drawing } from "../../../store/types";
@@ -77,7 +77,7 @@ export function DrawingsSection({
   onToggle,
   ...props
 }: DrawingActions & { collapsed: boolean; onToggle: (all: boolean) => void }) {
-  const { drawings, picked, choose, editText, menu = (k) => drawingMenu(props, k) } = props;
+  const { drawings, picked, choose, editText } = props;
   if (!drawings.length) return null;
   const fold = { collapsed, onToggle };
   const names = drawingNames(drawings);
@@ -94,7 +94,7 @@ export function DrawingsSection({
             onDoubleClick={() => editText(k)}
             onContextMenu={(e) => {
               e.preventDefault();
-              menu(k);
+              (props.menu ?? ((k) => drawingMenu(props, k)))(k);
             }}
             after={
               <ColorDot color={(d.kind === "text" ? (d.textColor ?? d.color) : d.color) ?? INK} className="size-4" />

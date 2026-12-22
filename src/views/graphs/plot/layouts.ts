@@ -2,13 +2,12 @@
 // so they never overlap), reference lines; the grouped tables' bars and scatter.
 import { REF_BAND_FILL, type GraphOptions, type RefLabelPlace, type RefLine } from "../../../store/types";
 import { withOpacity } from "../../../lib/palettes";
-import type { DrawnLayout } from "./plotly";
+import type { DrawnLayout, GraphFigure } from "./plotly";
 import { INK } from "./paint";
 import { extent } from "./traces";
 import { FONT, styledFont } from "./texts";
 import type { SeparatedAxis } from "./rows";
 import type { Column } from "../../../lib/dataset";
-import type { GraphFigure } from "..";
 
 /** The axes of most graphs: categories along X, values up Y; of XY graphs, values on both. */
 export const CATEGORY_AXES = () => ({ x: "labels", y: "scale" }) as const;
@@ -167,7 +166,7 @@ export function fitLabels(
   fontSize: number,
 ): Record<string, unknown> | null {
   const update: Record<string, unknown> = {};
-  for (const name of ["xaxis", "yaxis"] as const) {
+  for (const name of ["xaxis", "yaxis", "yaxis2"] as const) {
     const { _length, range, type, _vals } = drawn[name] ?? {};
     if (!_length || !range || !_vals || _vals.length < 2) continue;
     const gap = (Math.round(1.2 * fontSize) * Math.abs(range[1] - range[0])) / _length;
@@ -555,7 +554,9 @@ const inColor = (axis: Record<string, unknown>, color: string) => ({
   linecolor: color,
   tickcolor: color,
   tickfont: { color },
-  ...(axis.title ? { title: { ...(axis.title as object), font: { color } } } : {}),
+  ...(axis.title
+    ? { title: { ...(axis.title as object), font: { ...(axis.title as { font?: object }).font, color } } }
+    : {}),
 });
 
 /** `fig` with a right Y axis for the data sets of `y2Sets` it draws (`series`: each one it
@@ -611,7 +612,9 @@ export function withRightAxis(
     layout: {
       ...fig.layout,
       xaxis: { ...xaxis, ...barsRange },
-      yaxis: leftColor ? inColor(yaxis, leftColor) : yaxis,
+      // Every data set on the right: nothing to read on the left.
+      yaxis:
+        right.size === series.length ? { ...yaxis, visible: false } : leftColor ? inColor(yaxis, leftColor) : yaxis,
       yaxis2: rightColor ? inColor(yaxis2, rightColor) : yaxis2,
       ...(options.legend
         ? {}

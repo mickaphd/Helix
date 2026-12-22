@@ -6,8 +6,10 @@
 //   2. Reading forgives: names match whatever their case, a value of the wrong
 //      type falls back to its default, a broken item is skipped on its own, and
 //      fields this version doesn't know are kept, so saving doesn't lose them.
-// `schemaVersion` is informative; nothing branches on it.
+// `schemaVersion` is informative; nothing branches on it. `helix`, the version that wrote
+// the file, says when a newer one did: what it alone knows may not outlive a save.
 
+import { version } from "../../package.json";
 import {
   DEFAULT_GRAPH_OPTIONS,
   FILL_PATTERNS,
@@ -17,12 +19,12 @@ import {
   REF_BANDS,
   REF_LINE_WIDTH,
   DRAWING_KINDS,
-  MAX_DRAWINGS,
   REF_LABEL_PLACES,
   clamp,
   type Limits,
   type GraphOptions,
   type GraphPalette,
+  NODE_NAMES,
   type NodeType,
   type Figure,
   type Panel,
@@ -55,7 +57,7 @@ import {
   SUMMARY_TABLES,
   isOneOf,
   type TableType,
-} from "../store/types";
+} from "./types";
 import {
   type AnalysisParams,
   ANOVA_POSTHOCS,
@@ -74,16 +76,16 @@ import {
   TAILS,
   TWO_WAY_DESIGNS,
 } from "../stats/types";
-import { NAMED_COLORS, mix, paletteNamed, savedPalette } from "./palettes";
+import { NAMED_COLORS, mix, paletteNamed, savedPalette } from "../lib/palettes";
 import { TABLES } from "../views/tables";
 import { GRAPHS, graphOptions } from "../views/graphs";
 import { ANALYSES } from "../stats";
-import { isGrouped } from "./dataset";
-import { seriesKeyOf } from "./columns";
-import { folderOf, relativePath } from "./paths";
+import { isGrouped } from "../lib/dataset";
+import { seriesKeyOf } from "../lib/columns";
+import { relativePath } from "../lib/paths";
 import { regroupTable, summaryColumns } from "../views/tables/table-data";
-import { styledRuns, textOf } from "./note-runs";
-import { transformTable } from "./transform";
+import { styledRuns, textOf } from "../lib/note-runs";
+import { transformTable } from "../lib/transform";
 
 export const PROJECT_FILE_EXTENSION = "hlx";
 
@@ -95,16 +97,22 @@ export interface ProjectFilePayload {
   activeNodeId: string | null;
 }
 
-/** What a recovery copy says of its project (recovery.rs): its file, if it was saved once. */
-interface Recovery {
+/** What a recovery copy says of its project (recovery.rs): its file, if it was saved once,
+ *  and that file's stamp (`fileStamp`) as the project knew it. */
+export interface Recovery {
   path: string | null;
   title: string;
+  stamp: string | null;
 }
+
+/** What tells a file's text from another's: when it was saved, and its length (for a file
+ *  changed by another program than Helix). */
+export const fileStamp = (text: string) => `${/"savedAt": *"([^"]*)"/.exec(text)?.[1]} ${text.length}`;
 
 // ── Writing ──────────────────────────────────────────────────────────────
 
 /** The project as its file's text; written at `path`, the images of its figures are found
- *  from its folder first (`relative`). */
+ *  from its folder first (`relative`; one found nowhere keeps its own). */
 export function serializeProjectFile(
   { nodes, rootOrder, childOrder, activeNodeId }: ProjectFilePayload,
   path?: string | null,
@@ -113,7 +121,7 @@ export function serializeProjectFile(
   const withImages = (n: ProjectNode): ProjectNode => {
     if (!path || !n.figure?.panels.some((p) => p.image)) return n;
     const panels = n.figure.panels.map((p) =>
-      p.image ? { ...p, image: { ...p.image, relative: relativePath(folderOf(path), p.image.path) } } : p,
+      p.image ? { ...p, image: { ...p.image, relative: p.image.relative ?? relativePath(path, p.image.path) } } : p,
     );
     return { ...n, figure: { ...n.figure, panels } };
   };
@@ -123,7 +131,8 @@ export function serializeProjectFile(
     childOrder,
     activeNodeId,
   };
-  return format({ app: "helix", schemaVersion: 1, savedAt: new Date().toISOString(), recovery, project }, "") + "\n";
+  const savedAt = new Date().toISOString();
+  return format({ app: "helix", helix: version, schemaVersion: 1, savedAt, recovery, project }, "") + "\n";
 }
 
 /** Indented JSON, with each list of plain values (a table row, the column names)
@@ -165,7 +174,7 @@ function canonical(obj: Obj, keys: readonly string[]): Obj {
 
 // Every field Helix knows, per level. The `satisfies` checks make TypeScript
 // flag any field added to a type but not listed here.
-const FILE_KEYS = ["app", "schemaVersion", "savedAt", "project"];
+const FILE_KEYS = ["app", "helix", "schemaVersion", "savedAt", "project"];
 const PROJECT_KEYS = ["nodes", "rootOrder", "childOrder", "activeNodeId"] satisfies (keyof ProjectFilePayload)[];
 // prettier-ignore
 const NODE_KEYS = Object.keys({
@@ -360,8 +369,7 @@ export function readDrawings(v: unknown): Drawing[] | undefined {
         behind: d.behind === true && kind !== "text" && kind !== "arrow" ? true : undefined,
       }) as Drawing;
     })
-    .filter((d): d is Drawing => d !== undefined)
-    .slice(0, MAX_DRAWINGS);
+    .filter((d): d is Drawing => d !== undefined);
   return out.length ? out : undefined;
 }
 
@@ -411,26 +419,27 @@ const READ_OPTION = {
   drawings: readDrawings,
   textStyle: readTextStyle,
   color: (v: unknown) => (isHex(v) ? v : undefined),
-  dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
+  dash: (v: unknown) => oneOf(GRAPH_CHOICES.lineDash, v),
 };
-const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 
 /** Colors a table kept for its graphs before Helix 1.0.3: its series' and its cells'. */
 type TableColors = { series?: Record<string, PaletteColor>; cells?: Record<string, PaletteColor> };
 
-/** A table's data, put straight: no value beyond its last column (`beyond` counts those left
- *  out), exclusions and widths only on cells and columns it has, and a grouped table's
+/** A table's data, put straight: no value that is neither text nor a number, or beyond its last
+ *  column (`lost` counts those left out), exclusions and widths only on cells and columns it has, and a grouped table's
  *  groups and sub-columns those of its columns ("A:Y1"…). */
-function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColors; beyond: number } | null {
+function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColors; lost: number } | null {
   const { seriesColors, pointColors, ...d } = canonical(raw, [...DATA_KEYS, "seriesColors", "pointColors"]);
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return null;
   const columns = d.columns.map((c) => cellText(c) ?? "");
   if (!columns.length) columns.push("Title");
-  let beyond = 0;
-  const rows = d.rows.map((row) => {
+  let lost = 0;
+  const rows = d.rows.map((row: unknown) => {
     const cells = Array.isArray(row) ? row.map((c) => cellText(c) || null) : [];
-    beyond += cells.slice(columns.length).filter((c) => c !== null).length;
-    return cells.slice(0, columns.length);
+    const read = cells.slice(0, columns.length);
+    const held = Array.isArray(row) ? row.filter((c) => c !== null && c !== "") : [row].filter((c) => c != null);
+    lost += held.length - read.filter((c) => c !== null).length;
+    return read;
   });
   const lead = type === "xy" ? 2 : 1;
   // A table of summaries: a Column, Grouped or XY table's data sets of Mean, SD (or SEM) and
@@ -444,7 +453,7 @@ function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColo
     isCount(d.replicates) &&
     columns.length > lead &&
     columns.slice(lead).every((c) => summaryColumns(kind).some((sub) => c.endsWith(`:${sub}`)));
-  if (summary && type === "column") for (const row of rows.splice(1)) beyond += row.filter((c) => c !== null).length;
+  if (summary && type === "column") for (const row of rows.splice(1)) lost += row.filter((c) => c !== null).length;
   const onCell = (k: unknown): k is string => {
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;
@@ -456,14 +465,15 @@ function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColo
       )
     : {};
   // Groups of sub-columns: a Grouped table's, an XY table's data sets of replicates (after
-  // X), or a table of summaries'.
-  const grouping = summary || ((type === "grouped" || type === "xy") && isCount(d.groups) && isCount(d.replicates));
+  // X), or a table of summaries'. A Grouped table always has some, counted again below.
+  const counted = isCount(d.groups) && isCount(d.replicates);
+  const grouping = summary || type === "grouped" || (type === "xy" && counted);
   let data = defined({
     ...d,
     columns,
     rows,
-    groups: grouping ? d.groups : undefined,
-    replicates: grouping ? d.replicates : undefined,
+    groups: grouping ? (counted ? d.groups : 1) : undefined,
+    replicates: grouping ? (counted ? d.replicates : 1) : undefined,
     summary: summary ? kind : undefined,
     excluded: excluded.length ? excluded : undefined,
     widths: Object.keys(widths).length ? (widths as Record<string, number>) : undefined,
@@ -476,7 +486,7 @@ function readData(raw: Obj, type: unknown): { data: TableData; colors: TableColo
     if (groups.length !== data.groups || replicates !== data.replicates || summary)
       data = defined(regroupTable(data, groups.length, replicates, type === "xy" ? "xy" : "grouped"));
   }
-  return { data, colors: { series: colors(seriesColors), cells: colors(pointColors) }, beyond };
+  return { data, colors: { series: colors(seriesColors), cells: colors(pointColors) }, lost };
 }
 
 /** A grouped table's factors: their names as typed, none when blank. */
@@ -553,8 +563,6 @@ function readTransform(raw: unknown): Transform | undefined {
   return { from: t.from, kind };
 }
 
-const NODE_TYPES: NodeType[] = ["table", "analysis", "graph", "figure"];
-
 /** A figure's page and its placed graphs (those of graphs the file has: kept by `parseProjectFile`). */
 function readFigure(v: unknown): Figure {
   // What this version doesn't know of a figure or a panel is kept.
@@ -593,7 +601,7 @@ function readNode(
   if (!isObj(raw)) return null;
   const n = canonical(raw, NODE_KEYS);
   const type = lower(n.type) as NodeType;
-  if (!NODE_TYPES.includes(type)) return null;
+  if (!isIn(NODE_NAMES, type)) return null;
   const node = {
     ...n,
     id,
@@ -630,9 +638,9 @@ function readNode(
     if (!read) return null;
     node.data = read.data;
     tableColors[id] = read.colors;
-    if (read.beyond) {
-      const values = read.beyond === 1 ? "1 value" : `${read.beyond} values`;
-      issues.push({ message: `Table “${node.name}” had ${values} beyond its last column; they were left out.` });
+    if (read.lost) {
+      const values = read.lost === 1 ? "1 value was" : `${read.lost} values were`;
+      issues.push({ message: `${values} left out of table “${node.name}”: unreadable, or beyond its last column.` });
     }
     node.parentId = null;
     node.transform = readTransform(n.transform);
@@ -666,17 +674,13 @@ function readNode(
   return node;
 }
 
-/** `v` as JSON with its objects' keys in order, to compare contents whatever their order. */
-const contents = (v: unknown) =>
-  JSON.stringify(v, (_, x: unknown) =>
-    isObj(x)
-      ? Object.fromEntries(
-          Object.keys(x)
-            .sort()
-            .map((k) => [k, x[k]]),
-        )
-      : x,
-  );
+/** Whether `a` and `b` hold the same, whatever the order of their fields (an undefined one is none). */
+function alike(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => alike(v, b[i]));
+  if (!isObj(a) || !isObj(b)) return false;
+  return Object.keys({ ...a, ...b }).every((k) => alike(a[k], b[k]));
+}
 
 /** Reads a `.hlx` file forgivingly. `{ error }` only when nothing usable remains;
  *  otherwise the project, what the user should know about it, and whether Helix changed
@@ -692,6 +696,11 @@ export function parseProjectFile(
   if (!project || !isObj(project.nodes)) return { error: "This file's project data is missing or corrupted." };
 
   const issues: ProjectIssue[] = [];
+  const by = typeof file.helix === "string" ? file.helix : version;
+  if (by.localeCompare(version, "en", { numeric: true }) > 0) {
+    const message = `Made with Helix ${by}, newer than this one: update Helix before saving, or what this version doesn't know is lost.`;
+    issues.push({ message });
+  }
   const nodes: Record<string, ProjectNode> = {};
   const tableColors: Record<string, TableColors> = {};
   let skipped = 0;
@@ -778,7 +787,7 @@ export function parseProjectFile(
   }
 
   const read = { nodes, rootOrder, childOrder, activeNodeId };
-  return { project: read, issues, updated: contents(read) !== contents(file.project) };
+  return { project: read, issues, updated: !alike(read, file.project) };
 }
 
 // ── Dose-response graphs (before Helix 1.0.7) ───────────────────────────

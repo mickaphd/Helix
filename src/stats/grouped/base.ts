@@ -6,7 +6,7 @@ import type { Column } from "../types";
 import type { Factors } from "../../store/types";
 import { groupsOf, valuesAt } from "../../lib/dataset";
 import { seriesKeyOf } from "../../lib/columns";
-import { identical, rVec } from "../column/base";
+import { identical, rVec } from "../shared";
 import { summaryAt } from "../column/summaries";
 
 const rowCount = (columns: Column[]) => columns[0]?.byRow.length ?? 0;

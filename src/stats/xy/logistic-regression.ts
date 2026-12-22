@@ -3,15 +3,15 @@
 // its coefficients (Wald z, profile-likelihood 95% CIs), the odds ratio per unit of X, the
 // likelihood-ratio test of the model, the X at a 50% chance and Tjur's R².
 import type { AnalysisOutcome, Column, LogisticRegressionParams, RegressionCoefficient } from "../types";
-import { describe, pRow, rVec } from "../column/base";
+import { describe, identical, pRow, rVec } from "../shared";
 import { splitXY, xyPoints, xyProblem } from "../../lib/dataset";
 import { evalNamedVector } from "../webr";
 
-/** R: the fit of `y` (0 and 1) on `x`; NA where the data separate perfectly (an X splits
- *  the 0s from the 1s), as glm's estimates then run off. */
+/** R: the fit of `y` (0 and 1) on `x`; NA where the data separate (an X splits the 0s
+ *  from the 1s, or holds both alone), as glm's estimates then run off. */
 const R_LOGISTIC =
   `m<-suppressWarnings(glm(y~x,family=binomial));s<-summary(m)$coefficients;p<-fitted(m)\n` +
-  `sep<-max(x[y==0])<min(x[y==1])||max(x[y==1])<min(x[y==0])\n` +
+  `sep<-max(x[y==0])<=min(x[y==1])||max(x[y==1])<=min(x[y==0])\n` +
   `ci<-if(sep)matrix(NA,2,2) else suppressMessages(suppressWarnings(confint(m)))\n` +
   `c(b0=s[1,1],se0=s[1,2],z0=s[1,3],p0=s[1,4],lo0=ci[1,1],hi0=ci[1,2],` +
   `b1=s[2,1],se1=s[2,2],z1=s[2,3],p1=s[2,4],lo1=ci[2,1],hi1=ci[2,2],` +
@@ -30,13 +30,14 @@ export async function runLogisticRegression(
   const code = points.y.find((v) => v !== 0 && v !== 1);
   if (code !== undefined) return { error: `“${y.name}” holds ${code}: enter 1 for an event, 0 for none.` };
   const [n0, n1] = [points.y.filter((v) => v === 0).length, points.y.filter((v) => v === 1).length];
+  if (identical(points.x)) return { error: `“${x.name}”'s values are all identical: there is no change to follow.` };
   if (n0 < 2 || n1 < 2) return { error: `“${y.name}” needs at least two 0s and two 1s to fit a logistic curve.` };
 
   const v = await evalNamedVector(`x<-${rVec(points.x)};y<-${rVec(points.y)}\n${R_LOGISTIC}`);
   if (v.sep === 1) {
     return {
       error:
-        `In “${y.name}”, an X splits the 0s from the 1s exactly (every 0 below it, every 1 above, or the ` +
+        `In “${y.name}”, an X splits the 0s from the 1s (no 0 above it, no 1 below, or the ` +
         "reverse): the logistic curve is then a step, its slope endless, and can't be estimated.",
     };
   }

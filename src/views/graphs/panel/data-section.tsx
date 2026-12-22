@@ -4,15 +4,23 @@
 // nothing for this graph, and the section is left out.
 import * as React from "react";
 import { Input } from "../../../ui/controls";
-import { Hint, Row } from "../../../components/inspector";
+import { Hint, Row } from "../../../ui/settings";
 import { toggled } from "../../analyses/wizards";
 import type { GraphOptions } from "../../../store/types";
 import { volcanoAxes, volcanoPair } from "../types/volcano";
 import { MAX_BINS } from "../../../lib/histogram";
-import { CheckLine, Choice, ColumnSelectRow, ERROR_ITEMS, NumRow, Toggle, type SetOptions } from "./panel-controls";
+import {
+  CheckLine,
+  Choice,
+  ColumnSelectRow,
+  ERROR_ITEMS,
+  NumRow,
+  Toggle,
+  type SetOptions,
+  type SectionContext,
+} from "./panel-controls";
 import { WITH_ERROR_BARS } from "./style-section";
 import { GRAPHS } from "..";
-import type { SectionContext } from "./panel-controls";
 
 const CENTER_ITEMS = [
   { value: "mean" as const, label: "Mean" },

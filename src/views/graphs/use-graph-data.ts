@@ -5,6 +5,7 @@ import * as React from "react";
 import { hasXColumn, type GraphOptions, type GraphType, type ProjectNode } from "../../store/types";
 import { groupsOf, isGrouped, readTable, xyProblem, type Column } from "../../lib/dataset";
 import { seriesKeyOf } from "../../lib/columns";
+import { num } from "../../lib/format";
 import { minOf } from "../../lib/summary";
 import { computeGroupedDEG } from "../../lib/deg";
 import { tooManyBins } from "../../lib/histogram";
@@ -12,14 +13,62 @@ import { axisKind, choosableSets, GRAPHS, graphSeries, plotColumns } from ".";
 import { arranged, rowValues } from "./plot/rows";
 import { volcanoAxes, volcanoPair } from "./types/volcano";
 
-export function useGraphData(type: GraphType, options: GraphOptions, parent: ProjectNode | undefined) {
-  const family = GRAPHS[type].family;
+/** Values that a graph of this type can't show for what they are, if any, said. */
+export function undrawable(type: GraphType, options: GraphOptions, columns: Column[]): string | undefined {
+  const holding = (cols: Column[], bad: (v: number) => boolean) => {
+    for (const c of cols) {
+      const v = c.values.find(bad);
+      if (v !== undefined) return `“${c.name}” holds ${num(v)}`;
+    }
+  };
+  if (type === "survival" && options.survivalMode !== "counts") {
+    const found = holding(columns.slice(1), (v) => v !== 0 && v !== 1);
+    return found && `${found}: each cell must be 1 (event) or 0 (censored), or choose survivor counts in Data.`;
+  }
+  if (GRAPHS[type].family === "pie") {
+    const c = columns.find((c) => c.values.reduce((a, b) => a + b, 0) < 0);
+    return c && `The values of “${c.name}” add up to less than 0: a slice can't show it.`;
+  }
+  if (type === "grouped-stacked" && options.stackAs === "percent") {
+    const found = holding(columns, (v) => v < 0);
+    return found && `${found}: parts of a total can't be under 0.`;
+  }
+}
+
+/** The columns a graph draws, worked out again only when what they are made of changes. A
+ *  volcano on a grouped table draws genes that Helix computes between two of its groups
+ *  (per-row Welch t test + BH FDR), read like any other table; `volcanoLeftOut`: the rows
+ *  holding values of the two groups that gave no gene. */
+function usePlotted(type: GraphType, options: GraphOptions, parent: ProjectNode | undefined) {
   const data = parent?.data;
   const dataset = data ? readTable(data) : null;
   const columns = React.useMemo(
     () => (dataset && parent?.tableType ? plotColumns(dataset, type, options, parent.tableType) : []),
     [dataset, type, options.center, options.xVariable, options.yVariable, options.sets?.join("\n"), parent?.tableType],
   );
+  const volcanoGroups =
+    GRAPHS[type].family === "volcano" && parent?.tableType === "grouped" && dataset
+      ? groupsOf(dataset.numeric).map((g) => g.name)
+      : undefined;
+  const genes = React.useMemo(() => {
+    if (!volcanoGroups || !data) return { volcanoColumns: columns, volcanoLeftOut: 0 };
+    const [a, b] = volcanoPair(volcanoGroups, options);
+    const deg = a && b && a !== b ? computeGroupedDEG(data, a, b, options.volcanoEffect) : [];
+    // One row per table row, so a gene keeps its row's number (its key, see volcano.ts).
+    const rows: (string | null)[][] = data.rows.map(() => []);
+    for (const d of deg) rows[d.row] = [null, d.label, String(d.log2FC), String(d.p), String(d.padj)];
+    const held = groupsOf(readTable(data).numeric).filter((g) => g.name === a || g.name === b);
+    return {
+      volcanoColumns: readTable({ columns: ["Title", "Gene", "Log2 FC", "P", "FDR"], rows }).columns,
+      volcanoLeftOut: new Set(held.flatMap((g) => g.columns.flatMap((c) => c.rows))).size - deg.length,
+    };
+  }, [columns, data, volcanoGroups?.join("\n"), options.volcanoGroupA, options.volcanoGroupB, options.volcanoEffect]);
+  return { data, dataset, columns, volcanoGroups, ...genes };
+}
+
+export function useGraphData(type: GraphType, options: GraphOptions, parent: ProjectNode | undefined) {
+  const family = GRAPHS[type].family;
+  const { data, dataset, columns, volcanoGroups, volcanoColumns, volcanoLeftOut } = usePlotted(type, options, parent);
   // A graph of a table with an X needs numbers in X and in a Y column, and says which it lacks;
   // a survival curve, one column per group (each row a subject, or a count), never replicates.
   const xyLack =
@@ -28,32 +77,6 @@ export function useGraphData(type: GraphType, options: GraphOptions, parent: Pro
       : family === "xy" && parent?.tableType && hasXColumn(parent.tableType) && dataset
         ? xyProblem(dataset.columns)
         : undefined;
-
-  // A volcano on a grouped table: Helix computes the DEGs between two of its groups
-  // (per-row Welch t test + BH FDR) and plots them, read like any other table.
-  const volcanoGroups =
-    family === "volcano" && parent?.tableType === "grouped" && dataset
-      ? groupsOf(dataset.numeric).map((g) => g.name)
-      : undefined;
-  const volcanoColumns = React.useMemo(() => {
-    if (!volcanoGroups || !data) return columns;
-    const [a, b] = volcanoPair(volcanoGroups, options);
-    const deg = a && b && a !== b ? computeGroupedDEG(data, a, b, options.volcanoEffect) : [];
-    // One row per table row, so a gene keeps its row's number (its key, see volcano.ts).
-    const rows: (string | null)[][] = data.rows.map(() => []);
-    for (const d of deg) rows[d.row] = [null, d.label, String(d.log2FC), String(d.p), String(d.padj)];
-    return readTable({ columns: ["Title", "Gene", "Log2 FC", "P", "FDR"], rows }).columns;
-  }, [columns, data, volcanoGroups?.join("\n"), options.volcanoGroupA, options.volcanoGroupB, options.volcanoEffect]);
-  // The rows of a grouped table holding values of the two groups that gave no gene.
-  const volcanoLeftOut = React.useMemo(() => {
-    if (!volcanoGroups || !dataset) return 0;
-    const pair = volcanoPair(volcanoGroups, options);
-    const held = groupsOf(dataset.numeric)
-      .filter((g) => pair.includes(g.name))
-      .flatMap((g) => g.columns);
-    const rows = new Set(held.flatMap((c) => c.rows));
-    return rows.size - (volcanoColumns.find((c) => c.name === "Log2 FC")?.values.length ?? 0);
-  }, [dataset, volcanoColumns, volcanoGroups?.join("\n"), options.volcanoGroupA, options.volcanoGroupB]);
 
   // The table's series, whose places give their colors, and those shown (the data sets the
   // graph chose), one row each in the Series section.
@@ -110,7 +133,8 @@ export function useGraphData(type: GraphType, options: GraphOptions, parent: Pro
   const logLeftOut = {
     x: logKeys.x ? (rowsAt ? rowsAt.filter((v) => v != null && v <= 0).length : atOrUnder0(columns.slice(0, 1))) : 0,
     // A histogram's Y counts values: an empty bin is simply not drawn.
-    y: logKeys.y && family !== "histogram" ? atOrUnder0(leftYs) : 0,
+    // A survival curve's are codes, or counts, drawn as percents.
+    y: logKeys.y && family !== "histogram" && type !== "survival" ? atOrUnder0(leftYs) : 0,
     y2: options.y2Scale !== "linear" ? atOrUnder0(ys.filter(onRightAxis)) : 0,
   };
   const binsTooMany =
@@ -136,7 +160,7 @@ export function useGraphData(type: GraphType, options: GraphOptions, parent: Pro
       ? `The column “${gone}” is no longer in the table.`
       : setsGone
         ? "None of the data sets this graph shows is left in the table: choose some in its Data section."
-        : undefined);
+        : undrawable(type, options, columns));
   const hasData = !lack && columns.some((c) => c.values.length > 0);
   return {
     dataset,

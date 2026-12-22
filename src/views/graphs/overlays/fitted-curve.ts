@@ -3,12 +3,12 @@
 // no re-fitting here: an XY scatter draws the curve of a nonlinear regression of its table.
 import type { GraphOptions } from "../../../store/types";
 import type { AnalysisResult, NonlinearModel, RegressionCoefficient } from "../../../stats/types";
-import { positiveXOnly, termLabel } from "../../../stats/xy/nonlinear-regression";
+import { fittedXs, termLabel } from "../../../stats/xy/nonlinear-regression";
 import { xyPoints, type Column, type DataSet } from "../../../lib/dataset";
-import type { GraphFigure } from "..";
 import { num } from "../../../lib/format";
 import { addNote } from "../plot/texts";
 import { curveXs, onRight } from "../plot/layouts";
+import type { GraphFigure } from "../plot/plotly";
 import type { Paint } from "../plot/paint";
 import { curveTrace } from "../plot/traces";
 import { hexOf, withOpacity } from "../../../lib/palettes";
@@ -145,7 +145,7 @@ export function addFittedCurves(
     const coefficients = many
       ? all.filter((c) => c.term.startsWith(`${name} — `)).map((c) => ({ ...c, term: c.term.slice(name.length + 3) }))
       : all;
-    const xs = y ? xyPoints(x, y).x.filter((v) => !positiveXOnly(model) || v > 0) : [];
+    const xs = y ? fittedXs(model, xyPoints(x, y).x) : [];
     if (!y || !xs.length || !coefficients.some((c) => c.estimate != null)) return [];
     const lines = curveLines(fit, i, coefficients);
     notes.push(many ? `${name}: ${lines.join(", ")}` : lines.join("<br>"));

@@ -1,9 +1,17 @@
 import * as React from "react";
 import { flushSync } from "react-dom";
 import { useProjectStore, type ProjectNode } from "./use-project-store";
-import { parseProjectFile, serializeProjectFile, PROJECT_FILE_EXTENSION, type ProjectIssue } from "../lib/project-file";
+import { isEdited, sameContent, type Content } from "./project";
+import {
+  fileStamp,
+  parseProjectFile,
+  serializeProjectFile,
+  PROJECT_FILE_EXTENSION,
+  type ProjectIssue,
+  type Recovery,
+} from "./project-file";
 import * as native from "../native";
-import { DROP_IMAGES, isImage } from "../views/figures/images";
+import { DROP_IMAGES, isImage, located } from "../views/figures/images";
 import { loadRecents, MAX_RECENTS, saveRecents } from "./recents";
 import { openProjectsOrSay, sayGone } from "../menus";
 import { fileName, fileTitle } from "../lib/paths";
@@ -16,8 +24,9 @@ const COPY_EVERY = 60_000;
 const COPY_OPENED = 5_000;
 
 /** What the toolbar's warnings say of a recovery copy. */
-const notices: Record<NonNullable<native.Opening["notice"]>, (title: string) => ProjectIssue> = {
+const notices: Record<NonNullable<native.Opening["notice"]> | "file-changed", (title: string) => ProjectIssue> = {
   recovered: () => ({ message: "Recovered after Helix closed unexpectedly: not saved yet" }),
+  // Its project's file isn't the one it knew: a new document, so saving asks where.
   "file-changed": (title) => ({
     message: `Recovered after Helix closed unexpectedly: “${title}” has changed or moved since, so saving asks where`,
   }),
@@ -53,12 +62,15 @@ export function useDocument() {
       }),
     [],
   );
+  // Changed from the list kept, not this window's: projects opened together each add theirs.
+  const keepRecents = (paths: string[]) => {
+    saveRecents(paths);
+    setRecents(paths);
+  };
+  const forgetRecent = (path: string) => keepRecents(loadRecents().filter((p) => p !== path));
   const addRecent = (path: string) =>
-    setRecents((list) => [path, ...list.filter((p) => p !== path)].slice(0, MAX_RECENTS));
-  const clearRecents = () => setRecents([]);
-  const forgetRecent = (path: string) => setRecents((list) => list.filter((p) => p !== path));
-
-  React.useEffect(() => saveRecents(recents), [recents]);
+    keepRecents([path, ...loadRecents().filter((p) => p !== path)].slice(0, MAX_RECENTS));
+  const clearRecents = () => keepRecents([]);
 
   const { filePath, isDirty } = store;
   const title = filePath ? fileTitle(filePath) : untitled;
@@ -71,18 +83,31 @@ export function useDocument() {
   };
   React.useEffect(() => report(), [title, filePath, isDirty, blank]);
 
+  // The project's file as this window last read or wrote it (`fileStamp`): a save over
+  // another (a shared folder, another computer) asks first.
+  const known = React.useRef<string | null>(null);
+  const stampAt = (path: string) =>
+    native.readText(path).then(fileStamp, (err) => (err === native.GONE ? native.GONE : "unread"));
+
   // The project as last copied: one that hasn't changed since isn't written again.
-  const copied = React.useRef(-1);
+  const copied = React.useRef<Content | null>(null);
   const copy = () => {
     const s = latest.current.get();
-    if (!s.isDirty || s.revision === copied.current) return;
-    copied.current = s.revision;
+    if (!isEdited(s) || sameContent(s, copied.current)) return;
+    copied.current = s;
     native
-      .writeCopy(serializeProjectFile(s, s.filePath, { path: s.filePath, title }))
-      .catch(() => (copied.current = -1)); // a full disk: tried again in a minute
+      .writeCopy(serializeProjectFile(s, s.filePath, { path: s.filePath, title, stamp: known.current }))
+      .catch(() => (copied.current = null)); // a full disk: tried again in a minute
   };
 
-  const save = async (saveAs = false): Promise<boolean> => {
+  // One save at a time, in order: two at once would share a temporary file.
+  const saving = React.useRef<Promise<unknown>>(Promise.resolve());
+  const save = (saveAs = false): Promise<boolean> => {
+    const saved = saving.current.then(() => write(saveAs));
+    saving.current = saved.catch(() => {});
+    return saved;
+  };
+  const write = async (saveAs: boolean): Promise<boolean> => {
     const { filePath } = latest.current;
     const target =
       (!saveAs && filePath) ||
@@ -93,6 +118,12 @@ export function useDocument() {
         PROJECT_FILE_EXTENSION,
       ));
     if (!target) return false;
+    if (target === filePath) {
+      const now = await stampAt(target);
+      const answer =
+        now === known.current ? "save" : await native.askToOverwrite(fileName(target), now === native.GONE);
+      if (answer !== "save") return answer === "save as" && write(true);
+    }
     // Two windows on one file would each save over the other.
     if (target !== filePath && (await native.openElsewhere(target))) {
       const detail = `“${fileName(target)}” is open in another window. Close it first, or save under another name.`;
@@ -100,20 +131,20 @@ export function useDocument() {
       return false;
     }
     // Read the project only now, after the dialog: edits made while it was open
-    // must end up in the file. The revision lets markProjectSaved keep the dirty
-    // flag if something changes during the write itself.
+    // must end up in the file (one made during the write itself stays unsaved).
     const s = latest.current.get();
-    const revision = s.revision;
     try {
-      await native.writeFile(target, serializeProjectFile(s, target));
-      latest.current.markProjectSaved(target, revision);
+      const text = serializeProjectFile(s, target);
+      await native.writeFile(target, text);
+      known.current = fileStamp(text);
+      latest.current.markProjectSaved(target, s);
       addRecent(target);
       return true;
     } catch (err) {
       const name = fileName(target);
       await native.alert(
         "Couldn't Save Project",
-        `“${name}” couldn't be saved there (${err}). Try Save As… another folder.`,
+        `“${name}” couldn't be saved there (${err}). Try another folder with Save As….`,
         "error",
       );
       return false;
@@ -129,42 +160,64 @@ export function useDocument() {
     return answer === "save" ? save() : answer === "discard";
   };
 
+  /** Opens the text of a file (`load`); fails when it isn't a project's. */
+  const open = async (text: string, { path, title, notice }: native.Opening, from: string, notes: ProjectIssue[]) => {
+    const isCopy = notice === "recovered";
+    // Some editors of Windows start a text with a mark JSON doesn't take.
+    const raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+    const parsed = parseProjectFile(raw);
+    if ("error" in parsed) {
+      if (isCopy) return location.reload();
+      report();
+      return native.alert("Couldn't Open Project", parsed.error, "error");
+    }
+    // A file changed as it was read (repaired, or from an older Helix) opens edited: saving
+    // it keeps the project as it is now. The sample stays untitled, never to be saved.
+    // What couldn't be read as it was is said by the toolbar's warnings (`Warnings`).
+    const edited = isCopy || (parsed.updated && !!path);
+    let stamp = fileStamp(text);
+    if (isCopy) {
+      const of = raw.recovery as Recovery;
+      if (path) stamp = await stampAt(path);
+      if (of.path && (!path || stamp !== of.stamp)) {
+        path = null;
+        notes.splice(0, 1, notices["file-changed"](title ?? UNTITLED));
+      }
+    }
+    if (path) known.current = stamp;
+    const nodes = path ? await located(parsed.project.nodes, path) : parsed.project.nodes;
+    const issues = [...notes, ...parsed.issues];
+    latest.current.loadProject({ ...parsed.project, nodes, filePath: path, edited, issues });
+    if (path) addRecent(path);
+    else setUntitled(title ?? fileTitle(from));
+    if (isCopy) setTimeout(() => handlers.current.copy(), COPY_OPENED);
+  };
+
   /** Opens in this window what the shell gives it. */
-  const load = async ({ from, path, title, notice }: native.Opening) => {
+  const load = async (opening: native.Opening) => {
+    const { from, title, notice } = opening;
     const notes = notice ? [notices[notice](title ?? UNTITLED)] : [];
+    known.current = null;
     if (!from)
       return latest.current.loadProject({ ...latest.current.get(), filePath: null, edited: false, issues: notes });
-    const isCopy = notice === "recovered" || notice === "file-changed";
+    const isCopy = notice === "recovered";
     let text: string;
     try {
       text = await native.readText(from);
-    } catch {
+    } catch (err) {
       if (isCopy) return location.reload(); // it is then set aside
       report();
+      if (err !== native.GONE)
+        return native.alert("Couldn't Open Project", `“${fileName(from)}” couldn't be read (${err}).`, "error");
       // Gone since it was opened last: it leaves Open Recent too.
-      setRecents((list) => list.filter((p) => p !== from));
+      forgetRecent(from);
       return sayGone(from);
     }
-    try {
-      const parsed = parseProjectFile(JSON.parse(text));
-      if ("error" in parsed) {
-        if (isCopy) return location.reload();
-        report();
-        return native.alert("Couldn't Open Project", parsed.error, "error");
-      }
-      // A file changed as it was read (repaired, or from an older Helix) opens edited: saving
-      // it keeps the project as it is now. The sample stays untitled, never to be saved.
-      // What couldn't be read as it was is said by the toolbar's warnings (`Warnings`).
-      const edited = isCopy || (parsed.updated && !!path);
-      latest.current.loadProject({ ...parsed.project, filePath: path, edited, issues: [...notes, ...parsed.issues] });
-      if (path) addRecent(path);
-      else setUntitled(title ?? fileTitle(from));
-      if (isCopy) setTimeout(() => handlers.current.copy(), COPY_OPENED);
-    } catch {
+    await open(text, opening, from, notes).catch(() => {
       if (isCopy) return location.reload();
       report();
-      await native.alert("Couldn't Open Project", "This file is damaged or isn't a valid Helix project.", "error");
-    }
+      return native.alert("Couldn't Open Project", "This file is damaged or isn't a valid Helix project.", "error");
+    });
   };
 
   // Projects dropped open; images go on the figure in sight, if one is.

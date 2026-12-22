@@ -24,13 +24,16 @@
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 20, "y": 28 },
         "transparent": true,
-        "windowEffects": { "effects": ["sidebar"] }
+        "windowEffects": { "effects": ["sidebar"] },
+        "browserAcceleratorKeys": false,
+        "scrollBarStyle": "fluentOverlay"
       },
       {
         "label": "engine",
         "url": "engine.html",
         "visible": false,
-        "backgroundThrottling": "disabled"
+        "backgroundThrottling": "disabled",
+        "scrollBarStyle": "fluentOverlay"
       }
     ],
     "security": {
@@ -56,21 +59,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
     "category": "Education",
     "copyright": "Copyright © 2026 mickaphd",
     "icon": ["icons/icon.png", "icons/icon.icns"],
     "resources": { "../samples/Helix Sample.hlx": "Helix Sample.hlx" },
-    "fileAssociations": [{ "ext": ["hlx"], "name": "Helix Project", "role": "Editor" }],
-    "macOS": {
-      "minimumSystemVersion": "13.3",
-      "signingIdentity": "-",
-      "dmg": {
-        "background": "icons/dmg-background.png",
-        "windowSize": { "width": 660, "height": 400 },
-        "appPosition": { "x": 180, "y": 185 },
-        "applicationFolderPosition": { "x": 480, "y": 185 }
-      }
-    }
+    "fileAssociations": [{ "ext": ["hlx"], "name": "Helix Project", "role": "Editor" }]
   }
 }

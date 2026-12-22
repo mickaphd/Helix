@@ -1,11 +1,11 @@
 /// <reference types="node" />
 // Checks of what is drawn by hand on a graph: read, drawn by Plotly, picked, moved, resized.
+import type { Corner } from "../../src/ui/picked";
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { serializeProjectFile } from "../../src/lib/project-file";
+import { serializeProjectFile } from "../../src/store/project-file";
 import { DRAWING_FONT_SIZE, GRAPH_LIMITS, type Drawing } from "../../src/store/types";
 import { withOpacity } from "../../src/lib/palettes";
 import {
-  copiesUpdate,
   drawingAt,
   drawingIndex,
   drawingOf,
@@ -145,7 +145,8 @@ check(
     };
     deepStrictEqual(Object.keys(previewUpdate(drawn, 3, drawings[3], { x: false, y: false }, 12)), [
       ...["shapes[1].x0", "shapes[1].y0", "shapes[1].x1", "shapes[1].y1"],
-      ...["annotations[0].x", "annotations[0].y", "annotations[0].ax", "annotations[0].ay"],
+      ...["annotations[0].x", "annotations[0].y", "annotations[0].xref", "annotations[0].yref"],
+      ...["annotations[0].ax", "annotations[0].ay"],
     ]);
     // Drawn hidden, so that they never widen an axis, then shown with the axes kept as drawn.
     deepStrictEqual(drawingsShown(drawn, { x: [0, 5], y: [1, 2] }), {
@@ -157,6 +158,19 @@ check(
       "yaxis.autorange": false,
     });
     deepStrictEqual(drawingsShown({ shapes: [{ name: "a reference line" }] }, { x: [0, 5] }), {});
+    // A text beyond the axes, which Plotly would leave out, is anchored across the plot area.
+    const above = { annotations: [{ name: "drawing:0", x: 1, y: 2.5, showarrow: false }] };
+    deepStrictEqual(drawingsShown(above, { x: [0, 5], y: [1, 2] }), {
+      "annotations[0].visible": true,
+      "annotations[0].xref": "x",
+      "annotations[0].x": 1,
+      "annotations[0].yref": "y domain",
+      "annotations[0].y": 1.5,
+      "xaxis.range": [0, 5],
+      "xaxis.autorange": false,
+      "yaxis.range": [1, 2],
+      "yaxis.autorange": false,
+    });
   },
 );
 
@@ -223,8 +237,8 @@ check("a text's corner dragged writes it bigger or smaller by whole px, its oppo
   const toPx = (x: number, y: number) => ({ x: x * 10, y: y * 10 });
   const fromPx = (p: { x: number; y: number }) => ({ x: p.x / 10, y: p.y / 10 });
   const size = { width: 40, height: 20, fontSize: 10 };
-  const to = (corner: readonly [-1 | 1, -1 | 1], x: number, y: number) =>
-    textResized(text, corner, { x, y }, size, toPx, fromPx);
+  const to = ([cx, cy]: readonly [-1 | 1, -1 | 1], x: number, y: number) =>
+    textResized(text, { x: cx, y: cy } as Corner, { x, y }, size, toPx, fromPx);
   // Twice as big from its right bottom corner: 80 × 40, its left top still at 30, 390.
   deepStrictEqual(to([1, 1], 40, 20), { ...text, x0: 7, y0: 41, fontSize: 20 });
   // From its left top: its right bottom still at 70, 410.
@@ -240,7 +254,13 @@ check("a text's corner dragged writes it bigger or smaller by whole px, its oppo
     { x: false, y: false },
     10,
   );
-  deepStrictEqual(update, { "annotations[0].x": 7, "annotations[0].y": 41, "annotations[0].font.size": 20 });
+  deepStrictEqual(update, {
+    "annotations[0].x": 7,
+    "annotations[0].y": 41,
+    "annotations[0].xref": "x",
+    "annotations[0].yref": "y",
+    "annotations[0].font.size": 20,
+  });
 });
 
 check("the Drawings section names each drawing by its words, else its kind and number", () => {
@@ -348,18 +368,6 @@ check("drawings are copied in px and pasted aside of those there, on any axes, w
   strictEqual(pastedFrom(clipOf([far], 13, same), [], page, same, px)[0].behind, undefined);
   for (const other of ["", "12\t13", "{}", '[{"kind":"spiral","x0":1,"y0":2}]'])
     deepStrictEqual(pastedFrom(other, [], page, same, px), []);
-
-  // ⌥ dragging: the copy drawn after the others, then taken away.
-  const flat = { x: false, y: false };
-  const drawn = drawingParts([arrow, words], flat, 12) as {
-    shapes: { name: string }[];
-    annotations: { name: string }[];
-  };
-  const names = (u: { shapes: unknown[]; annotations: unknown[] }) =>
-    [...u.shapes, ...u.annotations].map((part) => (part as { name: string }).name);
-  const during = copiesUpdate(drawn, [words], 2, flat, 12);
-  deepStrictEqual(names(during), ["drawing:0", "drawing:0", "drawing:1", "drawing:2"]);
-  deepStrictEqual(copiesUpdate(during as typeof drawn, [], 2, flat, 12), drawn);
 });
 
 check("a text is picked wherever its words stand, out of the plot area too, where no shape shows", () => {

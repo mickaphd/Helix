@@ -3,7 +3,8 @@
 // it. Shared by the New Analysis picker, the sidebar and the Analysis menu so
 // every entry point behaves the same.
 import { alert } from "../../native";
-import { useProjectActions, type ForGraph } from "../../store/use-project-store";
+import { useProjectActions } from "../../store/use-project-store";
+import type { ForGraph } from "../../store/project";
 import { ANALYSES } from "../../stats";
 import type { AnalysisParams, AnalysisPickerValue, AnalysisType } from "../../stats/types";
 import { countDataColumns, countDataGroups } from ".";
